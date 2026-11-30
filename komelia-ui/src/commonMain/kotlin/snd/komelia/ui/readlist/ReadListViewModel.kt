@@ -14,12 +14,13 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted.Companion.Eagerly
-import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import snd.komelia.AppNotifications
 import snd.komelia.komga.api.KomgaBookApi
 import snd.komelia.komga.api.KomgaReadListApi
@@ -30,6 +31,7 @@ import snd.komelia.ui.LoadState.Error
 import snd.komelia.ui.LoadState.Uninitialized
 import snd.komelia.ui.common.cards.defaultCardWidth
 import snd.komelia.ui.common.menus.BookMenuActions
+import snd.komga.client.book.KomgaBookId
 import snd.komga.client.common.KomgaPageRequest
 import snd.komga.client.common.PatchValue
 import snd.komga.client.readlist.KomgaReadList
@@ -70,7 +72,10 @@ class ReadListViewModel(
     var selectedBooks by mutableStateOf<List<KomeliaBook>>(emptyList())
         private set
 
-    private var isAnyItemDragging = MutableStateFlow(false)
+    private val isAnyItemDragging = MutableStateFlow(false)
+    private val orderWriteMutex = Mutex()
+    private var orderBeforeMove: List<KomgaBookId>? = null
+    private var requestedPage = 1
 
     private val reloadEventsEnabled = MutableStateFlow(true)
     private val reloadJobsFlow = MutableSharedFlow<Unit>(1, 0, BufferOverflow.DROP_OLDEST)
@@ -80,21 +85,8 @@ class ReadListViewModel(
             return
         }
 
-        screenModelScope.launch {
-            loadReadList()
-            loadBooks(1)
-        }
-
-        isAnyItemDragging
-            .filter { isDragging -> !isDragging && state.value != Uninitialized }
-            .onEach {
-                notifications.runCatchingToNotifications {
-                    readListApi.updateOne(
-                        readListId,
-                        KomgaReadListUpdateRequest(bookIds = PatchValue.Some(books.map { it.id }))
-                    )
-                }
-            }.launchIn(screenModelScope)
+        mutableState.value = LoadState.Loading
+        reload()
         startKomgaEventListener()
 
         reloadJobsFlow.onEach {
@@ -111,10 +103,11 @@ class ReadListViewModel(
     private suspend fun reloadData() {
         isAnyItemDragging.first { !it } // suspend while drag is in progress
 
-        loadReadList()
+        mutableState.value = LoadState.Loading
+        if (!loadReadList()) return
 
         if (isInEditMode) loadAllBooks()
-        else loadBooks(currentBookPage)
+        else loadBooks(requestedPage)
 
         if (selectedBooks.isNotEmpty()) {
             val selectedIds = selectedBooks.map { it.id }
@@ -170,37 +163,47 @@ class ReadListViewModel(
     }
 
     fun onBookReorder(fromIndex: Int, toIndex: Int) {
-        val mutable = books.toMutableList()
-        val moved = mutable.removeAt(fromIndex)
-        mutable.add(toIndex, moved)
-
-        books = mutable
+        if (!isInEditMode || readList?.ordered != true || readList?.filtered != false ||
+            state.value !is LoadState.Success || books.size != totalBookCount ||
+            fromIndex == toIndex || fromIndex !in books.indices || toIndex !in books.indices) return
+        if (orderBeforeMove == null) orderBeforeMove = books.map { it.id }
+        books = books.toMutableList().apply { add(toIndex, removeAt(fromIndex)) }
     }
 
-    fun onSeriesReorderDragStateChange(isDragging: Boolean) {
+    fun onReorderDragStateChange(isDragging: Boolean) {
         isAnyItemDragging.value = isDragging
+        if (isDragging) return
+        val original = orderBeforeMove ?: return
+        orderBeforeMove = null
+        val order = books.map { it.id }
+        // A filtered or partially loaded list cannot safely replace its server membership.
+        if (!isInEditMode || state.value !is LoadState.Success || readList?.filtered != false ||
+            original == order || order.toSet() != readList?.bookIds?.toSet()) return
+        screenModelScope.launch {
+            orderWriteMutex.withLock {
+                notifications.runCatchingToNotifications {
+                    readListApi.updateOne(readListId, KomgaReadListUpdateRequest(bookIds = PatchValue.Some(order)))
+                }.onFailure { reload() }
+            }
+        }
     }
 
-    private suspend fun loadReadList() {
-        notifications.runCatchingToNotifications {
-            readList = readListApi.getOne(readListId)
-        }.onFailure { mutableState.value = Error(it) }
-
-    }
+    private suspend fun loadReadList(): Boolean =
+        notifications.runCatchingToNotifications { readList = readListApi.getOne(readListId) }
+            .onFailure { mutableState.value = Error(it) }.isSuccess
 
     private suspend fun loadAllBooks() {
         loadBooks(KomgaPageRequest(unpaged = true))
     }
 
     private suspend fun loadBooks(page: Int) {
+        requestedPage = page
         loadBooks(
             KomgaPageRequest(pageIndex = page - 1, size = pageLoadSize)
         )
     }
 
     private suspend fun loadBooks(pageRequest: KomgaPageRequest) {
-        if (state.value is Error) return
-
         notifications.runCatchingToNotifications {
             mutableState.value = LoadState.Loading
             val readListPage = readListApi.getBooksForReadList(readListId, pageRequest = pageRequest)
@@ -215,6 +218,8 @@ class ReadListViewModel(
     }
 
     fun stopKomgaEventHandler() {
+        orderBeforeMove = null
+        isAnyItemDragging.value = false
         reloadEventsEnabled.value = false
     }
 

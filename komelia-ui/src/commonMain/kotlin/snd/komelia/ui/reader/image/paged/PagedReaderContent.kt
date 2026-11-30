@@ -269,8 +269,8 @@ internal fun pagedReaderOnKeyEvents(
         Key.C -> if (event.isAltPressed) consumed = false else onScaleTypeCycle()
         Key.D -> onLayoutCycle()
         Key.O -> onChangeLayoutOffset(!layoutOffset)
-        Key.VolumeUp -> if (volumeKeysNavigation) previousPage() else consumed = false
-        Key.VolumeDown -> if (volumeKeysNavigation) nextPage() else consumed = false
+        Key.VolumeUp -> if (volumeKeysNavigation) onMoveToPrevPage() else consumed = false
+        Key.VolumeDown -> if (volumeKeysNavigation) onMoveToNextPage() else consumed = false
         else -> consumed = false
     }
     return consumed

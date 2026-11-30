@@ -22,8 +22,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import cafe.adriel.voyager.navigator.LocalNavigator
-import cafe.adriel.voyager.navigator.currentOrThrow
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.reading_detail_title
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.Res
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.actions_show_more
@@ -59,22 +57,24 @@ fun OneshotScreenContent(
     onReadListClick: (KomgaReadList) -> Unit,
     onReadlistBookClick: (KomeliaBook, KomgaReadList) -> Unit,
     onFilterClick: (SeriesScreenFilter) -> Unit,
+    onBackPress: () -> Unit,
     onBookDownload: () -> Unit,
     onBookDownloadDelete: () -> Unit,
     cardWidth: Dp,
     readingContext: snd.komelia.ui.BookSiblingsContext = snd.komelia.ui.BookSiblingsContext.Series,
 ) {
-    val navigator = LocalNavigator.currentOrThrow
     snd.komelia.ui.book.BookScreenContent(
         library = library, book = book, bookMenuActions = oneshotMenuActions,
         onBookReadPress = onBookReadClick, onBookDownload = onBookDownload,
         onBookDownloadDelete = onBookDownloadDelete,
         readLists = readLists, onReadListClick = onReadListClick,
         onReadListBookPress = onReadlistBookClick, onParentSeriesPress = {},
-        onFilterClick = onFilterClick, onBackPress = { navigator.pop() }, cardWidth = cardWidth,
+        onFilterClick = onFilterClick, onBackPress = onBackPress, cardWidth = cardWidth,
         readingContext = readingContext,
         publisher = series.metadata.publisher, genres = series.metadata.genres,
-        customToolbar = { _, onRead -> OneshotToolBar(series, book, oneshotMenuActions, onReadClick = onRead) },
+        customToolbar = { isContentScrolled, onRead ->
+            OneshotToolBar(series, book, oneshotMenuActions, onBackPress, floating = isContentScrolled, onReadClick = onRead)
+        },
         extraDetails = {
             SeriesDescriptionRow(library = library, onLibraryClick = onLibraryClick,
                 releaseDate = null, status = null, ageRating = series.metadata.ageRating,
@@ -91,10 +91,10 @@ fun OneshotToolBar(
     series: KomeliaSeries,
     book: KomeliaBook,
     bookMenuActions: BookMenuActions,
+    onBackPress: () -> Unit,
     floating: Boolean = false,
     onReadClick: ((Boolean) -> Unit)? = null,
 ) {
-    val navigator = LocalNavigator.currentOrThrow
     Row(
         modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(
             horizontal = 4.dp,
@@ -102,7 +102,7 @@ fun OneshotToolBar(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        FloatingChromeIconButton(onClick = { navigator.pop() }, floating = floating) {
+        FloatingChromeIconButton(onClick = onBackPress, floating = floating) {
             Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(Res.string.navigation_back))
         }
         Text(

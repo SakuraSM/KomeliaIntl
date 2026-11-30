@@ -22,7 +22,6 @@ import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -31,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.Res
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.mangabaka_back_to_search
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.komf_identify
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.komf_identify_cancel
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.komf_identify_confirm
@@ -61,7 +61,9 @@ fun KomfMangaBakaLinkDialog(
     DisposableEffect(Unit) { onDispose { vm.onDispose() } }
     val series = vm.series
     val state = vm.state.collectAsState().value
-    val isLoading by remember { derivedStateOf { state == LoadState.Loading } }
+    val isLoading = state == LoadState.Loading
+    var titleText by remember(series.id) { mutableStateOf(series.metadata.title) }
+    var seriesIdText by remember(series.id) { mutableStateOf("") }
     val currentTab = vm.currentTab.collectAsState().value
     val selectedResult = vm.selectedResult.collectAsState().value
     AppDialog(
@@ -74,7 +76,10 @@ fun KomfMangaBakaLinkDialog(
             ) {
                 when (currentTab) {
                     SEARCH -> SearchTabContent(
-                        series = series,
+                        titleText = titleText,
+                        onTitleChange = { titleText = it },
+                        seriesIdText = seriesIdText,
+                        onIdChange = { seriesIdText = it },
                         onSearch = vm::onSearch,
                         onLinkById = vm::onLink,
                         isLoading = isLoading
@@ -90,10 +95,11 @@ fun KomfMangaBakaLinkDialog(
         },
         controlButtons = {
             when (currentTab) {
-                SEARCH -> SearchTabControlButtons(onDismissRequest)
+                SEARCH -> SearchTabControlButtons(onDismissRequest, isLoading)
                 SEARCH_RESULTS -> SearchResultsControlButtons(
                     selectedResult = selectedResult,
                     onLink = vm::onLink,
+                    onBackToSearch = vm::onBackToSearch,
                     isLoading = isLoading,
                     onDismissRequest = onDismissRequest
                 )
@@ -106,7 +112,10 @@ fun KomfMangaBakaLinkDialog(
 
 @Composable
 private fun SearchTabContent(
-    series: KomeliaSeries,
+    titleText: String,
+    onTitleChange: (String) -> Unit,
+    seriesIdText: String,
+    onIdChange: (String) -> Unit,
     onSearch: (String) -> Unit,
     onLinkById: (MangaBakaSeriesId) -> Unit,
     isLoading: Boolean
@@ -119,11 +128,11 @@ private fun SearchTabContent(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            var titleText by remember { mutableStateOf(series.metadata.title) }
             TextField(
                 shape = MaterialTheme.shapes.small,
                 value = titleText,
-                onValueChange = { titleText = it },
+                onValueChange = onTitleChange,
+                enabled = !isLoading,
                 label = { Text(stringResource(Res.string.komf_identify_title)) },
                 modifier = Modifier.weight(1f)
             )
@@ -131,7 +140,7 @@ private fun SearchTabContent(
             FilledTonalButton(
                 modifier = Modifier.cursorForHand(),
                 onClick = { onSearch(titleText) },
-                enabled = !isLoading,
+                enabled = !isLoading && titleText.isNotBlank(),
             ) {
                 if (isLoading) CircularProgressIndicator(Modifier.size(25.dp))
                 else Text(stringResource(Res.string.komf_identify_search))
@@ -142,25 +151,20 @@ private fun SearchTabContent(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            var seriesIdText by remember { mutableStateOf("") }
+            val validId = seriesIdText.toLongOrNull()?.takeIf { it > 0 }
             TextField(
                 shape = MaterialTheme.shapes.small,
                 value = seriesIdText,
-                onValueChange = { newText ->
-                    newText.toLongOrNull()?.let { seriesIdText = newText }
-                },
+                onValueChange = { value -> if (value.all { it in '0'..'9' }) onIdChange(value) },
+                enabled = !isLoading,
                 label = { Text(stringResource(Res.string.mangabaka_series_id)) },
                 modifier = Modifier.weight(1f)
             )
 
             FilledTonalButton(
                 modifier = Modifier.cursorForHand(),
-                onClick = {
-                    seriesIdText.toLongOrNull()?.let {
-                        onLinkById(MangaBakaSeriesId(it))
-                    }
-                },
-                enabled = !isLoading,
+                onClick = { validId?.let { onLinkById(MangaBakaSeriesId(it)) } },
+                enabled = !isLoading && validId != null,
             ) {
                 if (isLoading) CircularProgressIndicator(Modifier.size(25.dp))
                 else Text(stringResource(Res.string.mangabaka_link_by_id))
@@ -170,12 +174,13 @@ private fun SearchTabContent(
 }
 
 @Composable
-private fun SearchTabControlButtons(onDismissRequest: () -> Unit) {
+private fun SearchTabControlButtons(onDismissRequest: () -> Unit, isLoading: Boolean) {
     Row(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         ElevatedButton(
             onClick = onDismissRequest,
+            enabled = !isLoading,
             modifier = Modifier.cursorForHand()
         ) {
             Text(stringResource(Res.string.komf_identify_cancel))
@@ -212,6 +217,7 @@ fun SearchResultsContent(
 fun SearchResultsControlButtons(
     selectedResult: KomfMangaBakaSeries?,
     onLink: (KomfMangaBakaSeries) -> Unit,
+    onBackToSearch: () -> Unit,
     isLoading: Boolean,
     onDismissRequest: () -> Unit,
 ) {
@@ -220,13 +226,18 @@ fun SearchResultsControlButtons(
     ) {
         ElevatedButton(
             onClick = onDismissRequest,
+            enabled = !isLoading,
             modifier = Modifier.cursorForHand()
         ) {
             Text(stringResource(Res.string.komf_identify_cancel))
         }
 
+        ElevatedButton(onClick = onBackToSearch, enabled = !isLoading) {
+            Text(stringResource(Res.string.mangabaka_back_to_search))
+        }
+
         FilledTonalButton(
-            enabled = !isLoading,
+            enabled = !isLoading && selectedResult != null,
             onClick = { selectedResult?.let { onLink(it) } },
             modifier = Modifier.cursorForHand()
         ) {

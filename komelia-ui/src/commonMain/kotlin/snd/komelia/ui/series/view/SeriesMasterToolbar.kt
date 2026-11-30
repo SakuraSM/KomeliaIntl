@@ -45,6 +45,7 @@ internal fun SeriesMasterToolbar(
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
+        if (series != null) Box(Modifier.padding(top = 36.dp)) { KomfSeriesActionsButton(series) }
         Box(Modifier.padding(top = 36.dp)) {
             FloatingChromeIconButton({ expanded = true }, floating = false) { Icon(Icons.Rounded.MoreVert, stringResource(Res.string.actions_show_more)) }
             if (series != null) SeriesActionsMenu(series, actions, expanded, showEditOption = true, showDownloadOption = true,

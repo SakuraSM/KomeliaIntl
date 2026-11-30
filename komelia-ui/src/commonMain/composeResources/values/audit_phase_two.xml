@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="browse_exit_fullscreen">Exit fullscreen</string>
+    <string name="browse_controls_expanded">Expanded</string>
+    <string name="browse_controls_collapsed">Collapsed</string>
+    <string name="home_empty">Nothing to read here yet</string>
+    <string name="home_group_empty">No books or series in this group</string>
+    <string name="home_open_local">Open local library</string>
+    <string name="home_browse_library">Browse libraries</string>
+    <string name="series_books_load_failed">Could not load books in this series.</string>
+    <string name="library_read_lists_load_failed">Could not load reading lists.</string>
+    <string name="collection_load_failed">Could not open the collection.</string>
+    <string name="mangabaka_back_to_search">Back to search</string>
+    <string name="settings_network_apply_and_check">Apply and check</string>
+    <string name="settings_network_apply_address">Apply address</string>
+    <string name="settings_network_address_unsaved">Address changes are not applied yet.</string>
+    <string name="settings_network_address_save_failed">Could not save the network settings. Try again.</string>
+</resources>

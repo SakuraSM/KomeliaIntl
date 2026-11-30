@@ -3,6 +3,8 @@ package snd.komelia.ui.settings.network
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -12,6 +14,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.Res
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.settings_network_apply_and_check
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.settings_network_apply_address
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.settings_network_address_unsaved
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.settings_network_address_save_failed
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.settings_network_auto_lan
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.settings_network_check
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.settings_network_checking_lan
@@ -40,15 +46,22 @@ fun NetworkSettingsContent(
     onLanServerUrlChange: (String) -> Unit,
     onLanAutoSwitchEnabledChange: (Boolean) -> Unit,
     onCheckLanConnection: () -> Unit,
+    appliedLanServerUrl: String = lanServerUrl,
+    isWorking: Boolean = false,
+    saveFailed: Boolean = false,
 ) {
+    val addressChanged = lanServerUrl.trim() != appliedLanServerUrl
+    val canProbe = lanAutoSwitchEnabled && lanServerUrl.isNotBlank()
+    val isBusy = isWorking || connectionStatus == ServerConnectionStatus.CheckingLan
     val lanConnectionUiState = resolveLanConnectionUiState(
-        lanServerUrl = lanServerUrl,
+        lanServerUrl = appliedLanServerUrl,
         lanAutoSwitchEnabled = lanAutoSwitchEnabled,
         connectionStatus = connectionStatus,
     )
     SettingsSection {
         SwitchWithLabel(
             checked = lanAutoSwitchEnabled,
+            enabled = !isBusy,
             onCheckedChange = onLanAutoSwitchEnabledChange,
             label = { Text(stringResource(Res.string.settings_network_auto_lan)) },
             supportingText = {
@@ -69,9 +82,14 @@ fun NetworkSettingsContent(
             onValueChange = onLanServerUrlChange,
             label = { Text(stringResource(Res.string.settings_network_lan_address)) },
             placeholder = { Text("http://192.168.1.10:25600") },
-            isError = lanServerUrlError != null,
-            supportingText = lanServerUrlError?.let { error ->
-                { Text(error.localizedMessage()) }
+            enabled = !isBusy,
+            isError = lanServerUrlError != null || saveFailed,
+            supportingText = {
+                when {
+                    lanServerUrlError != null -> Text(lanServerUrlError.localizedMessage())
+                    saveFailed -> Text(stringResource(Res.string.settings_network_address_save_failed))
+                    addressChanged -> Text(stringResource(Res.string.settings_network_address_unsaved))
+                }
             },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
@@ -83,10 +101,17 @@ fun NetworkSettingsContent(
         ) {
             FilledTonalButton(
                 onClick = onCheckLanConnection,
-                enabled = lanAutoSwitchEnabled && lanServerUrlError == null && lanServerUrl.isNotBlank(),
+                enabled = !isBusy && lanServerUrlError == null && (addressChanged || canProbe),
             ) {
-                Text(stringResource(Res.string.settings_network_check))
+                Text(stringResource(
+                    when {
+                        !addressChanged -> Res.string.settings_network_check
+                        canProbe -> Res.string.settings_network_apply_and_check
+                        else -> Res.string.settings_network_apply_address
+                    }
+                ))
             }
+            if (isBusy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
             if (
                 lanConnectionUiState != LanConnectionUiState.NotConfigured &&
                 lanConnectionUiState != LanConnectionUiState.AutoSwitchDisabled

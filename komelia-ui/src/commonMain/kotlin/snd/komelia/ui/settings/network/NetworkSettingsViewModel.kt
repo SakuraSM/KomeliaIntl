@@ -5,12 +5,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import cafe.adriel.voyager.core.model.ScreenModel
 import cafe.adriel.voyager.core.model.screenModelScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import snd.komelia.settings.CommonSettingsRepository
+import snd.komelia.settings.ServerConnectionStatus
+import snd.komelia.settings.ServerUrlResolution
 import snd.komelia.settings.ServerUrlResolver
 import snd.komelia.ui.common.ServerUrlValidationError
 import snd.komelia.ui.common.validateServerUrl
+
+private const val PROBE_RESULT_WAIT_MILLIS = 10_000L
 
 class NetworkSettingsViewModel(
     private val settingsRepository: CommonSettingsRepository,
@@ -18,50 +24,96 @@ class NetworkSettingsViewModel(
 ) : ScreenModel {
     var lanServerUrl by mutableStateOf("")
         private set
+    var appliedLanServerUrl by mutableStateOf("")
+        private set
     var lanAutoSwitchEnabled by mutableStateOf(false)
         private set
     var lanServerUrlError by mutableStateOf<ServerUrlValidationError?>(null)
         private set
+    var isWorking by mutableStateOf(false)
+        private set
+    var saveFailed by mutableStateOf(false)
+        private set
+    private var initialized = false
 
     fun initialize() {
-        screenModelScope.launch {
-            lanServerUrl = settingsRepository.getLanServerUrl().first()
+        if (initialized || isWorking) return
+        launchAction {
+            appliedLanServerUrl = settingsRepository.getLanServerUrl().first()
+            lanServerUrl = appliedLanServerUrl
             lanAutoSwitchEnabled = settingsRepository.getLanAutoSwitchEnabled().first()
             lanServerUrlError = validateOptionalLanUrl(lanServerUrl)
+            initialized = true
         }
     }
 
     fun onLanServerUrlChange(url: String) {
+        if (isWorking) return
         lanServerUrl = url
         lanServerUrlError = validateOptionalLanUrl(url)
-        if (lanServerUrlError == null) {
-            screenModelScope.launch {
-                settingsRepository.putLanServerUrl(url.trim())
-                serverUrlResolver.refresh()
-            }
-        }
+        saveFailed = false
     }
 
     fun onLanAutoSwitchEnabledChange(enabled: Boolean) {
-        lanAutoSwitchEnabled = enabled
-        screenModelScope.launch {
+        if (!initialized || probeBusy() || enabled == lanAutoSwitchEnabled) return
+        launchAction {
+            val previousGeneration = serverUrlResolver.resolution.value.generation
             settingsRepository.putLanAutoSwitchEnabled(enabled)
-            serverUrlResolver.refresh()
+            lanAutoSwitchEnabled = enabled
+            if (enabled && appliedLanServerUrl.isNotBlank()) awaitProbe(previousGeneration)
         }
     }
 
     fun checkLanConnection() {
-        lanServerUrlError = validateOptionalLanUrl(lanServerUrl)
+        if (!initialized || probeBusy()) return
+        val url = lanServerUrl.trim()
+        lanServerUrlError = validateOptionalLanUrl(url)
         if (lanServerUrlError != null) return
+        val addressChanged = url != appliedLanServerUrl
+        val shouldProbe = lanAutoSwitchEnabled && url.isNotBlank()
+        if (!addressChanged && !shouldProbe) return
 
-        screenModelScope.launch {
-            settingsRepository.putLanServerUrl(lanServerUrl.trim())
-            serverUrlResolver.refresh()
+        launchAction {
+            val previousGeneration = serverUrlResolver.resolution.value.generation
+            if (addressChanged) {
+                // The resolver already observes changes to the saved address.
+                settingsRepository.putLanServerUrl(url)
+                appliedLanServerUrl = url
+                lanServerUrl = url
+            } else {
+                serverUrlResolver.refresh()
+            }
+            if (shouldProbe) awaitProbe(previousGeneration)
         }
     }
 
-    private fun validateOptionalLanUrl(url: String): ServerUrlValidationError? {
-        if (url.isBlank()) return null
-        return validateServerUrl(url.trim())
+    private suspend fun awaitProbe(previousGeneration: Long) {
+        withTimeoutOrNull(PROBE_RESULT_WAIT_MILLIS) {
+            serverUrlResolver.resolution.first {
+                it.generation > previousGeneration && it !is ServerUrlResolution.Pending
+            }
+        }
     }
+
+    private fun probeBusy(): Boolean =
+        isWorking || serverUrlResolver.connectionStatus.value == ServerConnectionStatus.CheckingLan
+
+    private fun launchAction(action: suspend () -> Unit) {
+        isWorking = true
+        saveFailed = false
+        screenModelScope.launch {
+            try {
+                action()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                saveFailed = true
+            } finally {
+                isWorking = false
+            }
+        }
+    }
+
+    private fun validateOptionalLanUrl(url: String): ServerUrlValidationError? =
+        url.trim().takeIf { it.isNotEmpty() }?.let(::validateServerUrl)
 }

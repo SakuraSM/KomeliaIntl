@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="browse_exit_fullscreen">退出全屏</string>
+    <string name="browse_controls_expanded">已展开</string>
+    <string name="browse_controls_collapsed">已折叠</string>
+    <string name="home_empty">首页暂无内容</string>
+    <string name="home_group_empty">此分组暂无书籍或系列</string>
+    <string name="home_open_local">打开本地</string>
+    <string name="home_browse_library">浏览书库</string>
+    <string name="series_books_load_failed">无法加载此系列中的书籍。</string>
+    <string name="library_read_lists_load_failed">无法加载阅读列表。</string>
+    <string name="collection_load_failed">无法打开合集。</string>
+    <string name="mangabaka_back_to_search">返回搜索</string>
+    <string name="settings_network_apply_and_check">应用并检查</string>
+    <string name="settings_network_apply_address">应用地址</string>
+    <string name="settings_network_address_unsaved">地址修改尚未应用。</string>
+    <string name="settings_network_address_save_failed">无法保存网络设置，请重试。</string>
+</resources>

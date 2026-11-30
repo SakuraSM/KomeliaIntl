@@ -4,7 +4,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import cafe.adriel.voyager.core.annotation.InternalVoyagerApi
 import cafe.adriel.voyager.core.model.rememberScreenModel
 import cafe.adriel.voyager.core.screen.ScreenKey
 import cafe.adriel.voyager.navigator.LocalNavigator
@@ -57,7 +56,6 @@ class OneshotScreen(
 
     override val key: ScreenKey = seriesId.toString()
 
-    @OptIn(InternalVoyagerApi::class)
     @Composable
     override fun Content() {
         val navigator = LocalNavigator.currentOrThrow
@@ -121,18 +119,15 @@ class OneshotScreen(
                             bookSiblingsContext = BookSiblingsContext.ReadList(readList.id)
                         )
                     },
-                    onFilterClick = { filter ->
-                        navigator.popUntilRoot()
-                        navigator.dispose(navigator.lastItem)
-                        navigator.replaceAll(LibraryScreen(book.libraryId, filter))
-                    },
+                    onFilterClick = { filter -> navigator.push(LibraryScreen(book.libraryId, filter)) },
+                    onBackPress = { onBackPress(navigator, series.libraryId) },
                     onBookDownload = vm::onBookDownload,
                     onBookDownloadDelete = vm::onBookDownloadDelete,
                     cardWidth = vm.cardWidth.collectAsState().value,
                 )
             }
             BackPressHandler {
-                vm.series.value?.let { onBackPress(navigator, it.libraryId) }
+                onBackPress(navigator, series?.libraryId)
             }
         }
     }

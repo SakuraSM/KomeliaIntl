@@ -5,6 +5,7 @@ import snd.komelia.ui.common.components.BrowseSearchHeader
 import snd.komelia.ui.common.components.BrowseOptionsButton
 import snd.komelia.ui.common.components.DropdownChoiceMenu
 import snd.komelia.ui.common.components.LabeledEntry
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.enum_all
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.browse_content_type
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.search_series_tab
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.search_books_tab
@@ -33,17 +34,22 @@ import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.navbar_search
 import org.jetbrains.compose.resources.stringResource
 import snd.komelia.ui.LoadState
 import snd.komelia.ui.LocalPlatform
-import snd.komelia.ui.LocalMacOS
 import snd.komelia.ui.LocalViewModelFactory
 import snd.komelia.ui.ReloadableScreen
 import snd.komelia.ui.book.bookScreen
-import snd.komelia.ui.common.components.BrowsePageHeader
 import snd.komelia.ui.common.components.KomeliaPageScaffold
 import snd.komelia.ui.common.components.ErrorContent
 import snd.komelia.ui.common.components.LoadingMaxSizeIndicator
 import snd.komelia.ui.platform.PlatformType
 import snd.komelia.ui.platform.ScreenPullToRefreshBox
 import snd.komelia.ui.series.seriesScreen
+import snd.komelia.ui.search.SearchViewModel.SearchResultsTab
+
+private enum class SearchScope(val tab: SearchResultsTab) {
+    ALL(SearchResultsTab.SERIES),
+    SERIES(SearchResultsTab.SERIES),
+    BOOKS(SearchResultsTab.BOOKS),
+}
 
 class SearchScreen(
     private val initialQuery: String?,
@@ -59,24 +65,21 @@ class SearchScreen(
 
         val bookActions = remember(vm) { vm.bookMenuActions() }
         val seriesActions = remember(vm) { vm.seriesMenuActions() }
-        var showAll by rememberSaveable { mutableStateOf(true) }
+        var searchScope by rememberSaveable { mutableStateOf(SearchScope.ALL) }
         val navigator = LocalNavigator.currentOrThrow
 
         ScreenPullToRefreshBox(screenState = vm.state, onRefresh = vm::reload) {
             KomeliaPageScaffold(topBar = {
-                if (LocalPlatform.current == PlatformType.MOBILE || LocalMacOS.current) {
-                    BrowseSearchHeader(
-                        title = stringResource(Res.string.navbar_search),
-                        query = vm.query,
-                        onQueryChange = { vm.query = it },
-                        compactOnAndroid = true,
-                        searchInitiallyExpanded = !initialQuery.isNullOrBlank(),
-                        titleStyle = MaterialTheme.typography.headlineMedium.copy(fontSize = 31.5.sp, lineHeight = 38.sp),
-                        titleOffset = 5.dp,
-                    ) { SearchViewOptions(vm) }
-                } else {
-                    BrowsePageHeader(stringResource(Res.string.navbar_search)) { SearchViewOptions(vm) }
-                }
+                BrowseSearchHeader(
+                    title = stringResource(Res.string.navbar_search),
+                    query = vm.query,
+                    onQueryChange = { vm.query = it },
+                    compactOnAndroid = true,
+                    searchInitiallyExpanded = !initialQuery.isNullOrBlank(),
+                    titleStyle = MaterialTheme.typography.headlineMedium.copy(fontSize = 31.5.sp, lineHeight = 38.sp),
+                    titleOffset = 5.dp,
+                    actions = { SearchViewOptions(searchScope) { searchScope = it } },
+                )
             }) { topInset ->
                 val state = vm.state.collectAsState().value
                 val scrollsUnderHeader = LocalPlatform.current == PlatformType.MOBILE && state is LoadState.Success
@@ -97,10 +100,13 @@ class SearchScreen(
                                 query = vm.query,
                                 bookMenuActions = bookActions,
                                 seriesMenuActions = seriesActions,
-                                searchType = vm.currentTab,
-                                coverage = vm.currentCoverage,
-                                onSearchTypeChange = { showAll = false; vm.onSearchTypeChange(it) },
-                                showAll = showAll, onShowAll = { showAll = true },
+                                searchType = searchScope.tab,
+                                coverage = if (searchScope == SearchScope.BOOKS) vm.bookCoverage else vm.seriesCoverage,
+                                onSearchTypeChange = {
+                                    searchScope = if (it == SearchResultsTab.BOOKS) SearchScope.BOOKS else SearchScope.SERIES
+                                },
+                                showAll = searchScope == SearchScope.ALL,
+                                onShowAll = { searchScope = SearchScope.ALL },
                                 seriesCoverage = vm.seriesCoverage, bookCoverage = vm.bookCoverage,
 
                                 seriesResults = vm.seriesResults,
@@ -126,20 +132,17 @@ class SearchScreen(
     }
 
     @Composable
-    private fun SearchViewOptions(viewModel: SearchViewModel) {
-        val options = buildList {
-            if (viewModel.seriesResults.isNotEmpty() || viewModel.currentTab == SearchViewModel.SearchResultsTab.SERIES) {
-                add(LabeledEntry(SearchViewModel.SearchResultsTab.SERIES, stringResource(Res.string.search_series_tab)))
-            }
-            if (viewModel.bookResults.isNotEmpty() || viewModel.currentTab == SearchViewModel.SearchResultsTab.BOOKS) {
-                add(LabeledEntry(SearchViewModel.SearchResultsTab.BOOKS, stringResource(Res.string.search_books_tab)))
-            }
-        }
-        BrowseOptionsButton(active = viewModel.currentTab == SearchViewModel.SearchResultsTab.BOOKS) { dismiss ->
+    private fun SearchViewOptions(scope: SearchScope, onChange: (SearchScope) -> Unit) {
+        val options = listOf(
+            LabeledEntry(SearchScope.ALL, stringResource(Res.string.enum_all)),
+            LabeledEntry(SearchScope.SERIES, stringResource(Res.string.search_series_tab)),
+            LabeledEntry(SearchScope.BOOKS, stringResource(Res.string.search_books_tab)),
+        )
+        BrowseOptionsButton(active = scope != SearchScope.ALL) { dismiss ->
             DropdownChoiceMenu(
-                selectedOption = options.first { it.value == viewModel.currentTab },
+                selectedOption = options.first { it.value == scope },
                 options = options,
-                onOptionChange = { viewModel.onSearchTypeChange(it.value); dismiss() },
+                onOptionChange = { onChange(it.value); dismiss() },
                 label = { Text(stringResource(Res.string.browse_content_type)) },
             )
         }

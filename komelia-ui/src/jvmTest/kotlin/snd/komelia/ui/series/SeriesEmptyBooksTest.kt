@@ -45,6 +45,7 @@ class SeriesEmptyBooksTest {
                 LazyVerticalGrid(columns = GridCells.Fixed(2), modifier = Modifier.size(360.dp, 600.dp)) {
                     SeriesBooksContent(
                         series = null,
+                        onRetry = {},
                         booksLoadState = LoadState.Success(BooksData()),
                         onBookClick = {},
                         onBookReadClick = { _, _ -> },

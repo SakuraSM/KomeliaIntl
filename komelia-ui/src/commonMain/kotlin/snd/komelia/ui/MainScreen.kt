@@ -12,6 +12,16 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.TextButton
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.FullscreenExit
+import androidx.compose.material3.IconButton
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import kotlinx.coroutines.launch
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.browse_exit_fullscreen
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.browse_controls_expanded
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.browse_controls_collapsed
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.style.TextOverflow
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.browse_app_controls
@@ -196,6 +206,9 @@ class MainScreen(
             }
 
             var utilitiesVisible by remember { mutableStateOf(false) }
+            val windowState = LocalWindowState.current
+            val fullscreen by windowState.isFullscreen.collectAsState(false)
+            val windowScope = rememberCoroutineScope()
             val compactUtilities = platform != MOBILE && !LocalMacOS.current && !isOffline &&
                 LocalSurfaceAppearance.current.style == AppSurfaceStyle.LIQUID_GLASS &&
                 navigationPresentation(width) == NavigationPresentation.Rail
@@ -253,7 +266,7 @@ class MainScreen(
                                 AppBar(
                                     canNavigateBack = activeNavigator?.canPop == true,
                                     onNavigateBack = { activeNavigator?.pop() },
-                                    currentScreen = activeNavigator?.lastItem,
+                                    currentScreen = currentPage,
                                     query = vm.searchBarState.currentQuery(),
                                     onQueryChange = vm.searchBarState::onQueryChange,
                                     isLoading = vm.searchBarState.isLoading,
@@ -330,7 +343,12 @@ class MainScreen(
                                         ),
                                     ) {
                                         AppNavigationRail(currentTab.destination, ::selectDestination,
-                                            onUtilitiesClick = if (platform != MOBILE && compactUtilities) ({ utilitiesVisible = !utilitiesVisible }) else null)
+                                            onUtilitiesClick = if (platform != MOBILE && compactUtilities) ({ utilitiesVisible = !utilitiesVisible }) else null,
+                                            utilitiesExpanded = utilitiesVisible,
+                                            onExitFullscreen = if (compactUtilities && !utilitiesVisible && fullscreen) {
+                                                { windowScope.launch { windowState.setFullscreen(false) } }
+                                            } else null,
+                                        )
                                     }
 
                                     CompositionLocalProvider(
@@ -583,6 +601,8 @@ internal fun AppNavigationRail(
     selected: AppDestination,
     onSelect: (AppDestination, Screen?) -> Unit,
     onUtilitiesClick: (() -> Unit)? = null,
+    utilitiesExpanded: Boolean = false,
+    onExitFullscreen: (() -> Unit)? = null,
 ) {
     if (LocalMacOS.current) {
         MacNavigationRail(selected, onSelect)
@@ -596,17 +616,38 @@ internal fun AppNavigationRail(
             .padding(horizontal = if (expanded) 18.dp else 6.dp).padding(top = if (expanded) 42.dp else 32.dp, bottom = 24.dp)
             .selectableGroup(), horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(if (expanded) 2.dp else 0.dp)) {
-            Box(Modifier.fillMaxWidth().height(if (expanded) 46.dp else 26.dp).testTag("primary-navigation-brand"),
-                contentAlignment = if (expanded) Alignment.CenterStart else Alignment.Center) {
-            if (onUtilitiesClick != null) {
-                TextButton(onClick = onUtilitiesClick, contentPadding = PaddingValues(0.dp), modifier = Modifier.fillMaxWidth().height(if (expanded) 46.dp else 26.dp)) {
-                    Text("Komelia", style = MaterialTheme.typography.headlineMedium.copy(fontSize = if (expanded) 32.sp else 16.sp, lineHeight = if (expanded) 34.sp else 24.sp),
-                        modifier = Modifier.weight(1f).then(if (expanded) Modifier.padding(start = 16.dp) else Modifier))
-                    Icon(Icons.Rounded.ExpandMore, stringResource(Res.string.browse_app_controls), Modifier.size(18.dp))
+            Box(
+                Modifier.fillMaxWidth().height(
+                    if (onUtilitiesClick != null) 48.dp else if (expanded) 46.dp else 26.dp
+                ).testTag("primary-navigation-brand"),
+                contentAlignment = if (expanded) Alignment.CenterStart else Alignment.Center,
+            ) {
+                if (onUtilitiesClick != null) {
+                    val stateLabel = stringResource(if (utilitiesExpanded) Res.string.browse_controls_expanded
+                        else Res.string.browse_controls_collapsed)
+                    val controlsLabel = stringResource(Res.string.browse_app_controls)
+                    val actionModifier = Modifier.height(48.dp).semantics { stateDescription = stateLabel }
+                    val icon = if (utilitiesExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore
+                    if (expanded) {
+                        TextButton(onClick = onUtilitiesClick, contentPadding = PaddingValues(0.dp),
+                            modifier = actionModifier.fillMaxWidth()) {
+                            Text("Komelia", style = MaterialTheme.typography.headlineMedium,
+                                modifier = Modifier.weight(1f).padding(start = 16.dp))
+                            Icon(icon, controlsLabel)
+                        }
+                    } else {
+                        IconButton(onClick = onUtilitiesClick, modifier = actionModifier.width(48.dp)) {
+                            Icon(icon, controlsLabel)
+                        }
+                    }
+                } else {
+                    Text("Komelia", style = if (expanded) MaterialTheme.typography.headlineMedium.copy(fontSize = 32.sp)
+                        else MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, lineHeight = 26.sp),
+                        modifier = if (expanded) Modifier.fillMaxWidth().padding(start = 16.dp) else Modifier)
                 }
-            } else Text("Komelia", style = if (expanded) MaterialTheme.typography.headlineMedium.copy(fontSize = 32.sp)
-                else MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, lineHeight = 26.sp),
-                modifier = if (expanded) Modifier.fillMaxWidth().padding(start = 16.dp) else Modifier)
+            }
+            if (onExitFullscreen != null) IconButton(onClick = onExitFullscreen) {
+                Icon(Icons.Rounded.FullscreenExit, stringResource(Res.string.browse_exit_fullscreen))
             }
             Spacer(Modifier.height(14.dp))
             destinationItems.forEach { item ->

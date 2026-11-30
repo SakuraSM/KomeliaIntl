@@ -138,7 +138,6 @@ import snd.komelia.ui.dialogs.komf.identify.KomfIdentifyDialog
 import snd.komelia.ui.dialogs.komf.mangabaka.KomfMangaBakaLinkDialog
 import snd.komelia.ui.dialogs.komf.mangabaka.KomfMangaBakaUnlinkDialog
 import snd.komelia.ui.dialogs.komf.reset.KomfResetSeriesMetadataDialog
-import snd.komelia.ui.dialogs.series.edit.SeriesEditDialog
 import snd.komelia.ui.icons.AppIcons
 import snd.komelia.ui.icons.outlined.LinkedServices
 import snd.komelia.ui.library.SeriesScreenFilter
@@ -248,7 +247,19 @@ fun SeriesContent(
                     BrowseSearchHeader(stringResource(Res.string.navbar_libraries), masterQuery, { masterQuery = it },
                         placeholder = stringResource(Res.string.browse_search_library), onSubmit = onSearchAll,
                         searchTopSpacing = 16.dp, searchContentPadding = 20.dp, titleInset = 32.dp, searchInsets = PaddingValues(start = 30.dp, end = 20.dp),
-                        titleStyle = MaterialTheme.typography.headlineLarge.copy(fontSize = 44.sp, lineHeight = 52.sp)) {
+                        titleStyle = MaterialTheme.typography.headlineLarge.copy(fontSize = 44.sp, lineHeight = 52.sp),
+                        navigationIcon = {
+                            FloatingChromeIconButton(onBackPress, floating = false) {
+                                Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(Res.string.navigation_back))
+                            }
+                        },
+                        titleActions = {
+                            if (series != null) {
+                                KomfSeriesActionsButton(series)
+                                SeriesActionMenuButton(series, seriesMenuActions)
+                            }
+                        },
+                    ) {
                         IconButton(onClick = { showMasterFilters = true }) { Icon(Icons.Rounded.Tune, stringResource(Res.string.series_book_filters)) }
                     }
                 }
@@ -312,6 +323,7 @@ fun SeriesContent(
 
                         when (currentTab) {
                             SeriesTab.BOOKS -> SeriesBooksContent(
+                                onRetry = { booksState.retryLoading() },
                                 series = series,
                                 onBookClick = onBookClick,
                                 onBookReadClick = onBookReadClick,
@@ -352,8 +364,7 @@ fun SeriesContent(
                                 Text(stringResource(Res.string.reading_file_source))
                             }
                             if (expanded) {
-                                KomfSeriesActionsButton(series)
-                                if (mangaBaka != null) MangaBakaSeriesContent(series, seriesMenuActions, library, mangaBaka, onLibraryClick)
+                                if (mangaBaka != null) MangaBakaSeriesContent(library, mangaBaka, onLibraryClick)
                                 else {
                                     SeriesDescriptionRow(library, onLibraryClick, series.booksMetadata.releaseDate,
                                         series.metadata.status, series.metadata.ageRating, series.metadata.language,
@@ -470,6 +481,7 @@ fun SeriesToolBar(
                 textAlign = TextAlign.Start,
             )
 
+            KomfSeriesActionsButton(series)
             Box {
                 var expandActions by remember { mutableStateOf(false) }
                 FloatingChromeIconButton(onClick = { expandActions = true }, floating = floating) {
@@ -507,7 +519,7 @@ fun SeriesActionMenuButton(
             series = series,
             actions = seriesMenuActions,
             expanded = expandActions,
-            showEditOption = false,
+            showEditOption = true,
             showDownloadOption = true,
             onDismissRequest = { expandActions = false },
         )
@@ -515,31 +527,12 @@ fun SeriesActionMenuButton(
 }
 
 @Composable
-fun SeriesEditDialogButton(series: KomeliaSeries) {
-    val isAdmin = LocalKomgaState.current.authenticatedUser.collectAsState().value?.roleAdmin() ?: true
-    val isOffline = LocalOfflineMode.current.collectAsState().value
-    var showEditDialog by remember { mutableStateOf(false) }
-    if (isAdmin && !isOffline) {
-        TooltipBox(
-            positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
-            state = rememberTooltipState(),
-            tooltip = { PlainTooltip { Text(stringResource(Res.string.series_edit)) } }
-        ) {
-            IconButton(onClick = { showEditDialog = true }) {
-                Icon(Icons.Rounded.Edit, contentDescription = stringResource(Res.string.series_edit))
-            }
-        }
-    }
-    if (showEditDialog)
-        SeriesEditDialog(series = series, onDismissRequest = { showEditDialog = false })
-
-}
-
-@Composable
 fun KomfSeriesActionsButton(series: KomeliaSeries) {
     val komfIntegration = LocalKomfIntegration.current.collectAsState(false)
     val isOffline = LocalOfflineMode.current.collectAsState().value
-    if (!komfIntegration.value || isOffline || series.libraryId.isLocalLibrary()) return
+    val mangaBakaIntegration = LocalKomfMangaBakaIntegration.current.collectAsState(false).value
+    if (!komfIntegration.value || isOffline || series.libraryId.isLocalLibrary() ||
+        (series.mangaBakaMetadata != null && !mangaBakaIntegration)) return
 
     var showDropdown by remember { mutableStateOf(false) }
     var showKomfDialog by remember { mutableStateOf(false) }
@@ -597,7 +590,6 @@ fun KomfSeriesActionsButton(series: KomeliaSeries) {
             expanded = showDropdown,
             onDismissRequest = { showDropdown = false }
         ) {
-            val komfMangaBakaIntegration = LocalKomfMangaBakaIntegration.current.collectAsState(false).value
 
             if (series.mangaBakaMetadata == null) {
                 DropdownMenuItem(
@@ -605,7 +597,7 @@ fun KomfSeriesActionsButton(series: KomeliaSeries) {
                     onClick = { showKomfDialog = true },
                 )
 
-                if (komfMangaBakaIntegration) {
+                if (mangaBakaIntegration) {
                     DropdownMenuItem(
                         text = { Text(stringResource(Res.string.mangabaka_link_series)) },
                         onClick = { showMangaBakaLinkDialog = true },
@@ -616,7 +608,7 @@ fun KomfSeriesActionsButton(series: KomeliaSeries) {
                     text = { Text(stringResource(Res.string.mangabaka_reset_metadata)) },
                     onClick = { showKomfResetDialog = true },
                 )
-            } else if (komfMangaBakaIntegration) {
+            } else if (mangaBakaIntegration) {
                 DropdownMenuItem(
                     text = { Text(stringResource(Res.string.mangabaka_link_series)) },
                     onClick = { showMangaBakaLinkDialog = true },

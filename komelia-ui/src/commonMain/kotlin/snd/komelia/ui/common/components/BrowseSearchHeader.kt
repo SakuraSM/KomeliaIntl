@@ -66,6 +66,7 @@ internal fun BrowseSearchHeader(
     searchInsets: PaddingValues = PaddingValues(horizontal = ReadingDesign.browseInset),
     compactOnAndroid: Boolean = false,
     searchInitiallyExpanded: Boolean = false,
+    navigationIcon: @Composable (() -> Unit)? = null,
     titleActions: @Composable RowScope.() -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
 ) = KomeliaSafeTopBar {
@@ -91,7 +92,7 @@ internal fun BrowseSearchHeader(
     }
     if (useMacToolbar) RegisterMacToolbarSearch(searchField)
     Column {
-        BrowsePageHeader(title = title, prominent = true,
+        BrowsePageHeader(title = title, prominent = true, navigationIcon = navigationIcon,
             titleStyle = if (useMacToolbar) androidx.compose.material3.MaterialTheme.typography.headlineSmall else titleStyle,
             horizontalInset = if (useMacToolbar) MacDesign.pageInset else titleInset,
             headerHeight = if (useMacToolbar) 64.dp else headerHeight,

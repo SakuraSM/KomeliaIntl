@@ -173,6 +173,66 @@ class ReaderProgressRecoveryTest {
     }
 
     @Test
+    fun previewUpdatesAfterReadingPageChangesWhileSliderRemainsVisible() {
+        val pages = (1..7).map { PageMetadata(KomgaBookId("sync"), it, null) }
+        val commits = mutableListOf<Int>()
+        var currentPage by mutableStateOf(0)
+        compose.setContent {
+            MaterialTheme {
+                Box(Modifier.fillMaxSize()) {
+                    Box(Modifier.size(600.dp, 440.dp), contentAlignment = Alignment.BottomCenter) {
+                        ProgressSlider(
+                            pages = pages,
+                            currentPageIndex = currentPage,
+                            onPageNumberChange = {
+                                currentPage = it
+                                commits.add(it)
+                            },
+                            show = true,
+                            layoutDirection = LayoutDirection.Ltr,
+                        )
+                    }
+                }
+            }
+        }
+        compose.onNodeWithText("1").assertIsDisplayed()
+        val slider = compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress))
+        slider.performTouchInput {
+            down(center)
+            up()
+        }
+        compose.runOnIdle {
+            assertEquals(3, currentPage)
+            assertEquals(listOf(3), commits)
+        }
+        compose.onNodeWithText("4").assertIsDisplayed()
+
+        slider.performTouchInput {
+            down(center)
+            moveTo(Offset(1f, center.y))
+        }
+        compose.onNodeWithText("1").assertIsDisplayed()
+        compose.onNodeWithText("4").assertDoesNotExist()
+        slider.performTouchInput { up() }
+        compose.runOnIdle {
+            assertEquals(0, currentPage)
+            assertEquals(listOf(3, 0), commits)
+        }
+
+        compose.runOnIdle { currentPage = 5 }
+        compose.waitForIdle()
+        compose.onNodeWithText("6").assertIsDisplayed()
+
+        slider.performTouchInput { down(center) }
+        compose.onNodeWithText("4").assertIsDisplayed()
+        slider.performTouchInput { up() }
+        compose.runOnIdle {
+            assertEquals(3, currentPage)
+            assertEquals(listOf(3, 0, 3), commits)
+        }
+    }
+
+    @Test
     fun renderErrorAfterImageLoadsOffersThePageRetryAction() {
         val errors = MutableStateFlow<Throwable?>(null)
         val painter = MutableStateFlow<Painter?>(null)

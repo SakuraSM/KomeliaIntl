@@ -40,6 +40,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -212,7 +213,7 @@ private fun Slider(
     layoutDirection: LayoutDirection,
     onProgressInteractionChange: (Boolean) -> Unit = {},
 ) {
-    var currentPos by remember(currentSpreadIndex) { mutableStateOf(currentSpreadIndex) }
+    var currentPos by remember { mutableStateOf(currentSpreadIndex) }
     val currentSpread = remember(pageSpreads, currentPos) { pageSpreads.getOrElse(currentPos) { pageSpreads.last() } }
     val label = remember(currentSpread, pageSpreads, currentPos) {
         val spread = when (layoutDirection) {
@@ -228,6 +229,9 @@ private fun Slider(
     val readingIndex by rememberUpdatedState(currentSpreadIndex)
     val handleInteraction by rememberUpdatedState(onProgressInteractionChange)
     var pointerActive by remember { mutableStateOf(false) }
+    LaunchedEffect(currentSpreadIndex) {
+        if (!pointerActive) currentPos = currentSpreadIndex
+    }
     val sliderValue by derivedStateOf { currentPos.toFloat() }
 
     val sliderState = rememberSliderState(

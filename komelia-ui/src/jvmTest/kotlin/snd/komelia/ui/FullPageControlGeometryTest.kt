@@ -177,8 +177,9 @@ class FullPageControlGeometryTest {
     @Test fun settingsRowsKeepTheSameColumnsAndRhythmAcrossThemes() {
         val theme = mutableStateOf(AppTheme.DARK)
         val titles = listOf(Res.string.reading_text_settings,Res.string.reading_image_settings,Res.string.settings_navigation_appearance,Res.string.settings_navigation_local_library,
-            Res.string.reading_downloads_cache,Res.string.reading_account_connections,Res.string.reading_advanced)
+            Res.string.reading_downloads_cache,Res.string.reading_account_connections,Res.string.reading_advanced,Res.string.reading_about_updates)
             .map { runBlocking { getString(it) } }
+        val aboutSummary = runBlocking { getString(Res.string.reading_about_updates_summary) }
         compose.setContent {
             GeometryScope(WindowSizeClass.COMPACT,theme.value) {
                 Box(Modifier.requiredSize(390.dp,844.dp).testTag("canvas").padding(horizontal=14.dp)) {
@@ -186,7 +187,7 @@ class FullPageControlGeometryTest {
                 }
             }
         }
-        listOf(AppTheme.DARK,AppTheme.LIGHT).forEach { mode ->
+        listOf(AppTheme.DARK,AppTheme.LIGHT,AppTheme.DARKER).forEach { mode ->
             compose.runOnIdle { theme.value = mode }
             compose.waitForIdle()
             val canvas = compose.onNodeWithTag("canvas").getUnclippedBoundsInRoot()
@@ -195,6 +196,8 @@ class FullPageControlGeometryTest {
                 near("08/$mode","row-$index.title.x",86f,(rect.left-canvas.left).value)
                 if(index in listOf(1,2,4,6))near("08/$mode","row-$index.pitch",66f,(rect.top-bounds[index-1].top).value)
             }
+            val summaryBounds = compose.onNodeWithText(aboutSummary,useUnmergedTree=true).assertIsDisplayed().getUnclippedBoundsInRoot()
+            near("08/$mode","row-7.summary.x",86f,(summaryBounds.left-canvas.left).value)
         }
     }
 

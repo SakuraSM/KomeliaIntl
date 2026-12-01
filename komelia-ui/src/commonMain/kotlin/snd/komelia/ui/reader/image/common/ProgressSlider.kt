@@ -307,9 +307,10 @@ private fun Slider(
                     )
                     Box(Modifier.matchParentSize().pointerInput(pageSpreads.size, layoutDirection) {
                         val lastIndex = pageSpreads.lastIndex
-                        val inset = (AppSliderDefaults.thumbSize.toPx() / 2).coerceAtMost(size.width / 2f)
-                        val trackWidth = (size.width - 2 * inset).coerceAtLeast(1f)
                         fun pageAt(x: Float): Int {
+                            val width = size.width.toFloat()
+                            val inset = (AppSliderDefaults.thumbSize.toPx() / 2).coerceAtMost(width / 2f)
+                            val trackWidth = (width - 2 * inset).coerceAtLeast(1f)
                             val fraction = ((x - inset) / trackWidth).coerceIn(0f, 1f)
                             return ((if (layoutDirection == Rtl) 1f - fraction else fraction) * lastIndex).roundToInt()
                         }

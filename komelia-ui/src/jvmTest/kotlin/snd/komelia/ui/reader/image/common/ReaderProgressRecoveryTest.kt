@@ -1,11 +1,13 @@
 package snd.komelia.ui.reader.image.common
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.painter.Painter
@@ -36,6 +38,7 @@ import snd.komelia.image.ReaderImageResult
 import snd.komelia.ui.reader.image.PageMetadata
 import snd.komga.client.book.KomgaBookId
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class ReaderProgressRecoveryTest {
     @get:Rule val compose = createComposeRule()
@@ -110,6 +113,63 @@ class ReaderProgressRecoveryTest {
             assertEquals(2, commits.size)
             assertEquals(0, commits.last())
         }
+    }
+
+    @Test
+    fun resizingSliderRecomputesTrackGeometryForSubsequentGestures() {
+        val pages = (1..7).map { PageMetadata(KomgaBookId("resize"), it, null) }
+        val commits = mutableListOf<Int>()
+        var width by mutableStateOf(600.dp)
+        compose.setContent {
+            MaterialTheme {
+                Box(Modifier.fillMaxSize()) {
+                    Box(Modifier.size(width, 440.dp), contentAlignment = Alignment.BottomCenter) {
+                        ProgressSlider(pages, 0, { commits.add(it) }, true, LayoutDirection.Ltr)
+                    }
+                }
+            }
+        }
+        val slider = compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress))
+        var initialWidth = 0
+        slider.performTouchInput {
+            initialWidth = this.width
+            down(center)
+            up()
+        }
+        compose.runOnIdle { assertEquals(listOf(3), commits) }
+
+        compose.runOnIdle { width = 360.dp }
+        compose.waitForIdle()
+        var shrunkWidth = 0
+        slider.performTouchInput {
+            shrunkWidth = this.width
+            down(center)
+            moveTo(Offset(right - 1f, center.y))
+            up()
+        }
+        compose.runOnIdle {
+            assertTrue(shrunkWidth < initialWidth)
+            assertEquals(listOf(3, 6), commits)
+        }
+
+        compose.runOnIdle { width = 840.dp }
+        compose.waitForIdle()
+        var enlargedWidth = 0
+        slider.performTouchInput {
+            enlargedWidth = this.width
+            down(center)
+            up()
+        }
+        compose.runOnIdle {
+            assertTrue(enlargedWidth > initialWidth)
+            assertEquals(listOf(3, 6, 3), commits)
+        }
+
+        slider.performTouchInput {
+            down(Offset(this.width * 0.92f, center.y))
+            up()
+        }
+        compose.runOnIdle { assertEquals(listOf(3, 6, 3, 6), commits) }
     }
 
     @Test

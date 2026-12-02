@@ -17,6 +17,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import snd.komelia.AppNotifications
 import snd.komelia.komga.api.KomgaBookApi
 import snd.komelia.komga.api.KomgaCollectionsApi
@@ -101,12 +103,22 @@ class OneshotViewModel(
         cardWidth = cardWidth,
     )
 
+    private val detailLoadMutex = Mutex()
+    private var eventsStarted = false
+
     suspend fun initialize() {
-        if (state.value != Uninitialized) return
-        initState()
+        val firstVisit = !eventsStarted
+        if (firstVisit) startObservers()
+        detailLoadMutex.withLock {
+            if (firstVisit) initState() else loadLatestDetail()
+        }
+        initializeAssociations()
+    }
+
+    private fun startObservers() {
+        eventsStarted = true
         book.filterNotNull().combine(libraries) { book, libraries ->
-            library.value = libraries.firstOrNull { it.id == book.libraryId }
-                ?: runCatching { libraryApi.getLibrary(book.libraryId) }.getOrNull()
+            libraries.firstOrNull { it.id == book.libraryId }?.let { library.value = it }
         }.launchIn(screenModelScope)
 
         startKomgaEventListener()
@@ -137,6 +149,11 @@ class OneshotViewModel(
     }
 
     private suspend fun reloadState() {
+        detailLoadMutex.withLock { loadLatestDetail() }
+        initializeAssociations()
+    }
+
+    private suspend fun loadLatestDetail() {
         notifications.runCatchingToNotifications {
             mutableState.value = Loading
             val currentBook = findCurrentBook()
@@ -146,6 +163,12 @@ class OneshotViewModel(
         }
             .onSuccess { mutableState.value = Success(Unit) }
             .onFailure { mutableState.value = Error(it) }
+    }
+
+    private fun initializeAssociations() {
+        if (state.value !is Success) return
+        if (book.value != null) screenModelScope.launch { readListsState.initialize() }
+        if (series.value != null) screenModelScope.launch { collectionsState.initialize() }
     }
 
     private suspend fun findCurrentBook(): KomeliaBook? = book.value

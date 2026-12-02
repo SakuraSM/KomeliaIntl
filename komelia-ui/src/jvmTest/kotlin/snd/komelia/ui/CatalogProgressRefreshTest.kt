@@ -35,6 +35,9 @@ import snd.komga.client.book.KomgaMediaStatus
 import snd.komga.client.book.Media
 import snd.komga.client.book.MediaProfile
 import snd.komga.client.common.Page
+import snd.komga.client.common.PatchValue
+import snd.komga.client.readlist.KomgaReadListUpdateRequest
+import snd.komelia.komga.api.KomgaReadListApi
 import snd.komga.client.library.KomgaLibrary
 import snd.komga.client.library.KomgaLibraryId
 import snd.komga.client.library.ScanInterval
@@ -124,6 +127,54 @@ class CatalogProgressRefreshTest {
             assertEquals(subscriptions, events.subscriptionCount.value)
         } finally {
             ScreenModelStore.onDisposeNavigator(holder); Dispatchers.resetMain()
+        }
+    }
+
+    @Test fun savingReadListOrderRequiresAMoveWithinTheCompleteList() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val first = book()
+        val second = first.copy(id = KomgaBookId("another-book"))
+        val list = KomgaReadList(KomgaReadListId("reorder"), "Synthetic", "", true,
+            listOf(first.id, second.id), first.created, first.created, false)
+        val writes = mutableListOf<KomgaReadListUpdateRequest>()
+        val api = Proxy.newProxyInstance(KomgaReadListApi::class.java.classLoader,
+            arrayOf(KomgaReadListApi::class.java)) { _, method, args ->
+            when (method.name.substringBefore('-')) {
+                "getOne" -> list
+                "getBooksForReadList" -> page(first).copy(content = listOf(first, second),
+                    numberOfElements = 2, totalElements = 2)
+                "updateOne" -> {
+                    writes += args[1] as KomgaReadListUpdateRequest
+                    Unit
+                }
+                else -> error(method.name)
+            }
+        } as KomgaReadListApi
+        val owner = "read-list-reorder"
+        try {
+            val vm = ScreenModelStore.getOrPut(owner, null) { ReadListViewModel(
+                readListId = list.id, readListApi = api, bookApi = stub { error(it) },
+                taskEmitter = null, notifications = AppNotifications(), komgaEvents = MutableSharedFlow(),
+                cardWidthFlow = flowOf(240.dp),
+            ) }
+            vm.initialize()
+            advanceUntilIdle()
+            vm.setEditMode(true)
+            vm.onReorderDragStateChange(true)
+            vm.onReorderDragStateChange(false)
+            advanceUntilIdle()
+            assertEquals(emptyList(), writes)
+
+            vm.onReorderDragStateChange(true)
+            vm.onBookReorder(0, 1)
+            vm.onReorderDragStateChange(false)
+            vm.onReorderDragStateChange(false)
+            advanceUntilIdle()
+            val order = assertIs<PatchValue.Some<*>>(writes.single().bookIds)
+            assertEquals(listOf(second.id, first.id), order.value)
+        } finally {
+            ScreenModelStore.onDisposeNavigator(owner)
+            Dispatchers.resetMain()
         }
     }
 

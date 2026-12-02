@@ -88,6 +88,7 @@ class SeriesBooksState(
     private val reloadEventsEnabled = MutableStateFlow(true)
     private val reloadJobsFlow = MutableSharedFlow<Unit>(1, 0, DROP_OLDEST)
     private val reloadMutex = Mutex()
+    private var requestedPage = 1
 
     suspend fun initialize() {
         if (state.value != LoadState.Uninitialized) return
@@ -116,11 +117,18 @@ class SeriesBooksState(
         reloadReadingTarget()
         when (val currentState = state.value) {
             is LoadState.Success<BooksData> -> loadBookData(currentState.value.currentPage)
-            else -> loadBookData(1)
+            else -> loadBookData(requestedPage)
         }
     }
 
+    fun retryLoading() {
+        if (state.value !is LoadState.Error) return
+        mutableState.value = LoadState.Loading
+        screenModelScope.launch { loadBookData(requestedPage) }
+    }
+
     private suspend fun loadBookData(page: Int) {
+        requestedPage = page
         notifications.runCatchingToNotifications {
             val currentState = state.value
             val pageLoadSize = when (currentState) {

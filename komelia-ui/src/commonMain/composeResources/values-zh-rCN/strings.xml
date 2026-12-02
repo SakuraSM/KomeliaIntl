@@ -1561,6 +1561,7 @@
     <string name="reading_local_summary">管理本地书籍与导入</string>
     <string name="reading_downloads_summary">管理下载内容与存储空间</string>
     <string name="reading_account_summary">书库与登录设置</string>
+    <string name="reading_about_updates_summary">版本信息与应用更新</string>
     <string name="browse_app_controls">应用工具</string>
     <string name="reading_series_info">系列信息</string>
     <string name="home_filter_all_groups">全部分组</string>

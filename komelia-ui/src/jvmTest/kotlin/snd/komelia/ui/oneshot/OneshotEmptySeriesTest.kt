@@ -55,6 +55,8 @@ class OneshotEmptySeriesTest {
         val events = MutableSharedFlow<KomgaEvent>()
         var shouldFail = failInitially
         var lookups = 0
+        var collectionLookups = 0
+        var readListLookups = 0
         var availableBook: KomeliaBook? = null
         val series = series()
         val owner = "oneshot-empty-${java.util.UUID.randomUUID()}"
@@ -63,7 +65,16 @@ class OneshotEmptySeriesTest {
                 series = series,
                 book = null,
                 seriesId = series.id,
-                seriesApi = stub { series },
+                seriesApi = stub { request ->
+                    when (request) {
+                        "getAllCollectionsBySeries" -> {
+                            collectionLookups++
+                            emptyList<Any>()
+                        }
+                        "getOneSeries" -> series
+                        else -> error("Unexpected series request $request")
+                    }
+                },
                 bookApi = stub {
                     when (it) {
                         "getBookList" -> {
@@ -74,6 +85,10 @@ class OneshotEmptySeriesTest {
                                 totalPages = 1, numberOfElements = books.size, empty = books.isEmpty())
                         }
                         "getOne" -> checkNotNull(availableBook)
+                        "getAllReadListsByBook" -> {
+                            readListLookups++
+                            emptyList<Any>()
+                        }
                         else -> error("Unexpected book request $it")
                     }
                 },
@@ -117,6 +132,21 @@ class OneshotEmptySeriesTest {
             assertEquals(availableBook, model.book.value)
             assertEquals(library().id, model.library.value?.id)
             assertEquals(4, lookups)
+            assertEquals(1, collectionLookups)
+            assertEquals(1, readListLookups)
+
+            val updatedProgress = snd.komga.client.book.ReadProgress(
+                2, false, Instant.fromEpochMilliseconds(2_000), "test", "test",
+                Instant.fromEpochMilliseconds(2_000), Instant.fromEpochMilliseconds(2_000),
+            )
+            availableBook = checkNotNull(availableBook).copy(readProgress = updatedProgress)
+            model.stopKomgaEventHandler()
+            model.startKomgaEventHandler()
+            model.initialize()
+            advanceUntilIdle()
+            assertEquals(updatedProgress, model.book.value?.readProgress)
+            assertEquals(1, collectionLookups)
+            assertEquals(1, readListLookups)
             assertTrue(notifications.getNotifications().first().isEmpty())
         } finally {
             ScreenModelStore.onDisposeNavigator(owner)

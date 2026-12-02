@@ -2,6 +2,7 @@ package snd.komelia.ui.settings
 
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -19,10 +20,15 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.unit.dp
 import cafe.adriel.voyager.core.model.rememberScreenModel
 import cafe.adriel.voyager.core.screen.Screen
@@ -33,9 +39,7 @@ import cafe.adriel.voyager.transitions.CrossfadeTransition
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.Res
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.navigation_close_settings
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.settings_mobile_title
-import kotlinx.coroutines.flow.SharedFlow
 import org.jetbrains.compose.resources.stringResource
-import snd.komelia.ui.LocalKeyEvents
 import snd.komelia.ui.LocalMacOS
 import snd.komelia.ui.LocalKomeliaMotion
 import snd.komelia.ui.LocalViewModelFactory
@@ -62,16 +66,14 @@ class SettingsScreen(
     override fun Content() {
         val currentNavigator = LocalNavigator.currentOrThrow
         val viewModelFactory = LocalViewModelFactory.current
-        val keyEvents: SharedFlow<KeyEvent> = LocalKeyEvents.current
         val vm = rememberScreenModel {
             viewModelFactory.getSettingsNavigationViewModel(currentNavigator.appRootNavigator())
         }
 
         LaunchedEffect(Unit) { vm.initialize() }
-        LaunchedEffect(Unit) {
-            keyEvents.collect {
-                if (!topLevel && it.key == Key.Escape) currentNavigator.pop()
-            }
+        val settingsFocus = remember { FocusRequester() }
+        LaunchedEffect(topLevel) {
+            if (!topLevel) settingsFocus.requestFocus()
         }
 
         Navigator(
@@ -80,7 +82,15 @@ class SettingsScreen(
         ) { navigator ->
             val motion = LocalKomeliaMotion.current
             GlassBackdropScope {
-                Column {
+                val settingsKeys = if (topLevel) Modifier else Modifier
+                    .onKeyEvent { event ->
+                        if (event.type == KeyEventType.KeyDown && event.key == Key.Escape &&
+                            currentNavigator.lastItem === this@SettingsScreen && currentNavigator.canPop
+                        ) currentNavigator.pop() else false
+                    }
+                    .focusRequester(settingsFocus)
+                    .focusable()
+                Column(settingsKeys) {
                     if (!topLevel) PlatformTitleBar()
                     SettingsScreenLayout(
                         navMenu = {

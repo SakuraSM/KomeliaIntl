@@ -62,6 +62,8 @@ import snd.komelia.ui.reader.image.paged.PagedReaderState
 import snd.komelia.ui.reader.image.panels.PanelsReaderContent
 import snd.komelia.ui.reader.image.panels.PanelsReaderState
 import snd.komelia.ui.reader.image.settings.SettingsOverlay
+import snd.komelia.ui.reader.image.settings.usesImageReaderSideMenu
+import snd.komelia.ui.LocalWindowWidth
 import snd.komelia.ui.settings.imagereader.onnxruntime.OnnxRuntimeSettingsState
 import snd.komelia.ui.strings.AppStrings
 
@@ -86,11 +88,14 @@ fun ReaderContent(
     var showHelpDialog by remember { mutableStateOf(false) }
     var showSettingsMenu by remember { mutableStateOf(false) }
     var settingsDialogOpen by remember { mutableStateOf(false) }
+    var progressInteracting by remember { mutableStateOf(false) }
+    val persistentSideMenu = !mac && usesImageReaderSideMenu(LocalWindowWidth.current, LocalPlatform.current)
+    val holdControls = persistentSideMenu || settingsDialogOpen || progressInteracting || pageShareAction?.isSharing == true
     val controlsTimeout = LocalAccessibilityManager.current?.calculateRecommendedTimeoutMillis(
         originalTimeoutMillis = 4_000, containsIcons = true, containsText = true, containsControls = true,
     ) ?: 4_000L
-    LaunchedEffect(showSettingsMenu, settingsDialogOpen, pageShareAction?.isSharing, controlsTimeout) {
-        if (showSettingsMenu && !settingsDialogOpen && pageShareAction?.isSharing != true) {
+    LaunchedEffect(showSettingsMenu, holdControls, controlsTimeout) {
+        if (showSettingsMenu && !holdControls) {
             delay(controlsTimeout)
             showSettingsMenu = false
         }
@@ -203,6 +208,7 @@ fun ReaderContent(
                 onBackPress = onExit,
                 ohShowHelpDialogChange = { showHelpDialog = it },
                 onSettingsDialogVisibilityChange = { settingsDialogOpen = it },
+                onProgressInteractionChange = { progressInteracting = it },
                 pageShareAction = pageShareAction,
                 modeHintPreference = modeHintPreference,
                 modeActions = modeActions,

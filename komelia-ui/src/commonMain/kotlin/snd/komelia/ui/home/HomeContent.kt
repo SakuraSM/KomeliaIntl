@@ -10,13 +10,20 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Text
+import snd.komelia.ui.common.components.EmptyState
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.home_empty
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.home_group_empty
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.home_open_local
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.home_browse_library
 import androidx.compose.material3.MaterialTheme
 import snd.komelia.ui.common.components.KomeliaModalBottomSheet as ModalBottomSheet
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,6 +65,8 @@ internal fun HomeContent(
     onBookClick: (KomeliaBook) -> Unit,
     onBookReadClick: (KomeliaBook, Boolean) -> Unit,
     recentlyReadBooks: List<KomeliaBook> = emptyList(),
+    isOffline: Boolean = false,
+    onBrowse: (() -> Unit)? = null,
 ) {
     val gridState = rememberLazyGridState()
     val coroutineScope = rememberCoroutineScope()
@@ -89,6 +98,8 @@ internal fun HomeContent(
             onBookReadClick = onBookReadClick,
             onFilterChange = onFilterChange,
             onShowRecent = { showRecent = true },
+            isOffline = isOffline,
+            onBrowse = onBrowse,
         )
     }
     if (showRecent) ModalBottomSheet(onDismissRequest = { showRecent = false }) {
@@ -118,6 +129,8 @@ private fun DisplayContent(
     onBookReadClick: (KomeliaBook, Boolean) -> Unit,
     onFilterChange: (Int) -> Unit,
     onShowRecent: () -> Unit,
+    isOffline: Boolean,
+    onBrowse: (() -> Unit)?,
 ) {
     val layout = LocalKomeliaLayout.current
     val mac = LocalMacOS.current
@@ -140,6 +153,22 @@ private fun DisplayContent(
                 bottom = layout.gridBottomPadding + layout.sectionSpacing,
             )
         ) {
+            if (!hasHomeResults(filters, recentlyReadBooks.isNotEmpty(), activeFilterNumber)) {
+                val allGroups = activeFilterNumber == HOME_ALL_TAB_ID
+                item(span = { GridItemSpan(maxLineSpan) }, key = "home-empty") {
+                    EmptyState(
+                        title = stringResource(if (allGroups) Res.string.home_empty else Res.string.home_group_empty),
+                        modifier = Modifier.fillMaxWidth().padding(top = 44.dp, bottom = 24.dp),
+                        action = if (allGroups && onBrowse != null) {
+                            {
+                                FilledTonalButton(onClick = onBrowse) {
+                                    Text(stringResource(if (isOffline) Res.string.home_open_local else Res.string.home_browse_library))
+                                }
+                            }
+                        } else null,
+                    )
+                }
+            }
             if (activeFilterNumber == HOME_ALL_TAB_ID && recentlyReadBooks.isNotEmpty()) {
                 BookFilterEntry(
                     label = recentLabel,
@@ -187,3 +216,11 @@ private fun DisplayContent(
         }
     }
 }
+
+internal fun hasHomeResults(filters: List<HomeFilterData>, hasRecent: Boolean, activeGroup: Int): Boolean =
+    activeGroup == HOME_ALL_TAB_ID && hasRecent || filters.any { entry ->
+        (activeGroup == HOME_ALL_TAB_ID || entry.filter.order == activeGroup) && when (entry) {
+            is BookFilterData -> entry.books.isNotEmpty()
+            is SeriesFilterData -> entry.series.isNotEmpty()
+        }
+    }

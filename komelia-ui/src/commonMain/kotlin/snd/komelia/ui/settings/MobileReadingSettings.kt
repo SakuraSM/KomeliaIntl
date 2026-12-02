@@ -103,7 +103,13 @@ internal fun MobileReadingSettingsHome(
             ReadingSettingsRow(stringResource(Res.string.reading_advanced), Icons.Rounded.Settings,
                 stringResource(Res.string.reading_advanced_summary)) { onNavigation(MobileSettingsSectionScreen(MobileSettingsSection.ADVANCED)) }
         }
-        ReadingSettingsRow(stringResource(Res.string.reading_about_updates), Icons.Rounded.Info) { onNavigation(MobileSettingsSectionScreen(MobileSettingsSection.ABOUT)) }
+        ReadingSettingsGroup {
+            ReadingSettingsRow(
+                stringResource(Res.string.reading_about_updates),
+                Icons.Rounded.Info,
+                stringResource(Res.string.reading_about_updates_summary),
+            ) { onNavigation(MobileSettingsSectionScreen(MobileSettingsSection.ABOUT)) }
+        }
     }
 }
 

@@ -129,7 +129,7 @@ fun ReadListContent(
                         bookMenuActions = if (editMode) null else bookMenuActions,
                         selectedBooks = selectedBooks,
                         onBookSelect = onBookSelect,
-                        reorderable = readList.ordered && editMode,
+                        reorderable = readList.ordered && !readList.filtered && editMode && books.size == readList.bookIds.size,
                         onReorder = onReorder,
                         onReorderDragStateChange = onReorderDragStateChange,
                         totalPages = totalPages,

@@ -63,6 +63,9 @@ import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.reading_list_vi
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.reading_grid_view
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.series_tab_books
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.Res
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.error_retry
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.series_books_load_failed
+import snd.komelia.ui.common.components.ErrorContent
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.series_book_filter_authors
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.series_book_filter_read_status
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.series_book_filter_sort
@@ -111,6 +114,7 @@ import snd.komga.client.common.KomgaAuthor
 fun LazyGridScope.SeriesBooksContent(
     series: KomeliaSeries?,
     booksLoadState: LoadState<BooksData>,
+    onRetry: () -> Unit,
     onBookClick: (KomeliaBook) -> Unit,
     onBookReadClick: (KomeliaBook, Boolean) -> Unit,
     onBooksLayoutChange: (BooksLayout) -> Unit,
@@ -177,7 +181,17 @@ fun LazyGridScope.SeriesBooksContent(
         }
 
     } else {
-        item(span = { GridItemSpan(maxLineSpan) }) { LoadIndicator() }
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            if (booksLoadState is LoadState.Error) {
+                Box(Modifier.fillMaxWidth().heightIn(min = 160.dp)) {
+                    ErrorContent(
+                        message = stringResource(Res.string.series_books_load_failed),
+                        onReload = onRetry,
+                        reloadLabel = stringResource(Res.string.error_retry),
+                    )
+                }
+            } else LoadIndicator()
+        }
     }
 }
 

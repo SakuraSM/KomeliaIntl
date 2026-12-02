@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.FullscreenExit
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.browse_exit_fullscreen
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedButton
@@ -113,7 +114,7 @@ fun AppBar(
                 else -> Modifier.align(Alignment.Start).width(300.dp)
             }
 
-            SearchBar(
+            if (currentScreen !is snd.komelia.ui.search.SearchScreen) SearchBar(
                 modifier = searchBarModifier,
                 searchResults = searchResults,
                 query = query,
@@ -133,7 +134,7 @@ fun AppBar(
                     modifier = Modifier.align(Alignment.End),
                     onClick = { coroutineScope.launch { windowState.setFullscreen(false) } },
                 ) {
-                    Icon(Icons.Rounded.FullscreenExit, null)
+                    Icon(Icons.Rounded.FullscreenExit, stringResource(Res.string.browse_exit_fullscreen))
                 }
             }
 
@@ -200,7 +201,7 @@ private fun MacAppBar(
                 }
                 Box(Modifier.align(Alignment.CenterHorizontally).widthIn(max = searchWidth).width(searchWidth)) {
                     val fallback: @Composable () -> Unit = {
-                        SearchBar(
+                        if (currentScreen !is snd.komelia.ui.search.SearchScreen) SearchBar(
                             searchResults = searchResults, query = query, onQueryChange = onQueryChange,
                             isLoading = isLoading, onSearchAllClick = onSearchAllClick, libraryById = libraryById,
                             onBookClick = onBookClick, onSeriesClick = onSeriesClick,
@@ -213,7 +214,7 @@ private fun MacAppBar(
                 RefreshIndicator(onClick = onRefreshClick, enabled = reloadableScreen != null, modifier = Modifier.align(Alignment.End))
                 DownloadsPopupIcon(notificationsState, Modifier.align(Alignment.End))
                 if (fullscreen) IconButton(onClick = { scope.launch { windowState.setFullscreen(false) } },
-                    modifier = Modifier.align(Alignment.End)) { Icon(Icons.Rounded.FullscreenExit, null) }
+                    modifier = Modifier.align(Alignment.End)) { Icon(Icons.Rounded.FullscreenExit, stringResource(Res.string.browse_exit_fullscreen)) }
                 if (isOffline) TextButton(onClick = { showOfflineConfirmation = true }, modifier = Modifier.align(Alignment.End)) {
                     Text(stringResource(Res.string.topbar_offline))
                 }

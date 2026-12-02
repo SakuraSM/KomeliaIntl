@@ -22,9 +22,11 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 
 object AppSliderDefaults {
+    val thumbSize = 22.dp
+
     @Composable
     fun Thumb() {
-        Box(Modifier.size(22.dp).shadow(2.dp, CircleShape).background(MaterialTheme.colorScheme.onSurface, CircleShape))
+        Box(Modifier.size(thumbSize).shadow(2.dp, CircleShape).background(MaterialTheme.colorScheme.onSurface, CircleShape))
     }
 
     @OptIn(ExperimentalMaterial3Api::class)

@@ -189,8 +189,8 @@ internal fun pagedReaderOnKeyEvents(
         Key.DirectionRight -> nextPage()
         Key.L -> onReadingDirectionChange(LEFT_TO_RIGHT)
         Key.R -> onReadingDirectionChange(RIGHT_TO_LEFT)
-        Key.VolumeUp -> if (volumeKeysNavigation) previousPage() else consumed = false
-        Key.VolumeDown -> if (volumeKeysNavigation) nextPage() else consumed = false
+        Key.VolumeUp -> if (volumeKeysNavigation) onMoveToPrevPage() else consumed = false
+        Key.VolumeDown -> if (volumeKeysNavigation) onMoveToNextPage() else consumed = false
         else -> consumed = false
     }
     return consumed

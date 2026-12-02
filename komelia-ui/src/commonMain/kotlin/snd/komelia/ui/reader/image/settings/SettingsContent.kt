@@ -13,6 +13,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -42,7 +43,9 @@ import snd.komelia.settings.model.ReaderType.PANELS
 import snd.komelia.ui.LocalPlatform
 import snd.komelia.ui.LocalMacOS
 import snd.komelia.ui.LocalWindowWidth
+import snd.komelia.ui.platform.PlatformType
 import snd.komelia.ui.platform.PlatformType.DESKTOP
+import snd.komelia.ui.platform.WindowSizeClass
 import snd.komelia.ui.platform.WindowSizeClass.COMPACT
 import snd.komelia.ui.platform.WindowSizeClass.MEDIUM
 import snd.komelia.ui.reader.image.PageMetadata
@@ -58,6 +61,9 @@ import snd.komelia.ui.settings.imagereader.onnxruntime.OnnxRuntimeSettingsState
 import snd.komelia.ui.common.components.LocalSurfaceAppearance
 import snd.komelia.settings.model.AppSurfaceStyle
 
+internal fun usesImageReaderSideMenu(width: WindowSizeClass, platform: PlatformType): Boolean =
+    platform == DESKTOP || (width != COMPACT && width != MEDIUM)
+
 @Composable
 fun BoxScope.SettingsOverlay(
     show: Boolean,
@@ -72,6 +78,7 @@ fun BoxScope.SettingsOverlay(
     onBackPress: () -> Unit,
     ohShowHelpDialogChange: (Boolean) -> Unit,
     onSettingsDialogVisibilityChange: (Boolean) -> Unit,
+    onProgressInteractionChange: (Boolean) -> Unit = {},
     pageShareAction: PageShareAction? = null,
     modeHintPreference: snd.komelia.ui.settings.imagereader.ReaderModeHintPreference? = null,
     modeActions: ReaderModeActions? = null,
@@ -80,6 +87,10 @@ fun BoxScope.SettingsOverlay(
     val windowWidth = LocalWindowWidth.current
     val platform = LocalPlatform.current
     val mac = LocalMacOS.current
+    val useSideMenu = usesImageReaderSideMenu(windowWidth, platform)
+    DisposableEffect(useSideMenu, mac) {
+        onDispose { onSettingsDialogVisibilityChange(false) }
+    }
     var macSettingsOpen by remember { mutableStateOf(false) }
     var macPagePickerOpen by remember { mutableStateOf(false) }
     val onMacSettingsVisibilityChange: (Boolean) -> Unit = {
@@ -106,7 +117,7 @@ fun BoxScope.SettingsOverlay(
     val flashEveryNPages = commonReaderState.flashEveryNPages.collectAsState().value
     val flashWith = commonReaderState.flashWith.collectAsState().value
 
-    if ((windowWidth == COMPACT || windowWidth == MEDIUM) && platform != DESKTOP) {
+    if (!useSideMenu) {
         BottomSheetSettingsOverlay(
             book = book,
             modeHintPreference = modeHintPreference,
@@ -217,6 +228,7 @@ fun BoxScope.SettingsOverlay(
                 layoutDirection = layoutDirection,
                 modifier = Modifier.align(Alignment.BottomStart),
                 onPagePickerVisibilityChange = onMacPagePickerVisibilityChange,
+                onProgressInteractionChange = onProgressInteractionChange,
             )
             if (showBadge) {
                 val spread = spreads.getOrNull(spreadIndex).orEmpty().let { if(layoutDirection==Rtl)it.reversed()else it }
@@ -243,6 +255,7 @@ fun BoxScope.SettingsOverlay(
                 layoutDirection = layoutDirection,
                 modifier = Modifier.align(Alignment.BottomStart),
                 onPagePickerVisibilityChange = onMacPagePickerVisibilityChange,
+                onProgressInteractionChange = onProgressInteractionChange,
             )
             if (showBadge) ImageReaderProgressBadge(pages.getOrNull(currentIndex.page)?.pageNumber?.toString(),pages.size,badgeModifier)
 
@@ -268,6 +281,7 @@ fun BoxScope.SettingsOverlay(
                 layoutDirection = layoutDirection,
                 modifier = Modifier.align(Alignment.BottomStart),
                 onPagePickerVisibilityChange = onMacPagePickerVisibilityChange,
+                onProgressInteractionChange = onProgressInteractionChange,
             )
             if (showBadge) ImageReaderProgressBadge(pages.getOrNull(pageIndex)?.pageNumber?.toString(),pages.size,badgeModifier)
 

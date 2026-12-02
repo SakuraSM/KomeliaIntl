@@ -1559,6 +1559,7 @@
     <string name="reading_local_summary">Manage local books and imports</string>
     <string name="reading_downloads_summary">Manage downloads and storage</string>
     <string name="reading_account_summary">Libraries and sign-in settings</string>
+    <string name="reading_about_updates_summary">Version info and app updates</string>
     <string name="browse_app_controls">App controls</string>
     <string name="reading_series_info">Series information</string>
     <string name="home_filter_all_groups">All groups</string>

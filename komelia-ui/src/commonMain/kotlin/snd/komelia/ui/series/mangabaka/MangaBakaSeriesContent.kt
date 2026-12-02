@@ -50,10 +50,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import snd.komelia.komga.api.model.KomeliaSeries
 import snd.komelia.ui.LocalWindowWidth
-import snd.komelia.ui.common.images.SeriesThumbnail
-import snd.komelia.ui.common.menus.SeriesMenuActions
 import snd.komelia.ui.icons.AppIcons
 import snd.komelia.ui.icons.mangabaka.flags.FlagJp
 import snd.komelia.ui.icons.mangabaka.flags.FlagUS
@@ -72,16 +69,11 @@ import snd.komelia.ui.series.mangabaka.state.MangaBakaMetadataState.MangaBakaCon
 import snd.komelia.ui.series.mangabaka.state.MangaBakaMetadataState.MangaBakaContentTab.META
 import snd.komelia.ui.series.mangabaka.state.MangaBakaMetadataState.MangaBakaContentTab.TAGS
 import snd.komelia.ui.series.mangabaka.state.MangaBakaTitlesState
-import snd.komelia.ui.series.view.KomfSeriesActionsButton
-import snd.komelia.ui.series.view.SeriesActionMenuButton
-import snd.komelia.ui.series.view.SeriesEditDialogButton
 import snd.komga.client.library.KomgaLibrary
 import kotlin.math.roundToInt
 
 @Composable
 fun MangaBakaSeriesContent(
-    series: KomeliaSeries,
-    actions: SeriesMenuActions,
     library: KomgaLibrary,
     mangaBakaState: MangaBakaMetadataState,
     onLibraryClick: (KomgaLibrary) -> Unit,
@@ -89,8 +81,6 @@ fun MangaBakaSeriesContent(
     val width = LocalWindowWidth.current
     when (width) {
         COMPACT, MEDIUM -> CompactSizeContent(
-            series = series,
-            actions = actions,
             library = library,
             mangaBakaState = mangaBakaState,
             onLibraryClick = onLibraryClick
@@ -100,11 +90,9 @@ fun MangaBakaSeriesContent(
         FULL -> Column {
             AltTitles(mangaBakaState.titleState)
             Row(Modifier.padding(bottom = 10.dp)) {
-                ThumbnailAndMeta(
-                    modifier = Modifier.widthIn(max = 440.dp).padding(end = 10.dp),
-                    series = series,
-                    mangaBakaState = mangaBakaState
-                )
+                Column(Modifier.widthIn(max = 440.dp).padding(end = 10.dp)) {
+                    MangaBakaMeta(mangaBakaState)
+                }
                 DescriptionAndTags(mangaBakaState = mangaBakaState)
             }
         }
@@ -113,28 +101,15 @@ fun MangaBakaSeriesContent(
 
 @Composable
 private fun CompactSizeContent(
-    series: KomeliaSeries,
-    actions: SeriesMenuActions,
     library: KomgaLibrary,
     mangaBakaState: MangaBakaMetadataState,
     onLibraryClick: (KomgaLibrary) -> Unit,
 ) {
     Column {
         MangaBakaSeriesCompactToolbar(
-            series = series,
-            actions = actions,
             library = library,
             mangaBakaState = mangaBakaState,
             onLibraryClick = onLibraryClick
-        )
-        SeriesThumbnail(
-            seriesId = series.id,
-            modifier = Modifier
-                .animateContentSize(animationSpec = spring(stiffness = Spring.StiffnessHigh))
-                .heightIn(min = 100.dp, max = 400.dp)
-                .widthIn(min = 300.dp, max = 440.dp)
-                .align(Alignment.CenterHorizontally),
-            contentScale = ContentScale.Fit
         )
         val currentTab = mangaBakaState.compactContentTab.collectAsState().value
         SecondaryTabRow(
@@ -185,9 +160,7 @@ private fun CompactSizeContent(
 }
 
 @Composable
-fun MangaBakaSeriesCompactToolbar(
-    series: KomeliaSeries,
-    actions: SeriesMenuActions,
+private fun MangaBakaSeriesCompactToolbar(
     library: KomgaLibrary,
     mangaBakaState: MangaBakaMetadataState,
     onLibraryClick: (KomgaLibrary) -> Unit,
@@ -234,50 +207,8 @@ fun MangaBakaSeriesCompactToolbar(
         }
         AltTitles(mangaBakaState.titleState)
         HorizontalDivider()
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
-        ) {
-            Spacer(Modifier.weight(1f))
-            SeriesEditDialogButton(series)
-            KomfSeriesActionsButton(series)
-            SeriesActionMenuButton(series, actions)
-        }
     }
 }
-
-@Composable
-private fun ThumbnailAndMeta(
-    modifier: Modifier = Modifier,
-    series: KomeliaSeries,
-    mangaBakaState: MangaBakaMetadataState,
-) {
-    val width = LocalWindowWidth.current
-    val animation: FiniteAnimationSpec<IntSize> = remember(series) {
-        when (width) {
-            COMPACT, MEDIUM -> spring(stiffness = Spring.StiffnessHigh)
-            else -> spring(stiffness = Spring.StiffnessMediumLow)
-        }
-    }
-
-    Column(
-        modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(5.dp)
-    ) {
-        SeriesThumbnail(
-            seriesId = series.id,
-            modifier = Modifier
-                .animateContentSize(animationSpec = animation)
-                .heightIn(min = 100.dp, max = 400.dp)
-                .widthIn(min = 300.dp, max = 440.dp)
-                .align(Alignment.CenterHorizontally),
-            contentScale = ContentScale.Fit
-        )
-
-        MangaBakaMeta(mangaBakaState)
-    }
-}
-
 
 @Composable
 private fun AltTitles(titleState: MangaBakaTitlesState) {

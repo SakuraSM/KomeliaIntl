@@ -4,6 +4,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import snd.komelia.AppNotifications
 import snd.komelia.ManagedKomgaEvents
@@ -33,15 +34,18 @@ class KomfMangaBakaLinkViewModel(
     }
 
     fun onSearch(title: String) {
-        appNotifications.runCatchingToNotifications(
-            coroutineScope = coroutineScope,
-            onFailure = { state.value = LoadState.Error(it) }
-        ) {
-            state.value = LoadState.Loading
-            searchResults.value = mangaBakaClient.search(title)
+        if (title.isBlank()) return
+        startRequest {
+            searchResults.value = mangaBakaClient.search(title.trim())
+            selectedResult.value = null
             currentTab.value = BakaLinkTab.SEARCH_RESULTS
-            state.value = LoadState.Success(Unit)
         }
+    }
+
+    fun onBackToSearch() {
+        if (state.value == LoadState.Loading) return
+        currentTab.value = BakaLinkTab.SEARCH
+        selectedResult.value = null
     }
 
     fun onLink(bakaSeries: KomfMangaBakaSeries) {
@@ -49,15 +53,21 @@ class KomfMangaBakaLinkViewModel(
     }
 
     fun onLink(mangaBakaSeriesId: MangaBakaSeriesId) {
-        appNotifications.runCatchingToNotifications(
-            coroutineScope = coroutineScope,
-            onFailure = { state.value = LoadState.Error(it) }
-        ) {
-            state.value = LoadState.Loading
-            mangaBakaClient.link(KomfServerSeriesId(this.series.id.value), mangaBakaSeriesId)
+        if (mangaBakaSeriesId.value <= 0) return
+        startRequest {
+            mangaBakaClient.link(KomfServerSeriesId(series.id.value), mangaBakaSeriesId)
             appEvents.emitEvent(KomgaEvent.SeriesChanged(series.id, series.libraryId))
-            state.value = LoadState.Success(Unit)
             onDismiss()
+        }
+    }
+
+    private fun startRequest(request: suspend () -> Unit) {
+        val previous = state.value
+        if (previous == LoadState.Loading || !state.compareAndSet(previous, LoadState.Loading)) return
+        coroutineScope.launch {
+            appNotifications.runCatchingToNotifications { request() }
+                .onSuccess { state.value = LoadState.Success(Unit) }
+                .onFailure { state.value = LoadState.Error(it) }
         }
     }
 

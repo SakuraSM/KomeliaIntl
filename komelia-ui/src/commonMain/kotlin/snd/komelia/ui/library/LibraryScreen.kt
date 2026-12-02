@@ -80,6 +80,8 @@ import cafe.adriel.voyager.core.screen.ScreenKey
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.Res
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.library_read_lists_load_failed
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.error_retry
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.actions_show_more
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.error_unknown
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.library_add
@@ -171,8 +173,7 @@ class LibraryScreen(
         val libraryActions = remember(vm) { vm.libraryActions() }
 
         LaunchedEffect(libraryId) {
-            vm.selectTab(resolveRestoredLibraryTab(initialTab))
-            vm.initialize(seriesFilter)
+            vm.initialize(seriesFilter, resolveRestoredLibraryTab(initialTab))
             reloadEvents.collect { vm.reload() }
         }
 
@@ -353,7 +354,13 @@ class LibraryScreen(
 
         when (val state = readListTabState.state.collectAsState().value) {
             Uninitialized -> LoadingMaxSizeIndicator(Modifier.padding(top = topContentInset))
-            is Error -> Text(stringResource(Res.string.error_unknown), Modifier.padding(top = topContentInset))
+            is Error -> Box(Modifier.fillMaxSize().padding(top = topContentInset)) {
+                ErrorContent(
+                    message = stringResource(Res.string.library_read_lists_load_failed),
+                    onReload = readListTabState::retry,
+                    reloadLabel = stringResource(Res.string.error_retry),
+                )
+            }
             else -> {
                 val loading = state is Loading
                 LibraryReadListsContent(

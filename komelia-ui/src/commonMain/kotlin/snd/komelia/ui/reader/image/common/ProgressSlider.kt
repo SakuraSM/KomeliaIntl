@@ -5,6 +5,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -38,6 +40,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,6 +51,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.pointer.changedToUp
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
@@ -82,6 +91,8 @@ fun ProgressSlider(
     layoutDirection: LayoutDirection,
     modifier: Modifier = Modifier,
     onPagePickerVisibilityChange: (Boolean) -> Unit = {},
+    onProgressInteractionChange: (Boolean) -> Unit = {},
+
 ) {
     PageSpreadProgressSlider(
         pageSpreads = pages.map { listOf(it) },
@@ -91,6 +102,7 @@ fun ProgressSlider(
         layoutDirection = layoutDirection,
         modifier = modifier,
         onPagePickerVisibilityChange = onPagePickerVisibilityChange,
+        onProgressInteractionChange = onProgressInteractionChange,
     )
 }
 
@@ -103,6 +115,8 @@ fun PageSpreadProgressSlider(
     layoutDirection: LayoutDirection,
     modifier: Modifier = Modifier,
     onPagePickerVisibilityChange: (Boolean) -> Unit = {},
+    onProgressInteractionChange: (Boolean) -> Unit = {},
+
 ) {
     if (pageSpreads.isEmpty()) return
 
@@ -132,7 +146,8 @@ fun PageSpreadProgressSlider(
                         pageSpreads = pageSpreads,
                         currentSpreadIndex = currentSpreadIndex,
                         onPageNumberChange = onPageNumberChange,
-                        layoutDirection = layoutDirection
+                        layoutDirection = layoutDirection,
+                        onProgressInteractionChange = onProgressInteractionChange,
                     )
                 }
             }
@@ -196,8 +211,9 @@ private fun Slider(
     currentSpreadIndex: Int,
     onPageNumberChange: (Int) -> Unit,
     layoutDirection: LayoutDirection,
+    onProgressInteractionChange: (Boolean) -> Unit = {},
 ) {
-    var currentPos by remember(currentSpreadIndex) { mutableStateOf(currentSpreadIndex) }
+    var currentPos by remember { mutableStateOf(currentSpreadIndex) }
     val currentSpread = remember(pageSpreads, currentPos) { pageSpreads.getOrElse(currentPos) { pageSpreads.last() } }
     val label = remember(currentSpread, pageSpreads, currentPos) {
         val spread = when (layoutDirection) {
@@ -208,18 +224,23 @@ private fun Slider(
 
     }
 
-    var showPreview by remember { mutableStateOf(false) }
+    val sliderFocus = remember { FocusRequester() }
+    val commitPage by rememberUpdatedState(onPageNumberChange)
+    val readingIndex by rememberUpdatedState(currentSpreadIndex)
+    val handleInteraction by rememberUpdatedState(onProgressInteractionChange)
+    var pointerActive by remember { mutableStateOf(false) }
+    LaunchedEffect(currentSpreadIndex) {
+        if (!pointerActive) currentPos = currentSpreadIndex
+    }
     val sliderValue by derivedStateOf { currentPos.toFloat() }
 
     val sliderState = rememberSliderState(
         value = sliderValue,
         onValueChange = {
-            showPreview = true
             currentPos = it.roundToInt()
         },
         onValueChangeFinished = {
             onPageNumberChange(currentPos)
-            showPreview = false
         },
         steps = remember(pageSpreads.size) { (pageSpreads.size - 2).coerceAtLeast(0) },
         valueRange = remember(pageSpreads.size) { 0f..(pageSpreads.size - 1).toFloat() },
@@ -229,7 +250,7 @@ private fun Slider(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        if (showPreview) {
+        if (pointerActive) {
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(16.dp))
@@ -278,16 +299,55 @@ private fun Slider(
                     modifier = Modifier.defaultMinSize(minWidth = 28.dp),
                 )
 
-                Slider(
-                    state = sliderState,
-                    modifier = Modifier.weight(1f),
-                    colors = AppSliderDefaults.colors(),
-                    thumb = { AppSliderDefaults.Thumb() },
-                    track = { AppSliderDefaults.Track(it) },
-                )
+                Box(Modifier.weight(1f)) {
+                    // The native slider retains keyboard and accessibility actions. The touch
+                    // surface distinguishes a released preview from a cancelled Android gesture.
+                    Slider(
+                        state = sliderState,
+                        modifier = Modifier.fillMaxWidth().focusRequester(sliderFocus),
+                        colors = AppSliderDefaults.colors(),
+                        thumb = { AppSliderDefaults.Thumb() },
+                        track = { AppSliderDefaults.Track(it) },
+                    )
+                    Box(Modifier.matchParentSize().pointerInput(pageSpreads.size, layoutDirection) {
+                        val lastIndex = pageSpreads.lastIndex
+                        fun pageAt(x: Float): Int {
+                            val width = size.width.toFloat()
+                            val inset = (AppSliderDefaults.thumbSize.toPx() / 2).coerceAtMost(width / 2f)
+                            val trackWidth = (width - 2 * inset).coerceAtLeast(1f)
+                            val fraction = ((x - inset) / trackWidth).coerceIn(0f, 1f)
+                            return ((if (layoutDirection == Rtl) 1f - fraction else fraction) * lastIndex).roundToInt()
+                        }
+                        awaitEachGesture {
+                            val down = awaitFirstDown()
+                            down.consume()
+                            sliderFocus.requestFocus()
+                            pointerActive = true
+                            handleInteraction(true)
+                            currentPos = pageAt(down.position.x)
+                            var released = false
+                            try {
+                                while (true) {
+                                    val event = awaitPointerEvent(PointerEventPass.Main)
+                                    val pointer = event.changes.firstOrNull { it.id == down.id } ?: break
+                                    if (pointer.isConsumed) break
+                                    currentPos = pageAt(pointer.position.x)
+                                    released = pointer.changedToUp()
+                                    pointer.consume()
+                                    if (!pointer.pressed) break
+                                }
+                                if (released) commitPage(currentPos)
+                            } finally {
+                                if (!released) currentPos = readingIndex
+                                pointerActive = false
+                                handleInteraction(false)
+                            }
+                        }
+                    })
+                }
 
                 Text(
-                    text = pageSpreads.size.toString(),
+                    text = pageSpreads.sumOf { it.size }.toString(),
                     textAlign = TextAlign.Center,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.labelLarge,

@@ -76,19 +76,19 @@ The [upstream Releases](https://github.com/Snd-R/Komelia/releases), [Google Play
 
 ## Interface preview
 
-These captures show the Simplified Chinese UI in the Android development build, using synthetic test books.
+These captures show the Simplified Chinese UI in the Android `v0.34.0` build, using synthetic books with original illustrated covers.
 
-<img src="screenshots/app-overview-20261103.png" alt="Current Android Home, Library, book details, and local downloads" width="100%">
+<img src="screenshots/app-overview-20261202.png" alt="Android v0.34.0 Home, Library, book details, and local downloads" width="100%">
 
 Reader settings for TTU EPUB, comics/PDF, and Komga EPUB:
 
-<img src="screenshots/reader-overview-20261103.png" alt="TTU EPUB, comics and PDF, and Komga EPUB reader settings in the Android development build" width="100%">
+<img src="screenshots/reader-overview-20261202.png" alt="TTU EPUB, comics and PDF, and Komga EPUB reader settings in Android v0.34.0" width="100%">
 
 The [18 runtime screenshots](docs/verification/modern-ui-alignment-20261102-assets/screens/) also include light themes and Android wide layouts. See the [verification record](docs/verification/modern-ui-alignment-20261102.md) for build and device coverage.
 
-macOS local library with synthetic test books:
+macOS local library with synthetic comics, EPUB, and PDF books:
 
-<img src="screenshots/macos-local-library-20261106.png" alt="macOS local library with synthetic comics, EPUB, and PDF books" width="100%">
+<img src="screenshots/macos-local-library-20261202.png" alt="macOS v0.34.0 local library with synthetic comics, EPUB, and PDF books" width="100%">
 
 ## Build from source
 

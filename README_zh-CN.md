@@ -76,19 +76,19 @@ macOS 源码构建已接入原生图片解码、WebView 和 CPU 版 ONNX Runtime
 
 ## 界面预览
 
-下图为 Android 开发版简体中文界面的实际运行图，使用合成测试书籍。
+下图为 Android `v0.34.0` 简体中文界面的实际运行图，使用配有原创插画封面的合成书籍。
 
-<img src="screenshots/app-overview-20261103.png" alt="当前 Android 首页、书库、书籍详情与本地下载界面" width="100%">
+<img src="screenshots/app-overview-20261202.png" alt="Android v0.34.0 首页、书库、书籍详情与本地下载界面" width="100%">
 
 TTU EPUB、漫画与 PDF、Komga EPUB 的阅读设置：
 
-<img src="screenshots/reader-overview-20261103.png" alt="Android 开发版的 TTU EPUB、漫画与 PDF、Komga EPUB 阅读设置" width="100%">
+<img src="screenshots/reader-overview-20261202.png" alt="Android v0.34.0 的 TTU EPUB、漫画与 PDF、Komga EPUB 阅读设置" width="100%">
 
 [完整18页运行图](docs/verification/modern-ui-alignment-20261102-assets/screens/)还包含浅色主题与 Android 宽屏布局。构建与设备覆盖见[验证记录](docs/verification/modern-ui-alignment-20261102.md)。
 
-macOS 本地书库，使用合成测试书籍：
+macOS 本地书库，使用合成漫画、EPUB 与 PDF 书籍：
 
-<img src="screenshots/macos-local-library-20261106.png" alt="macOS 本地书库中的合成漫画、EPUB 和 PDF 书籍" width="100%">
+<img src="screenshots/macos-local-library-20261202.png" alt="macOS v0.34.0 本地书库中的合成漫画、EPUB 和 PDF 书籍" width="100%">
 
 ## 从源码构建
 

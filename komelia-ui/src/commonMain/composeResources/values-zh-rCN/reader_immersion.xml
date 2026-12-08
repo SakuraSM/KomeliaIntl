@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reader_immersion_section">屏幕与手感</string>
+    <string name="reader_keep_screen_on">阅读时保持屏幕常亮</string>
+    <string name="reader_brightness">屏幕亮度</string>
+    <string name="reader_brightness_follow_system">跟随系统</string>
+    <string name="reader_brightness_percent">%1$d%%</string>
+    <string name="reader_status_bar">阅读页状态栏</string>
+    <string name="reader_status_bar_desc">隐藏工具栏时显示标题、进度、时间与电量</string>
+    <string name="reader_epub_volume_keys">音量键翻页</string>
+    <string name="reader_epub_page_turn_animation">平滑翻页动效</string>
+    <string name="reader_jump_return_page">返回跳转前位置（第 %1$d 页）</string>
+    <string name="reader_jump_dismiss">关闭返回提示</string>
+</resources>

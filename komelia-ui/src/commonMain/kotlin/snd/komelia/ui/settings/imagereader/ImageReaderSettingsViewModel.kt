@@ -18,6 +18,7 @@ import snd.komelia.image.UpsamplingMode
 import snd.komelia.image.availableReduceKernels
 import snd.komelia.image.availableUpsamplingModes
 import snd.komelia.onnxruntime.OnnxRuntime
+import snd.komelia.settings.CommonSettingsRepository
 import snd.komelia.settings.ImageReaderSettingsRepository
 import snd.komelia.ui.settings.imagereader.onnxruntime.OnnxRuntimeSettingsState
 import snd.komelia.updates.OnnxModelDownloader
@@ -36,6 +37,7 @@ class ImageReaderSettingsViewModel(
     private val readerDiskCache: DiskCache?,
     colorCorrectionDependencies: DefaultColorCorrectionDependencies,
     private val writeScope: CoroutineScope? = null,
+    private val commonSettingsRepository: CommonSettingsRepository? = null,
 ) : ScreenModel {
     private val settingsScope get() = writeScope ?: screenModelScope
     private val hintPreference = ReaderModeHintPreference(settingsRepository, appNotifications, settingsScope)
@@ -58,6 +60,9 @@ class ImageReaderSettingsViewModel(
     val linearLightDownsampling = MutableStateFlow(false)
     val loadThumbnailsPreview = MutableStateFlow(false)
     val volumeKeysNavigation = MutableStateFlow(false)
+    val readerKeepScreenOn = MutableStateFlow(false)
+    val readerScreenBrightness = MutableStateFlow<Float?>(null)
+    val readerStatusBarEnabled = MutableStateFlow(true)
     val readerModeHintsEnabled = hintPreference.enabled
     val isSavingReaderModeHints = hintPreference.isSaving
     val availableUpsamplingModes = availableUpsamplingModes()
@@ -73,6 +78,11 @@ class ImageReaderSettingsViewModel(
         linearLightDownsampling.value = settingsRepository.getLinearLightDownsampling().first()
         loadThumbnailsPreview.value = settingsRepository.getLoadThumbnailPreviews().first()
         volumeKeysNavigation.value = settingsRepository.getVolumeKeysNavigation().first()
+        commonSettingsRepository?.let { common ->
+            readerKeepScreenOn.value = common.getReaderKeepScreenOn().first()
+            readerScreenBrightness.value = common.getReaderScreenBrightness().first()
+            readerStatusBarEnabled.value = common.getReaderStatusBarEnabled().first()
+        }
         onnxRuntimeSettingsState.initialize()
     }
 
@@ -101,6 +111,28 @@ class ImageReaderSettingsViewModel(
     fun onVolumeKeysNavigationChange(enable: Boolean) {
         volumeKeysNavigation.value = enable
         settingsScope.launch { settingsRepository.putVolumeKeysNavigation(enable) }
+    }
+
+    fun onReaderKeepScreenOnChange(enable: Boolean) {
+        readerKeepScreenOn.value = enable
+        commonSettingsRepository?.let { common ->
+            settingsScope.launch { common.putReaderKeepScreenOn(enable) }
+        }
+    }
+
+    fun onReaderScreenBrightnessChange(brightness: Float?) {
+        val clamped = brightness?.coerceIn(0.02f, 1.0f)
+        readerScreenBrightness.value = clamped
+        commonSettingsRepository?.let { common ->
+            settingsScope.launch { common.putReaderScreenBrightness(clamped) }
+        }
+    }
+
+    fun onReaderStatusBarEnabledChange(enable: Boolean) {
+        readerStatusBarEnabled.value = enable
+        commonSettingsRepository?.let { common ->
+            settingsScope.launch { common.putReaderStatusBarEnabled(enable) }
+        }
     }
 
     fun onClearImageCache() {

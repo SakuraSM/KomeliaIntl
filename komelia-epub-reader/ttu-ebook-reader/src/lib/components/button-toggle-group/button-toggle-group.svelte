@@ -13,6 +13,7 @@
   const dispatch = createEventDispatcher<{
     edit: OptionId;
     delete: OptionId;
+    select: OptionId;
   }>();
 
   function mapToStyleString(style: Record<string, string> | undefined): string {
@@ -41,7 +42,10 @@
           class:text-white={(option.id === selectedOptionId)}
           class:bg-white={(option.id !== selectedOptionId )}
           style={mapToStyleString(option.style)}
-          on:click={() => (selectedOptionId = option.id)}
+          on:click={() => {
+            selectedOptionId = option.id;
+            dispatch('select', option.id);
+          }}
       >
         {#if themeSwatches}
           <span class="theme-sample" aria-hidden="true">Aa</span>

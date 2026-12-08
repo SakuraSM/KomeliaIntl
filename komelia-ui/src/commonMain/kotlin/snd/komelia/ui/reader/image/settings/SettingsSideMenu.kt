@@ -151,6 +151,7 @@ fun SettingsSideMenuOverlay(
     modeHintPreference: snd.komelia.ui.settings.imagereader.ReaderModeHintPreference? = null,
     volumeKeys: Boolean = false,
     onVolumeKeysChange: ((Boolean) -> Unit)? = null,
+    immersionContent: (@Composable () -> Unit)? = null,
 ) = KomeliaChromeContent {
     val mac = LocalMacOS.current
     var showMacSettings by remember { mutableStateOf(false) }
@@ -368,6 +369,11 @@ fun SettingsSideMenuOverlay(
                         )
                     }
                 }
+            }
+
+            immersionContent?.let { content ->
+                HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                content()
             }
 
             Spacer(Modifier.padding(bottom = 60.dp).navigationBarsPadding())

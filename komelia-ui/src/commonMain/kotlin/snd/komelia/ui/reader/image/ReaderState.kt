@@ -28,6 +28,7 @@ import snd.komelia.komga.api.KomgaReadListApi
 import snd.komelia.komga.api.KomgaSeriesApi
 import snd.komelia.komga.api.model.KomeliaBook
 import snd.komelia.komga.api.model.KomeliaSeries
+import snd.komelia.settings.CommonSettingsRepository
 import snd.komelia.settings.ImageReaderSettingsRepository
 import snd.komelia.settings.model.ReaderFlashColor
 import snd.komelia.settings.model.ReaderType
@@ -38,6 +39,7 @@ import snd.komelia.ui.oneshot.OneshotScreen
 import snd.komelia.ui.platform.CommonParcelable
 import snd.komelia.ui.platform.CommonParcelize
 import snd.komelia.ui.platform.CommonParcelizeRawValue
+import snd.komelia.ui.reader.ReaderJumpHistory
 import snd.komelia.ui.series.SeriesScreen
 import snd.komga.client.book.KomgaBookId
 import snd.komga.client.book.KomgaBookReadProgressUpdateRequest
@@ -60,6 +62,7 @@ class ReaderState(
     private val bookSiblingsContext: BookSiblingsContext,
     private val colorCorrectionRepository: BookColorCorrectionRepository,
     val pageChangeFlow: SharedFlow<Unit>,
+    private val commonSettingsRepository: CommonSettingsRepository? = null,
 ) {
     private val previewLoadScope = CoroutineScope(Dispatchers.Default.limitedParallelism(1) + SupervisorJob())
     val state = MutableStateFlow<LoadState<Unit>>(LoadState.Uninitialized)
@@ -98,7 +101,21 @@ class ReaderState(
     val volumeKeysNavigation = MutableStateFlow(false)
     val pixelDensity = MutableStateFlow<Density?>(null)
 
+    val readerKeepScreenOn = MutableStateFlow(false)
+    val readerScreenBrightness = MutableStateFlow<Float?>(null)
+    val readerStatusBarEnabled = MutableStateFlow(true)
+
+    private val jumpHistory = ReaderJumpHistory()
+    val jumpReturnPage = MutableStateFlow<Int?>(null)
+
     suspend fun initialize(bookId: KomgaBookId) {
+        jumpHistory.reset()
+        jumpReturnPage.value = null
+        commonSettingsRepository?.let { settings ->
+            readerKeepScreenOn.value = settings.getReaderKeepScreenOn().first()
+            readerScreenBrightness.value = settings.getReaderScreenBrightness().first()
+            readerStatusBarEnabled.value = settings.getReaderStatusBarEnabled().first()
+        }
         upsamplingMode.value = readerSettingsRepository.getUpsamplingMode().first()
         downsamplingKernel.value = readerSettingsRepository.getDownsamplingKernel().first()
         linearLightDownsampling.value = readerSettingsRepository.getLinearLightDownsampling().first()
@@ -306,6 +323,49 @@ class ReaderState(
     fun onLinearLightDownsamplingChange(linear: Boolean) {
         linearLightDownsampling.value = linear
         stateScope.launch { readerSettingsRepository.putLinearLightDownsampling(linear) }
+    }
+
+    fun onReaderKeepScreenOnChange(enabled: Boolean) {
+        readerKeepScreenOn.value = enabled
+        commonSettingsRepository?.let { settings ->
+            stateScope.launch { settings.putReaderKeepScreenOn(enabled) }
+        }
+    }
+
+    fun onReaderScreenBrightnessChange(brightness: Float?) {
+        val clamped = brightness?.coerceIn(0.02f, 1.0f)
+        readerScreenBrightness.value = clamped
+        commonSettingsRepository?.let { settings ->
+            stateScope.launch { settings.putReaderScreenBrightness(clamped) }
+        }
+    }
+
+    fun onReaderStatusBarEnabledChange(enabled: Boolean) {
+        readerStatusBarEnabled.value = enabled
+        commonSettingsRepository?.let { settings ->
+            stateScope.launch { settings.putReaderStatusBarEnabled(enabled) }
+        }
+    }
+
+    fun recordProgressJump(fromPage: Int, toPage: Int) {
+        jumpHistory.recordJump(fromPage, toPage)
+        jumpReturnPage.value = jumpHistory.returnPage
+    }
+
+    fun onPageObservedForJumpHistory(currentPage: Int) {
+        jumpHistory.onPageObserved(currentPage)
+        jumpReturnPage.value = jumpHistory.returnPage
+    }
+
+    fun consumeJumpReturnPage(): Int? {
+        val target = jumpHistory.consumeReturnPage()
+        jumpReturnPage.value = jumpHistory.returnPage
+        return target
+    }
+
+    fun dismissJumpReturn() {
+        jumpHistory.dismiss()
+        jumpReturnPage.value = null
     }
 
     fun onColorCorrectionDisable() {

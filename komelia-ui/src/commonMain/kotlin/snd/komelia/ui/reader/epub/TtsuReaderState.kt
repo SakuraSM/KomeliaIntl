@@ -80,6 +80,19 @@ class TtsuReaderState(
     private val bookSiblingsContext: BookSiblingsContext,
     private val chromeAppearance: StateFlow<EpubChromeAppearance> = MutableStateFlow(EpubChromeAppearance()),
     private val consumeInitialChapter: () -> String? = { null },
+    private val readImmersionState: () -> EpubImmersionState = {
+        EpubImmersionState(
+            keepScreenOn = false,
+            screenBrightness = null,
+            statusBarEnabled = true,
+            volumeKeysNavigation = displaySettings.value.volumeKeysNavigation,
+            pageTurnAnimation = displaySettings.value.pageTurnAnimation,
+            supportsBrightnessControl = windowState.supportsBrightnessControl,
+            supportsKeepScreenOn = windowState.supportsKeepScreenOn,
+            isMobile = platformType == PlatformType.MOBILE,
+        )
+    },
+    private val applyImmersionPatch: suspend (EpubImmersionPatch) -> EpubImmersionState = { readImmersionState() },
 ) : EpubReaderState {
     override val state = MutableStateFlow<LoadState<Unit>>(LoadState.Uninitialized)
     override val book = MutableStateFlow(book)
@@ -92,6 +105,7 @@ class TtsuReaderState(
     private var epubLoadJob: Job? = null
     private var webviewLoadJob: Job? = null
     private var exitSession = EpubExitSession()
+    private var activeCommandChannel: EpubCommandChannel? = null
     private val availableSystemFonts = MutableStateFlow<List<String>>(emptyList())
     private val selectedFontFile = MutableStateFlow<PlatformFile?>(null)
     private val navigator = MutableStateFlow<Navigator?>(null)
@@ -133,19 +147,26 @@ class TtsuReaderState(
 
     override fun onWebviewCreated(webview: KomeliaWebview) {
         exitSession.retire()
+        activeCommandChannel?.close()
         val session = EpubExitSession()
+        val commandChannel = EpubCommandChannel()
         exitSession = session
+        activeCommandChannel = commandChannel
         this.webview.value = webview
         webviewLoadJob?.cancel()
         webviewLoadJob = coroutineScope.launch {
             try {
-                loadEpub(webview, session)
+                loadEpub(webview, session, commandChannel)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
                 if (exitSession === session && this@TtsuReaderState.webview.value === webview) failLoad(error)
             }
         }
+    }
+
+    override fun sendReaderCommand(command: String) {
+        activeCommandChannel?.enqueue(command)
     }
 
     override fun onBackButtonPress() {
@@ -171,6 +192,8 @@ class TtsuReaderState(
     }
 
     private fun retireReader() {
+        activeCommandChannel?.close()
+        activeCommandChannel = null
         webviewLoadJob?.cancel()
         epubLoadJob?.cancel()
         if (!epubLoadTask.isCompleted) epubLoadTask.cancel()
@@ -188,8 +211,16 @@ class TtsuReaderState(
     }
 
     @OptIn(ExperimentalResourceApi::class)
-    private suspend fun loadEpub(webview: KomeliaWebview, session: EpubExitSession) {
+    private suspend fun loadEpub(webview: KomeliaWebview, session: EpubExitSession, commandChannel: EpubCommandChannel) {
         webview.bind<Unit, Boolean>("waitForReaderExit") { session.awaitRequest() }
+        bindEpubImmersionBridge(
+            webview = webview,
+            commandChannel = commandChannel,
+            windowState = windowState,
+            platformType = platformType,
+            readState = readImmersionState,
+            applyPatch = applyImmersionPatch,
+        )
         webview.bind<Unit, String>("getCurrentBookId") { bookId.value.value }
         webview.bind<Unit, String?>("getLocale") { localeTag }
         webview.bind<Unit, TtuBookData>("getBookData") {

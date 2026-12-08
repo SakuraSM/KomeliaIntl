@@ -139,8 +139,11 @@
           tabindex=-1
           id="iframe-wrapper"
           style="height: 100vh"
+          :style="readerContainerMotionStyle"
           @click="clickThrough"
           @touchstart="touchStart"
+          @touchmove.passive="touchMove"
+          @touchcancel="touchCancel"
           @touchend="touchEnd"
       >
         <div id="reader-loading"></div>
@@ -150,19 +153,48 @@
 
     <footer id="footerMenu"/>
 
-    <v-container fluid class="full-width" style="position: fixed; bottom: 0; font-size: .85rem"
-                 :class="appearanceClass()"
-                 v-if="!verticalScroll"
+    <div
+        v-if="immersionState.statusBarEnabled && !showToolbars && !readerLoading && !showToc && !showSettings"
+        class="komelia-micro-status"
+        :class="[appearanceClass(), appearanceClass('reader-paper')]"
+        aria-hidden="true"
     >
-      <v-row>
-        <v-col cols="10" class="text-truncate">
-          {{ t('epubreader.page_of', {page: progressionPage, count: progressionPageCount}) }}
-          ({{ progressionTitle || t('epubreader.current_chapter') }})
-        </v-col>
-        <v-spacer/>
-        <v-col cols="auto">{{ progressionTotalPercentage }}</v-col>
-      </v-row>
-    </v-container>
+      <div class="komelia-micro-top" v-if="microStatusTitle">
+        <span class="komelia-micro-pill text-truncate">{{ microStatusTitle }}</span>
+      </div>
+      <div class="komelia-micro-bottom">
+        <span class="komelia-micro-pill text-truncate">
+          <template v-if="!verticalScroll">
+            {{ t('epubreader.page_of', {page: progressionPage, count: progressionPageCount}) }} · {{ progressionTotalPercentage }}
+          </template>
+          <template v-else>
+            {{ progressionTotalPercentage }}
+          </template>
+        </span>
+        <span class="komelia-micro-pill" v-if="microDeviceMeta">{{ microDeviceMeta }}</span>
+      </div>
+    </div>
+
+    <div
+        v-if="jumpReturnTarget && !showToc"
+        class="komelia-jump-return-wrap"
+        :style="{bottom: showToolbars ? '74px' : '38px'}"
+    >
+      <div class="komelia-jump-return-pill">
+        <button type="button" class="komelia-jump-return-btn" @click="returnToJumpOrigin">
+          <v-icon :icon="mdiUndo" size="16"/>
+          <span>{{ t('epubreader.return_to_previous_position') }}</span>
+        </button>
+        <button
+            type="button"
+            class="komelia-jump-dismiss-btn"
+            :aria-label="t('epubreader.dismiss_return_pill')"
+            @click="dismissJumpReturn"
+        >
+          <v-icon :icon="mdiClose" size="14"/>
+        </button>
+      </div>
+    </div>
 
     <reader-settings-sheet
         v-model="showSettings"
@@ -179,6 +211,8 @@
         :appearances="appearances"
         :reading-dirs="readingDirs"
         :column-counts="columnCounts"
+        :immersion-state="immersionState"
+        @update-immersion="applyImmersionPatch"
     />
 
     <v-snackbar
@@ -219,12 +253,15 @@ import {createR2Progression, r2ProgressionToReadingPosition} from '@/functions/r
 import {useDisplay, useRtl} from "vuetify";
 import {EpubReaderSettings} from "@/types/epub-reader-settings";
 import {externalFunctions} from "@/main";
+import type {EpubDeviceStatus, EpubImmersionPatch, EpubImmersionState} from '@/external'
+import {KomgaJumpHistory} from '@/functions/jumpHistory'
 import {watchNativeExit} from '../../../shared/native-exit'
 import {listenForFootnotes} from '@/functions/footnote'
 import {loadPublicationContent} from '@/functions/publicationContent'
 import {
   mdiChevronLeft,
   mdiChevronRight,
+  mdiClose,
   mdiEiffelTower,
   mdiNumeric,
   mdiRedo,
@@ -237,6 +274,116 @@ const {t} = useI18n()
 const {width, height, smAndUp} = useDisplay()
 const {isRtl} = useRtl()
 isRtl.value = false
+
+const immersionState = reactive<EpubImmersionState>({
+  keepScreenOn: false,
+  screenBrightness: null,
+  statusBarEnabled: true,
+  volumeKeysNavigation: false,
+  pageTurnAnimation: true,
+  supportsBrightnessControl: false,
+  supportsKeepScreenOn: false,
+  isMobile: false,
+})
+
+function formatClockHhMm(): string {
+  const now = new Date()
+  return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
+}
+
+const deviceStatus = reactive<EpubDeviceStatus>({
+  timeText: formatClockHhMm(),
+  batteryPercent: null,
+  isCharging: false,
+})
+
+const jumpHistory = new KomgaJumpHistory()
+const jumpReturnTarget = ref<Locator | null>(null)
+const dragPreviewX = ref(0)
+const isDraggingHorizontal = ref(false)
+const pageTransitionX = ref(0)
+const pageTransitionOpacity = ref(1)
+const pageTransitionActive = ref(false)
+let commandLoopStopped = false
+let deviceStatusTimer: number | undefined
+let pageTransitionClearTimer: number | undefined
+let pageTransitionRafId: number | undefined
+let touchAxisLock: 'h' | 'v' | null = null
+
+const prefersReducedMotion = (): boolean =>
+  typeof window !== 'undefined' &&
+  typeof window.matchMedia === 'function' &&
+  window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+const readerContainerMotionStyle = computed(() => {
+  const translate = isDraggingHorizontal.value ? dragPreviewX.value : pageTransitionX.value
+  return {
+    transform: translate !== 0 ? `translate3d(${translate}px, 0, 0)` : 'translate3d(0, 0, 0)',
+    opacity: pageTransitionOpacity.value,
+    transition: isDraggingHorizontal.value
+      ? 'none'
+      : pageTransitionActive.value
+        ? 'transform 190ms cubic-bezier(0.22, 1, 0.36, 1), opacity 190ms ease-out'
+        : 'transform 150ms ease-out',
+  }
+})
+
+const microStatusTitle = computed(() =>
+  progressionTitle.value || book.value?.metadata?.title || ''
+)
+
+const microDeviceMeta = computed(() => {
+  const battery = deviceStatus.batteryPercent !== null
+    ? `${deviceStatus.isCharging ? '⚡' : ''}${deviceStatus.batteryPercent}%`
+    : ''
+  return [deviceStatus.timeText, battery].filter(Boolean).join(' · ')
+})
+
+async function applyImmersionPatch(patch: EpubImmersionPatch): Promise<void> {
+  Object.assign(immersionState, {
+    ...(patch.keepScreenOn !== undefined ? {keepScreenOn: patch.keepScreenOn} : {}),
+    ...(patch.clearScreenBrightness
+      ? {screenBrightness: null}
+      : patch.screenBrightness !== undefined
+        ? {screenBrightness: patch.screenBrightness}
+        : {}),
+    ...(patch.statusBarEnabled !== undefined ? {statusBarEnabled: patch.statusBarEnabled} : {}),
+    ...(patch.volumeKeysNavigation !== undefined ? {volumeKeysNavigation: patch.volumeKeysNavigation} : {}),
+    ...(patch.pageTurnAnimation !== undefined ? {pageTurnAnimation: patch.pageTurnAnimation} : {}),
+  })
+  const committed = await externalFunctions.updateReaderImmersionState(patch)
+  Object.assign(immersionState, committed)
+}
+
+async function refreshDeviceStatus(): Promise<void> {
+  const next = await externalFunctions.getDeviceStatus()
+  Object.assign(deviceStatus, {
+    ...next,
+    timeText: next.timeText || formatClockHhMm(),
+  })
+}
+
+function triggerPageTurnAnimation(direction: 'next' | 'previous'): void {
+  if (verticalScroll.value || !immersionState.pageTurnAnimation || prefersReducedMotion()) return
+  if (pageTransitionRafId !== undefined) cancelAnimationFrame(pageTransitionRafId)
+  if (pageTransitionClearTimer !== undefined) window.clearTimeout(pageTransitionClearTimer)
+  const signedDirection = effectiveRtl.value
+    ? (direction === 'next' ? -1 : 1)
+    : (direction === 'next' ? 1 : -1)
+  pageTransitionActive.value = false
+  pageTransitionX.value = signedDirection * 18
+  pageTransitionOpacity.value = 0.9
+  pageTransitionRafId = requestAnimationFrame(() => {
+    pageTransitionRafId = requestAnimationFrame(() => {
+      pageTransitionActive.value = true
+      pageTransitionX.value = 0
+      pageTransitionOpacity.value = 1
+      pageTransitionClearTimer = window.setTimeout(() => {
+        pageTransitionActive.value = false
+      }, 220)
+    })
+  })
+}
 
 const fullscreenIsAvailable = ref(true)
 const d2Reader = ref({} as D2Reader)
@@ -650,6 +797,13 @@ onBeforeUnmount(() => {
 })
 
 function disposeReaderNavigation(): void {
+  commandLoopStopped = true
+  if (deviceStatusTimer !== undefined) {
+    window.clearInterval(deviceStatusTimer)
+    deviceStatusTimer = undefined
+  }
+  if (pageTransitionRafId !== undefined) cancelAnimationFrame(pageTransitionRafId)
+  if (pageTransitionClearTimer !== undefined) window.clearTimeout(pageTransitionClearTimer)
   stopNativeExit?.()
   removeFootnoteListeners.forEach(remove => remove())
   removeFootnoteListeners = []
@@ -665,6 +819,24 @@ onMounted(async () => {
     leave: async () => { if (footnoteTrigger.value) closeFootnote(); else await closeBook() },
     onError: error => console.warn('EPUB Back listener ended', error),
   })
+  void externalFunctions.getReaderImmersionState().then(state => Object.assign(immersionState, state)).catch(() => {})
+  void refreshDeviceStatus().catch(() => {})
+  deviceStatusTimer = window.setInterval(() => {
+    if (immersionState.statusBarEnabled) void refreshDeviceStatus().catch(() => {})
+  }, 30_000)
+  void (async () => {
+    while (!commandLoopStopped) {
+      try {
+        const command = await externalFunctions.waitForReaderCommand()
+        if (commandLoopStopped || !command) break
+        if (command === 'page_next') void navigateForward()
+        else if (command === 'page_prev') void navigateBackward()
+      } catch (error) {
+        console.warn('EPUB command listener ended', error)
+        break
+      }
+    }
+  })()
   try {
     const initialBookId = await externalFunctions.getInitialBookId()
     const externalSettings = await externalFunctions.getReaderSettings()
@@ -739,9 +911,36 @@ function touchStart(e: TouchEvent) {
   swipeStart.x = touch.clientX
   swipeStart.y = touch.clientY
   swipeStart.time = e.timeStamp
+  touchAxisLock = null
+  isDraggingHorizontal.value = false
+  dragPreviewX.value = 0
+}
+
+function touchMove(e: TouchEvent) {
+  if (verticalScroll.value || !immersionState.pageTurnAnimation || prefersReducedMotion()) return
+  if (e.changedTouches.length !== 1) return
+  const touch = e.changedTouches[0]
+  const dx = touch.clientX - swipeStart.x
+  const dy = touch.clientY - swipeStart.y
+  if (!touchAxisLock) {
+    if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return
+    touchAxisLock = Math.abs(dx) > Math.abs(dy) * 1.15 ? 'h' : 'v'
+  }
+  if (touchAxisLock === 'h') {
+    isDraggingHorizontal.value = true
+    const damped = dx * 0.28
+    dragPreviewX.value = Math.max(-42, Math.min(42, damped))
+  }
+}
+
+function touchCancel() {
+  touchAxisLock = null
+  isDraggingHorizontal.value = false
+  dragPreviewX.value = 0
 }
 
 function touchEnd(e: TouchEvent) {
+  touchCancel()
   if (e.changedTouches.length !== 1) return
 
   const touch = e.changedTouches[0]
@@ -829,6 +1028,7 @@ async function navigateForward(): Promise<void> {
 
   const resourceBeforeNavigation = d2Reader.value.currentResource
   await d2Reader.value.nextPage()
+  triggerPageTurnAnimation('next')
   navigateResourceAfterUnchangedBoundary(resourceBeforeNavigation, 'next')
 }
 
@@ -840,6 +1040,7 @@ async function navigateBackward(): Promise<void> {
 
   const resourceBeforeNavigation = d2Reader.value.currentResource
   await d2Reader.value.previousPage()
+  triggerPageTurnAnimation('previous')
   navigateResourceAfterUnchangedBoundary(resourceBeforeNavigation, 'previous')
 }
 
@@ -880,6 +1081,8 @@ async function reportContentFailure(
 }
 
 async function setupState(currentBookId: string): Promise<void> {
+  jumpHistory.reset()
+  jumpReturnTarget.value = null
   const loadGeneration = ++readerLoadGeneration
   readerLoading.value = true
   requestedChapterHref = undefined
@@ -1111,6 +1314,7 @@ function updateCurrentLocation(location: Locator): Promise<Locator> {
 
   markProgress(location)
   currentLocation.value = location
+  jumpReturnTarget.value = jumpHistory.onLocationObserved(location)
   return new Promise(function (resolve, _) {
     resolve(location)
   })
@@ -1139,11 +1343,25 @@ function goToEntry(tocEntry: TocEntry) {
   const locator = tocEntryToLocator(tocEntry)
   if (locator === undefined) return
 
+  jumpReturnTarget.value = jumpHistory.recordJump(currentLocation.value, tocEntry.href)
   requestedChapterHref = tocEntry.href
   const generation = readerLoadGeneration
   void Promise.resolve(d2Reader.value.goTo(locator)).catch(error => reportContentFailure(error, generation))
   showToc.value = false
   showToolbars.value = false
+}
+
+function returnToJumpOrigin(): void {
+  const target = jumpHistory.consumeReturn()
+  jumpReturnTarget.value = null
+  if (!target) return
+  const generation = readerLoadGeneration
+  void Promise.resolve(d2Reader.value.goTo(target)).catch(error => reportContentFailure(error, generation))
+}
+
+function dismissJumpReturn(): void {
+  jumpHistory.dismiss()
+  jumpReturnTarget.value = null
 }
 
 function tocEntryToLocator(tocEntry: TocEntry): Locator | undefined {
@@ -1286,7 +1504,8 @@ async function markProgress(location: Locator) {
   color: #DADADA;
 }
 
-.sepia-reader-paper { --komelia-reader-paper: #faf4e8; }
+.day-reader-paper { --komelia-reader-paper: #ffffff; --komelia-reader-ink: #5B5852; }
+.sepia-reader-paper { --komelia-reader-paper: #faf4e8; --komelia-reader-ink: #5B5852; }
 .night-reader-paper { --komelia-reader-paper: #000; --komelia-reader-ink: #dadada; }
 
 .hidden {
@@ -1309,5 +1528,89 @@ async function markProgress(location: Locator) {
   .reader-loading-overlay {
     transition: none !important;
   }
+}
+
+.komelia-micro-status {
+  position: fixed;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  user-select: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: calc(env(safe-area-inset-top, 0px) + 6px) 14px calc(env(safe-area-inset-bottom, 0px) + 6px);
+  font-size: 11px;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+}
+
+.komelia-micro-top {
+  display: flex;
+  justify-content: flex-start;
+  max-width: 78vw;
+}
+
+.komelia-micro-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.komelia-micro-pill {
+  display: inline-block;
+  max-width: 100%;
+  padding: 2px 8px;
+  border-radius: 999px;
+  opacity: 0.78;
+  color: var(--komelia-reader-ink, inherit);
+  background: color-mix(in srgb, var(--komelia-reader-paper, #ffffff) 78%, transparent);
+  backdrop-filter: blur(6px);
+}
+
+.komelia-jump-return-wrap {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 12;
+}
+
+.komelia-jump-return-pill {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  background: rgba(18, 22, 29, 0.86);
+  color: #f4f7fb;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.28);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.komelia-jump-return-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 8px 8px 14px;
+  font-size: 13px;
+  font-weight: 500;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.komelia-jump-dismiss-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 0;
+  background: transparent;
+  color: rgba(244, 247, 251, 0.72);
+  cursor: pointer;
+  border-radius: 999px;
 }
 </style>

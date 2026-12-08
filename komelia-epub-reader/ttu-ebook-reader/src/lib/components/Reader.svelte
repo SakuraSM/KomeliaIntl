@@ -123,6 +123,13 @@
     type SelectionToolbarState
   } from '$lib/functions/reader-interactions';
   import type {ReaderAnnotation} from '$lib/data/reader-annotation';
+  import {TtuJumpHistory} from '$lib/functions/jump-history';
+  import {
+    deviceStatus$,
+    immersionState$,
+    refreshDeviceStatus,
+    refreshImmersionState,
+  } from '$lib/data/immersion';
   import {t} from '$lib/i18n';
 
   interface Props {
@@ -176,6 +183,9 @@
   let searchQuery = $state('');
   let activeSearchResultId: string | undefined = $state();
   let readerToastMessage = $state('');
+  const jumpHistory = new TtuJumpHistory();
+  let jumpReturnTarget: number | null = $state(null);
+  let skipNextJumpObservation = false;
 
   let initPromise = initialize();
 
@@ -342,6 +352,11 @@
     if (bookCharCount) {
       document.dispatchEvent(new CustomEvent(PAGE_CHANGE, {detail: {exploredCharCount}}));
     }
+    if (skipNextJumpObservation) {
+      skipNextJumpObservation = false;
+    } else {
+      jumpReturnTarget = jumpHistory.onProgressObserved(exploredCharCount);
+    }
   });
 
   $effect(() => {
@@ -441,11 +456,52 @@
     document.addEventListener('click', openFootnote, true);
     document.addEventListener('ttu-action', handleAction, false)
     document.addEventListener('pointerdown', handleDocumentPointerDown, true);
-    return watchNativeExit({
+
+    let stopped = false;
+    void refreshImmersionState().catch((error) => logger.warn(error));
+    void refreshDeviceStatus().catch((error) => logger.warn(error));
+    const deviceStatusTimer = window.setInterval(() => {
+      if ($immersionState$.statusBarEnabled) {
+        void refreshDeviceStatus().catch(() => {});
+      }
+    }, 30_000);
+
+    void (async () => {
+      while (!stopped) {
+        try {
+          const command = await externalFunctions.waitForReaderCommand();
+          if (stopped || !command) break;
+          if (command === 'page_next') {
+            goToNextPage();
+          } else if (command === 'page_prev') {
+            goToPreviousPage();
+          }
+        } catch (error) {
+          logger.warn(error);
+          break;
+        }
+      }
+    })();
+
+    const nextChapterSub = nextChapter$.subscribe((chapterId) => {
+      if (!chapterId) return;
+      const targetSection = $sectionData$?.find((section) => section.reference === chapterId);
+      const toChar = targetSection?.startCharacter ?? exploredCharCount;
+      jumpReturnTarget = jumpHistory.recordJump(exploredCharCount, toChar, true);
+    });
+
+    const stopExit = watchNativeExit({
       waitForRequest: () => externalFunctions.waitForReaderExit(),
       leave: leaveReader,
       onError: error => logger.error(error),
     });
+
+    return () => {
+      stopped = true;
+      window.clearInterval(deviceStatusTimer);
+      nextChapterSub.unsubscribe();
+      stopExit();
+    };
   });
 
   function openFootnote(event: MouseEvent) {
@@ -813,7 +869,22 @@
     const data = await bookmarkData;
     if (!data || !bookmarkManager) return;
 
+    const targetChar = data.exploredCharCount ?? 0;
+    jumpReturnTarget = jumpHistory.recordJump(exploredCharCount, targetChar, true);
     bookmarkManager.scrollToBookmark(data, customReadingPointScrollOffset);
+  }
+
+  function returnToJumpOrigin() {
+    const target = jumpHistory.consumeReturn();
+    jumpReturnTarget = null;
+    if (target === null) return;
+    skipNextJumpObservation = true;
+    scrollToCharacter(target);
+  }
+
+  function dismissJumpReturn() {
+    jumpHistory.dismiss();
+    jumpReturnTarget = null;
   }
 
   function scrollToCharacter(startCharacter: number) {
@@ -834,7 +905,11 @@
     showHeader = false;
     tocIsOpen$.next(false);
     const chapter = readerSearchIndex.find(item => item.chapterReference === result.chapterReference);
-    if (chapter) scrollToCharacter(chapter.startCharacter + readingOffset(chapter, result.startCharacter - chapter.startCharacter));
+    if (chapter) {
+      const targetChar = chapter.startCharacter + readingOffset(chapter, result.startCharacter - chapter.startCharacter);
+      jumpReturnTarget = jumpHistory.recordJump(exploredCharCount, targetChar, true);
+      scrollToCharacter(targetChar);
+    }
   }
 
   function activateRelativeSearchResult(offset: number) {
@@ -854,6 +929,7 @@
   function handleAnnotationClick(annotation: ReaderAnnotation) {
     showHeader = false;
     tocIsOpen$.next(false);
+    jumpReturnTarget = jumpHistory.recordJump(exploredCharCount, annotation.startCharacter, true);
     scrollToCharacter(annotation.startCharacter);
   }
 
@@ -1329,6 +1405,62 @@
     {$textSelector$ ?? ''}
   {/if}
 
+  {#if $immersionState$.statusBarEnabled && !showHeader && !showFooter && !$tocIsOpen$ && bookCharCount > 0}
+    {@const microTitle = activeChapterLabel || $rawBookData$?.title || ''}
+    {@const microBattery = $deviceStatus$.batteryPercent !== null
+      ? `${$deviceStatus$.isCharging ? '⚡' : ''}${$deviceStatus$.batteryPercent}%`
+      : ''}
+    {@const microMeta = [$deviceStatus$.timeText, microBattery].filter(Boolean).join(' · ')}
+    <div
+        class="komelia-micro-status writing-horizontal-tb pointer-events-none fixed inset-x-0 inset-y-0 z-[5] select-none"
+        style:--komelia-reader-paper={$backgroundColor$}
+        style:--komelia-reader-ink={$themeOption$?.fontColor}
+        aria-hidden="true"
+    >
+      {#if microTitle}
+        <div class="komelia-micro-top">
+          <span class="komelia-micro-pill truncate">{microTitle}</span>
+        </div>
+      {/if}
+      <div class="komelia-micro-bottom">
+        <span class="komelia-micro-pill">{readingProgressPercent.toFixed(1)}% · {exploredCharCount} / {bookCharCount}</span>
+        {#if microMeta}
+          <span class="komelia-micro-pill">{microMeta}</span>
+        {/if}
+      </div>
+    </div>
+  {/if}
+
+  {#if jumpReturnTarget !== null && !$tocIsOpen$}
+    <div
+        class="komelia-jump-return-wrap writing-horizontal-tb fixed left-1/2 z-[45] -translate-x-1/2"
+        style:bottom={showFooter ? '82px' : '38px'}
+    >
+      <div class="komelia-jump-return-pill">
+        <button
+            type="button"
+            class="komelia-jump-return-btn"
+            onclick={returnToJumpOrigin}
+        >
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>
+          </svg>
+          <span>{t('Return to previous position')}</span>
+        </button>
+        <button
+            type="button"
+            class="komelia-jump-dismiss-btn"
+            aria-label={t('Dismiss return pill')}
+            onclick={dismissJumpReturn}
+        >
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+            <path d="M18 6L6 18M6 6l12 12"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+  {/if}
+
   {#if selectionToolbarState}
     <SelectionActionToolbar
         selection={selectionToolbarState}
@@ -1403,3 +1535,71 @@
     on:resize={() => {
   }}
 />
+
+<style>
+  .komelia-micro-status {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: calc(env(safe-area-inset-top, 0px) + 6px) 14px calc(env(safe-area-inset-bottom, 0px) + 6px);
+    font-size: 11px;
+    line-height: 1.25;
+    font-variant-numeric: tabular-nums;
+    color: var(--komelia-reader-ink, inherit);
+  }
+  .komelia-micro-top {
+    display: flex;
+    justify-content: flex-start;
+    max-width: 78vw;
+  }
+  .komelia-micro-bottom {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .komelia-micro-pill {
+    display: inline-block;
+    max-width: 100%;
+    padding: 2px 8px;
+    border-radius: 999px;
+    opacity: 0.72;
+    background: color-mix(in srgb, var(--komelia-reader-paper, #141920) 68%, transparent);
+    backdrop-filter: blur(6px);
+  }
+  .komelia-jump-return-pill {
+    display: inline-flex;
+    align-items: center;
+    border-radius: 999px;
+    background: rgba(18, 22, 29, 0.86);
+    color: #f4f7fb;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.28);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+  }
+  .komelia-jump-return-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 8px 8px 14px;
+    font-size: 13px;
+    font-weight: 500;
+    background: transparent;
+    border: 0;
+    color: inherit;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .komelia-jump-dismiss-btn {
+    display: inline-grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border: 0;
+    background: transparent;
+    color: rgba(244, 247, 251, 0.72);
+    cursor: pointer;
+    border-radius: 999px;
+  }
+</style>

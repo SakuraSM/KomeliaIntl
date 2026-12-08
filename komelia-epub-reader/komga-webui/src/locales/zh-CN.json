@@ -759,8 +759,17 @@
         "click": "点击 / 轻触"
       },
       "page_margins": "页面边距",
-      "viewing_theme": "阅读主题"
+      "viewing_theme": "阅读主题",
+      "screen_and_feel": "屏幕与手感",
+      "brightness": "屏幕亮度",
+      "brightness_system": "跟随系统",
+      "keep_screen_on": "保持屏幕常亮",
+      "status_bar": "阅读页状态栏",
+      "volume_keys": "音量键翻页",
+      "page_turn_animation": "平滑翻页动效"
     },
+    "return_to_previous_position": "返回跳转前位置",
+    "dismiss_return_pill": "关闭返回提示",
     "shortcuts": {
       "cycle_pagination": "切换栏数",
       "cycle_viewing_theme": "切换阅读主题",

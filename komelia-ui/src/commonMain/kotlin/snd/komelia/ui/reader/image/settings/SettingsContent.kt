@@ -42,7 +42,9 @@ import snd.komelia.settings.model.ReaderType.PAGED
 import snd.komelia.settings.model.ReaderType.PANELS
 import snd.komelia.ui.LocalPlatform
 import snd.komelia.ui.LocalMacOS
+import snd.komelia.ui.LocalWindowState
 import snd.komelia.ui.LocalWindowWidth
+import snd.komelia.ui.reader.ReaderImmersionControls
 import snd.komelia.ui.platform.PlatformType
 import snd.komelia.ui.platform.PlatformType.DESKTOP
 import snd.komelia.ui.platform.WindowSizeClass
@@ -116,6 +118,34 @@ fun BoxScope.SettingsOverlay(
     val flashDuration = commonReaderState.flashDuration.collectAsState().value
     val flashEveryNPages = commonReaderState.flashEveryNPages.collectAsState().value
     val flashWith = commonReaderState.flashWith.collectAsState().value
+    val windowState = LocalWindowState.current
+    val keepScreenOn = commonReaderState.readerKeepScreenOn.collectAsState().value
+    val screenBrightness = commonReaderState.readerScreenBrightness.collectAsState().value
+    val statusBarEnabled = commonReaderState.readerStatusBarEnabled.collectAsState().value
+    val immersionContent: @Composable () -> Unit = {
+        ReaderImmersionControls(
+            windowState = windowState,
+            keepScreenOn = keepScreenOn,
+            onKeepScreenOnChange = commonReaderState::onReaderKeepScreenOnChange,
+            screenBrightness = screenBrightness,
+            onScreenBrightnessChange = commonReaderState::onReaderScreenBrightnessChange,
+            statusBarEnabled = statusBarEnabled,
+            onStatusBarEnabledChange = commonReaderState::onReaderStatusBarEnabledChange,
+        )
+    }
+    var sliderAnchorPage by remember { mutableStateOf<Int?>(null) }
+    val handleProgressInteraction: (Boolean) -> Unit = { interacting ->
+        if (interacting) {
+            if (sliderAnchorPage == null) sliderAnchorPage = commonReaderState.readProgressPage.value
+        } else {
+            sliderAnchorPage = null
+        }
+        onProgressInteractionChange(interacting)
+    }
+    val recordJumpToPage: (Int) -> Unit = { targetPage ->
+        val fromPage = sliderAnchorPage ?: commonReaderState.readProgressPage.value
+        commonReaderState.recordProgressJump(fromPage, targetPage)
+    }
 
     if (!useSideMenu) {
         BottomSheetSettingsOverlay(
@@ -157,6 +187,7 @@ fun BoxScope.SettingsOverlay(
             onBackPress = onBackPress,
             onSettingsDialogVisibilityChange = if (mac) onMacSettingsVisibilityChange else onSettingsDialogVisibilityChange,
             pageShareAction = pageShareAction,
+            immersionContent = immersionContent,
         )
     } else {
         SettingsSideMenuOverlay(
@@ -202,6 +233,7 @@ fun BoxScope.SettingsOverlay(
             onBackPress = onBackPress,
             onShowHelpMenu = { ohShowHelpDialogChange(true) },
             onSettingsDialogVisibilityChange = if (mac) onMacSettingsVisibilityChange else onSettingsDialogVisibilityChange,
+            immersionContent = immersionContent,
         )
     }
     val showBadge = (windowWidth == COMPACT || windowWidth == MEDIUM) && platform != DESKTOP &&
@@ -223,12 +255,16 @@ fun BoxScope.SettingsOverlay(
             PageSpreadProgressSlider(
                 pageSpreads = spreads,
                 currentSpreadIndex = spreadIndex,
-                onPageNumberChange = pagedReaderState::onPageChange,
+                onPageNumberChange = { targetSpreadIndex ->
+                    val targetPage = spreads.getOrNull(targetSpreadIndex)?.firstOrNull()?.pageNumber ?: (targetSpreadIndex + 1)
+                    recordJumpToPage(targetPage)
+                    pagedReaderState.onPageChange(targetSpreadIndex)
+                },
                 show = show,
                 layoutDirection = layoutDirection,
                 modifier = Modifier.align(Alignment.BottomStart),
                 onPagePickerVisibilityChange = onMacPagePickerVisibilityChange,
-                onProgressInteractionChange = onProgressInteractionChange,
+                onProgressInteractionChange = handleProgressInteraction,
             )
             if (showBadge) {
                 val spread = spreads.getOrNull(spreadIndex).orEmpty().let { if(layoutDirection==Rtl)it.reversed()else it }
@@ -250,12 +286,16 @@ fun BoxScope.SettingsOverlay(
             PageSpreadProgressSlider(
                 pageSpreads = pages.map { listOf(it) },
                 currentSpreadIndex = currentIndex.page,
-                onPageNumberChange = panelsReaderState::onPageChange,
+                onPageNumberChange = { targetIndex ->
+                    val targetPage = pages.getOrNull(targetIndex)?.pageNumber ?: (targetIndex + 1)
+                    recordJumpToPage(targetPage)
+                    panelsReaderState.onPageChange(targetIndex)
+                },
                 show = show,
                 layoutDirection = layoutDirection,
                 modifier = Modifier.align(Alignment.BottomStart),
                 onPagePickerVisibilityChange = onMacPagePickerVisibilityChange,
-                onProgressInteractionChange = onProgressInteractionChange,
+                onProgressInteractionChange = handleProgressInteraction,
             )
             if (showBadge) ImageReaderProgressBadge(pages.getOrNull(currentIndex.page)?.pageNumber?.toString(),pages.size,badgeModifier)
 
@@ -276,12 +316,16 @@ fun BoxScope.SettingsOverlay(
             ProgressSlider(
                 pages = pages,
                 currentPageIndex = pageIndex,
-                onPageNumberChange = { coroutineScope.launch { continuousReaderState.scrollToBookPage(it + 1) } },
+                onPageNumberChange = { targetIndex ->
+                    val targetPage = targetIndex + 1
+                    recordJumpToPage(targetPage)
+                    coroutineScope.launch { continuousReaderState.scrollToBookPage(targetPage) }
+                },
                 show = show,
                 layoutDirection = layoutDirection,
                 modifier = Modifier.align(Alignment.BottomStart),
                 onPagePickerVisibilityChange = onMacPagePickerVisibilityChange,
-                onProgressInteractionChange = onProgressInteractionChange,
+                onProgressInteractionChange = handleProgressInteraction,
             )
             if (showBadge) ImageReaderProgressBadge(pages.getOrNull(pageIndex)?.pageNumber?.toString(),pages.size,badgeModifier)
 

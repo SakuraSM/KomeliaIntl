@@ -46,6 +46,10 @@ class ExposedSettingsRepository(database: Database) : ExposedRepository(database
                 it[updateLastCheckedTimestamp] = settings.updateLastCheckedTimestamp?.toString()
                 it[updateLastCheckedReleaseVersion] = settings.updateLastCheckedReleaseVersion?.toString()
                 it[updateDismissedVersion] = settings.updateDismissedVersion?.toString()
+
+                it[readerKeepScreenOn] = settings.readerKeepScreenOn
+                it[readerScreenBrightness] = settings.readerScreenBrightness
+                it[readerStatusBarEnabled] = settings.readerStatusBarEnabled
             }
         }
     }
@@ -74,6 +78,10 @@ class ExposedSettingsRepository(database: Database) : ExposedRepository(database
                 ?.let { AppVersion.fromString(it) },
             updateDismissedVersion = get(AppSettingsTable.updateDismissedVersion)
                 ?.let { AppVersion.fromString(it) },
+            readerKeepScreenOn = get(AppSettingsTable.readerKeepScreenOn),
+            readerScreenBrightness = get(AppSettingsTable.readerScreenBrightness)
+                ?.coerceIn(0.02f, 1.0f),
+            readerStatusBarEnabled = get(AppSettingsTable.readerStatusBarEnabled),
         )
     }
 

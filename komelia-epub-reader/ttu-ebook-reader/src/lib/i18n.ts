@@ -197,6 +197,14 @@ const zhCN: Record<string, string> = {
   'Browser blocked the search': '浏览器拦截了搜索',
   'Error': '错误',
   'Error completing book: {message}': '完成阅读失败：{message}',
+  'Screen & feel': '屏幕与手感',
+  'Screen brightness': '屏幕亮度',
+  'System': '跟随系统',
+  'Reading status bar': '阅读页状态栏',
+  'Volume keys turn pages': '音量键翻页',
+  'Smooth page-turn animation': '平滑翻页动效',
+  'Return to previous position': '返回跳转前位置',
+  'Dismiss return pill': '关闭返回提示',
 };
 
 let activeLocale = 'en';

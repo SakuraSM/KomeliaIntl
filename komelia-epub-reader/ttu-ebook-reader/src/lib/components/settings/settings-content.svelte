@@ -50,6 +50,7 @@
   import {defaultSansFont, defaultSerifFont} from "$lib/data/fonts";
   import Fa from "svelte-fa";
   import {faFolderOpen} from "@fortawesome/free-regular-svg-icons";
+  import {immersionState$, updateImmersionState} from '$lib/data/immersion';
   import {t} from '$lib/i18n';
 
   const optionsForToggle = getOptionsForToggle(t);
@@ -463,6 +464,75 @@
     </div>
   {/if}
   </details>
+  <div class="lg:col-span-2 komelia-immersion-section">
+    <h3 class="komelia-immersion-heading">{t('Screen & feel')}</h3>
+    {#if $immersionState$.supportsBrightnessControl}
+      {@const isSystemBrightness = $immersionState$.screenBrightness === null}
+      {@const brightnessVal = $immersionState$.screenBrightness ?? 0.55}
+      <SettingsItemGroup title={t('Screen brightness')}>
+        <div class="komelia-brightness-row">
+          <input
+              type="range"
+              min="0.05"
+              max="1"
+              step="0.01"
+              aria-label={t('Screen brightness')}
+              value={brightnessVal}
+              oninput={(e) => {
+                const next = Number((e.currentTarget as HTMLInputElement).value);
+                void updateImmersionState({screenBrightness: next});
+              }}
+          />
+          <button
+              type="button"
+              class="komelia-system-brightness-btn"
+              class:is-active={isSystemBrightness}
+              onclick={() => {
+                if (isSystemBrightness) {
+                  void updateImmersionState({screenBrightness: brightnessVal});
+                } else {
+                  void updateImmersionState({clearScreenBrightness: true});
+                }
+              }}
+          >
+            {isSystemBrightness ? t('System') : `${Math.round(brightnessVal * 100)}% · ${t('System')}`}
+          </button>
+        </div>
+      </SettingsItemGroup>
+    {/if}
+    {#if $immersionState$.supportsKeepScreenOn}
+      <SettingsItemGroup title={t('Enable Screen Lock')}>
+        <ButtonToggleGroup
+            options={optionsForToggle}
+            selectedOptionId={$immersionState$.keepScreenOn}
+            on:select={({detail}) => void updateImmersionState({keepScreenOn: Boolean(detail)})}
+        />
+      </SettingsItemGroup>
+    {/if}
+    <SettingsItemGroup title={t('Reading status bar')}>
+      <ButtonToggleGroup
+          options={optionsForToggle}
+          selectedOptionId={$immersionState$.statusBarEnabled}
+          on:select={({detail}) => void updateImmersionState({statusBarEnabled: Boolean(detail)})}
+      />
+    </SettingsItemGroup>
+    {#if $immersionState$.isMobile}
+      <SettingsItemGroup title={t('Volume keys turn pages')}>
+        <ButtonToggleGroup
+            options={optionsForToggle}
+            selectedOptionId={$immersionState$.volumeKeysNavigation}
+            on:select={({detail}) => void updateImmersionState({volumeKeysNavigation: Boolean(detail)})}
+        />
+      </SettingsItemGroup>
+    {/if}
+    <SettingsItemGroup title={t('Smooth page-turn animation')}>
+      <ButtonToggleGroup
+          options={optionsForToggle}
+          selectedOptionId={$immersionState$.pageTurnAnimation}
+          on:select={({detail}) => void updateImmersionState({pageTurnAnimation: Boolean(detail)})}
+      />
+    </SettingsItemGroup>
+  </div>
 </div>
 
 <style>
@@ -480,4 +550,10 @@
   .typography-summary strong { display: block; font-size: 14px; font-weight: 600; }
   .typography-summary small { display: block; font-size: 12px; margin-top: 4px; opacity: .8; }
   details[open] > .typography-summary :global(svg) { transform: rotate(90deg); }
+  .komelia-immersion-section { margin-top: 8px; padding-top: 10px; border-top: 1px solid rgb(176 211 242 / 22%); }
+  .komelia-immersion-heading { font-size: 13px; font-weight: 600; opacity: .82; margin: 4px 0 8px; }
+  .komelia-brightness-row { display: flex; align-items: center; gap: 10px; width: 100%; }
+  .komelia-brightness-row input[type="range"] { flex: 1; min-width: 0; accent-color: #4fb3e8; }
+  .komelia-system-brightness-btn { min-height: 36px; padding: 4px 10px; border-radius: 999px; font-size: 12px; border: 1px solid rgb(176 211 242 / 38%); background: transparent; color: inherit; cursor: pointer; white-space: nowrap; }
+  .komelia-system-brightness-btn.is-active { background: rgb(79 179 232 / 22%); border-color: #4fb3e8; }
 </style>

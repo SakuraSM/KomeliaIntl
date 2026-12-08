@@ -2,6 +2,7 @@ package snd.komelia.ui.reader
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import snd.komelia.ui.LocalKomeliaMotion
 import snd.komelia.ui.common.components.LocalSurfaceAppearance
@@ -100,6 +101,26 @@ class EpubScreen(
         val state = vm.state.collectAsState().value
         val reader = (state as? LoadState.Success)?.value
         val readerState = reader?.state?.collectAsState()?.value
+        val displaySettings = vm.displaySettings.collectAsState().value
+        val keepScreenOn = vm.readerKeepScreenOn.collectAsState().value
+        val screenBrightness = vm.readerScreenBrightness.collectAsState().value
+        val windowState = LocalWindowState.current
+        ReaderDisplayEffect(
+            windowState = windowState,
+            keepScreenOn = keepScreenOn,
+            screenBrightness = screenBrightness,
+        )
+        DisposableEffect(windowState, reader, displaySettings.volumeKeysNavigation) {
+            if (reader != null && displaySettings.volumeKeysNavigation) {
+                windowState.setVolumeKeyHandler { isVolumeUp ->
+                    reader.sendReaderCommand(if (isVolumeUp) "page_prev" else "page_next")
+                    true
+                }
+            } else {
+                windowState.setVolumeKeyHandler(null)
+            }
+            onDispose { windowState.setVolumeKeyHandler(null) }
+        }
         val isError = state is LoadState.Error || readerState is LoadState.Error
         val scope = rememberCoroutineScope()
         val onExit: () -> Unit = {
@@ -150,7 +171,7 @@ class EpubScreen(
                         onWebviewCreated = reader::onWebviewCreated,
                         onBackButtonPress = reader::onBackButtonPress,
                         contentReady = reader.contentReady.collectAsState().value,
-                        displaySettings = vm.displaySettings.collectAsState().value,
+                        displaySettings = displaySettings,
                         backgroundColor = reader.backgroundColor.collectAsState().value,
                     )
                 }

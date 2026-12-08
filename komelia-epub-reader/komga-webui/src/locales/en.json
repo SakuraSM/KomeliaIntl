@@ -759,8 +759,17 @@
         "click": "Click / Tap"
       },
       "page_margins": "Page margins",
-      "viewing_theme": "Viewing theme"
+      "viewing_theme": "Viewing theme",
+      "screen_and_feel": "Screen & feel",
+      "brightness": "Brightness",
+      "brightness_system": "System",
+      "keep_screen_on": "Keep screen on",
+      "status_bar": "Reading status bar",
+      "volume_keys": "Volume keys turn pages",
+      "page_turn_animation": "Smooth page-turn animation"
     },
+    "return_to_previous_position": "Return to previous position",
+    "dismiss_return_pill": "Dismiss return pill",
     "shortcuts": {
       "cycle_pagination": "Cycle column count",
       "cycle_viewing_theme": "Cycle viewing theme",

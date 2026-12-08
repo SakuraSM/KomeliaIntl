@@ -29,6 +29,7 @@ import snd.komelia.komga.api.KomgaReadListApi
 import snd.komelia.komga.api.KomgaSeriesApi
 import snd.komelia.komga.api.model.KomeliaBook
 import snd.komelia.onnxruntime.OnnxRuntime
+import snd.komelia.settings.CommonSettingsRepository
 import snd.komelia.settings.ImageReaderSettingsRepository
 import snd.komelia.settings.model.ReaderType.CONTINUOUS
 import snd.komelia.settings.model.ReaderType.PAGED
@@ -63,6 +64,7 @@ class ReaderViewModel(
     private val upscaler: KomeliaUpscaler?,
     val colorCorrectionIsActive: Flow<Boolean>,
     pageShareService: PageShareService? = null,
+    commonSettingsRepository: CommonSettingsRepository? = null,
 ) : ScreenModel {
     val pageShareState = pageShareService?.let {
         ReaderPageShareState(bookApi, it, appNotifications, screenModelScope)
@@ -117,6 +119,7 @@ class ReaderViewModel(
         bookSiblingsContext = bookSiblingsContext,
         colorCorrectionRepository = colorCorrectionRepository,
         pageChangeFlow = pageChangeFlow,
+        commonSettingsRepository = commonSettingsRepository,
     )
 
     val pagedReaderState = PagedReaderState(

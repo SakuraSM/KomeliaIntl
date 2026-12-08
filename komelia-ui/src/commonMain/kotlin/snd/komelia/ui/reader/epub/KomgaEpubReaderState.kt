@@ -62,6 +62,19 @@ class KomgaEpubReaderState(
     private val bookSiblingsContext: BookSiblingsContext,
     private val chromeAppearance: StateFlow<EpubChromeAppearance> = MutableStateFlow(EpubChromeAppearance()),
     private val consumeInitialChapter: () -> String? = { null },
+    private val readImmersionState: () -> EpubImmersionState = {
+        EpubImmersionState(
+            keepScreenOn = false,
+            screenBrightness = null,
+            statusBarEnabled = true,
+            volumeKeysNavigation = displaySettings.value.volumeKeysNavigation,
+            pageTurnAnimation = displaySettings.value.pageTurnAnimation,
+            supportsBrightnessControl = windowState.supportsBrightnessControl,
+            supportsKeepScreenOn = windowState.supportsKeepScreenOn,
+            isMobile = platformType == PlatformType.MOBILE,
+        )
+    },
+    private val applyImmersionPatch: suspend (EpubImmersionPatch) -> EpubImmersionState = { readImmersionState() },
 ) : EpubReaderState {
     override val state = MutableStateFlow<LoadState<Unit>>(Uninitialized)
     override val book = MutableStateFlow(book)
@@ -73,6 +86,7 @@ class KomgaEpubReaderState(
     private val navigator = MutableStateFlow<Navigator?>(null)
     private val isClosed = MutableStateFlow(false)
     private var activeSession: EpubReaderSession? = null
+    private var activeCommandChannel: EpubCommandChannel? = null
     private var contentLoadTimeout: Job? = null
     private var webviewLoadJob: Job? = null
     internal var failedChapter: String? = null
@@ -100,20 +114,26 @@ class KomgaEpubReaderState(
         // A retained screen can create its native view before initialize() runs again.
         isClosed.value = false
         activeSession?.close()
+        activeCommandChannel?.close()
         webviewLoadJob?.cancel()
         val session = EpubReaderSession().also { activeSession = it }
+        val commandChannel = EpubCommandChannel().also { activeCommandChannel = it }
         contentReady.value = false
         this.webview.value = webview
         startContentLoadTimeout(session, generation = null)
         webviewLoadJob = coroutineScope.launch {
             try {
-                loadEpub(webview, session)
+                loadEpub(webview, session, commandChannel)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
                 if (activeSession === session) failLoad(error)
             }
         }
+    }
+
+    override fun sendReaderCommand(command: String) {
+        activeCommandChannel?.enqueue(command)
     }
 
     override fun onBackButtonPress() {
@@ -143,6 +163,8 @@ class KomgaEpubReaderState(
     private fun retireWebview() {
         activeSession?.close()
         activeSession = null
+        activeCommandChannel?.close()
+        activeCommandChannel = null
         webviewLoadJob?.cancel()
         webviewLoadJob = null
         contentLoadTimeout?.cancel()
@@ -173,8 +195,16 @@ class KomgaEpubReaderState(
     }
 
     @OptIn(ExperimentalResourceApi::class)
-    private suspend fun loadEpub(webview: KomeliaWebview, session: EpubReaderSession) {
+    private suspend fun loadEpub(webview: KomeliaWebview, session: EpubReaderSession, commandChannel: EpubCommandChannel) {
         session.requireOpen()
+        bindEpubImmersionBridge(
+            webview = webview,
+            commandChannel = commandChannel,
+            windowState = windowState,
+            platformType = platformType,
+            readState = readImmersionState,
+            applyPatch = applyImmersionPatch,
+        )
         bindActive<Unit, String>(webview, session, "bookId") {
             bookId.value.value
         }

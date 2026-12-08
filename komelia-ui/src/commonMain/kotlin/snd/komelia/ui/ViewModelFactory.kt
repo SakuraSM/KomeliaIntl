@@ -316,6 +316,7 @@ class ViewModelFactory(
             upscaler = dependencies.upscaler,
             bookSiblingsContext = bookSiblingsContext,
             markReadProgress = markReadProgress,
+            commonSettingsRepository = appRepositories.settingsRepository,
         )
     }
 
@@ -733,7 +734,10 @@ class ViewModelFactory(
     }
 
     fun getEpubReaderSettingsViewModel(): EpubReaderSettingsViewModel {
-        return EpubReaderSettingsViewModel(appRepositories.epubReaderSettingsRepository)
+        return EpubReaderSettingsViewModel(
+            settingsRepository = appRepositories.epubReaderSettingsRepository,
+            commonSettingsRepository = appRepositories.settingsRepository,
+        )
     }
 
     fun getCurvesViewModel(
@@ -778,6 +782,7 @@ class ViewModelFactory(
     fun getImageReaderSettingsViewModel(): ImageReaderSettingsViewModel {
         return ImageReaderSettingsViewModel(
             settingsRepository = appRepositories.imageReaderSettingsRepository,
+            commonSettingsRepository = appRepositories.settingsRepository,
             appNotifications = dependencies.appNotifications,
 
             onnxRuntime = dependencies.onnxRuntime,

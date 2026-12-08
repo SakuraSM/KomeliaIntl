@@ -36,7 +36,12 @@ class EpubDisplaySettingsIntegrationTest {
         val directory = createTempDirectory("komelia-display-test").toString()
         val settings = EpubReaderSettings(
             readerType = EpubReaderType.KOMGA_EPUB,
-            displaySettings = EpubDisplaySettings(immersiveMode = true, extraTopSpacingDp = 24),
+            displaySettings = EpubDisplaySettings(
+                immersiveMode = true,
+                extraTopSpacingDp = 24,
+                volumeKeysNavigation = true,
+                pageTurnAnimation = false,
+            ),
             komgaReaderSettings = JsonObject(mapOf("appearance" to JsonPrimitive("readium-sepia-on"))),
         )
         ExposedEpubReaderSettingsRepository(KomeliaDatabase(directory).app).save(settings)

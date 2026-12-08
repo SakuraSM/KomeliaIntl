@@ -70,6 +70,80 @@
           <span>{{ t('epubreader.settings.margin_wide') }}</span>
           </div>
         </div>
+        <template v-if="immersionState">
+          <div class="komelia-immersion-divider">{{ t('epubreader.settings.screen_and_feel') }}</div>
+          <div class="settings-row brightness-row" v-if="immersionState.supportsBrightnessControl">
+            <span class="settings-label">{{ t('epubreader.settings.brightness') }}</span>
+            <div class="brightness-control">
+              <v-slider
+                  :model-value="immersionState.screenBrightness ?? 0.55"
+                  :aria-label="t('epubreader.settings.brightness')"
+                  min="0.05"
+                  max="1"
+                  step="0.01"
+                  color="primary"
+                  hide-details
+                  @update:model-value="(val) => emit('updateImmersion', {screenBrightness: Number(val)})"
+              />
+              <v-btn
+                  variant="tonal"
+                  size="small"
+                  min-width="64"
+                  min-height="48"
+                  :color="immersionState.screenBrightness === null ? 'primary' : undefined"
+                  @click="toggleSystemBrightness"
+              >
+                {{ immersionState.screenBrightness === null
+                  ? t('epubreader.settings.brightness_system')
+                  : `${Math.round((immersionState.screenBrightness ?? 0.55) * 100)}%` }}
+              </v-btn>
+            </div>
+          </div>
+          <div class="settings-row" v-if="immersionState.supportsKeepScreenOn">
+            <span class="settings-label tap-label">{{ t('epubreader.settings.keep_screen_on') }}</span>
+            <v-switch
+                :model-value="immersionState.keepScreenOn"
+                color="primary"
+                hide-details
+                density="compact"
+                :aria-label="t('epubreader.settings.keep_screen_on')"
+                @update:model-value="(val) => emit('updateImmersion', {keepScreenOn: Boolean(val)})"
+            />
+          </div>
+          <div class="settings-row">
+            <span class="settings-label tap-label">{{ t('epubreader.settings.status_bar') }}</span>
+            <v-switch
+                :model-value="immersionState.statusBarEnabled"
+                color="primary"
+                hide-details
+                density="compact"
+                :aria-label="t('epubreader.settings.status_bar')"
+                @update:model-value="(val) => emit('updateImmersion', {statusBarEnabled: Boolean(val)})"
+            />
+          </div>
+          <div class="settings-row" v-if="immersionState.isMobile">
+            <span class="settings-label tap-label">{{ t('epubreader.settings.volume_keys') }}</span>
+            <v-switch
+                :model-value="immersionState.volumeKeysNavigation"
+                color="primary"
+                hide-details
+                density="compact"
+                :aria-label="t('epubreader.settings.volume_keys')"
+                @update:model-value="(val) => emit('updateImmersion', {volumeKeysNavigation: Boolean(val)})"
+            />
+          </div>
+          <div class="settings-row">
+            <span class="settings-label tap-label">{{ t('epubreader.settings.page_turn_animation') }}</span>
+            <v-switch
+                :model-value="immersionState.pageTurnAnimation"
+                color="primary"
+                hide-details
+                density="compact"
+                :aria-label="t('epubreader.settings.page_turn_animation')"
+                @update:model-value="(val) => emit('updateImmersion', {pageTurnAnimation: Boolean(val)})"
+            />
+          </div>
+        </template>
       </v-card-text>
     </v-card>
   </v-bottom-sheet>
@@ -79,17 +153,22 @@
 import {useI18n} from 'vue-i18n'
 import SettingsSelect from './SettingsSelect.vue'
 import {mdiCheck, mdiClose, mdiMinus, mdiPlus} from '@mdi/js'
+import type {EpubImmersionPatch, EpubImmersionState} from '@/external'
 
 interface TextChoice { text: string; value: string }
 interface ReadingAppearance extends TextChoice { color: string; class: string }
 interface DirectionChoice { title: string; value: string }
 
-defineProps<{
+const props = defineProps<{
   theme: 'light' | 'dark'
   fixedLayout: boolean
   appearances: ReadingAppearance[]
   readingDirs: DirectionChoice[]
   columnCounts: TextChoice[]
+  immersionState?: EpubImmersionState
+}>()
+const emit = defineEmits<{
+  updateImmersion: [patch: EpubImmersionPatch]
 }>()
 const open = defineModel<boolean>({required: true})
 const fontSize = defineModel<number>('fontSize', {required: true})
@@ -101,6 +180,15 @@ const readingDirection = defineModel<string>('readingDirection', {required: true
 const navigationClick = defineModel<boolean>('navigationClick', {required: true})
 const pageMargins = defineModel<number>('pageMargins', {required: true})
 const {t} = useI18n()
+
+function toggleSystemBrightness(): void {
+  if (!props.immersionState) return
+  if (props.immersionState.screenBrightness === null) {
+    emit('updateImmersion', {screenBrightness: 0.55})
+  } else {
+    emit('updateImmersion', {clearScreenBrightness: true})
+  }
+}
 </script>
 
 <style scoped>
@@ -132,6 +220,8 @@ const {t} = useI18n()
 .margin-control { display: flex; flex: 1; min-width: 0; align-items: center; gap: 4px; padding-top: 12px; }
 .margin-control > span { font-size: 12px; opacity: .7; }
 .margin-control :deep(.v-slider-track) { margin-inline-start: 4px; }
+.komelia-immersion-divider { padding: 14px 0 4px; font-size: 12px; font-weight: 600; opacity: .72; }
+.brightness-control { display: flex; flex: 1; min-width: 0; align-items: center; gap: 8px; }
 .margin-control :deep(.v-slider-thumb__surface) { background: var(--komelia-slider-thumb, white) !important; }
 :global(:root[data-komelia-theme="LIGHT"]) .margin-control { --komelia-slider-thumb: #00638d; }
 .settings-row :deep(.v-switch__track) { width: 52px; height: 28px; border-radius: 14px; opacity: 1; }

@@ -47,7 +47,38 @@ declare global {
         readerContentLoading: (load: ReaderContentLoad) => Promise<CallbackResponse<undefined>>
         readerContentReady: (load: ReaderContentLoad) => Promise<CallbackResponse<undefined>>
         readerContentFailed: (load: ReaderContentLoad) => Promise<CallbackResponse<undefined>>
+
+        waitForReaderCommand?: () => Promise<CallbackResponse<string | null>>
+        getReaderImmersionState?: () => Promise<CallbackResponse<EpubImmersionState>>
+        updateReaderImmersionState?: (patch: EpubImmersionPatch) => Promise<CallbackResponse<EpubImmersionState>>
+        getDeviceStatus?: () => Promise<CallbackResponse<EpubDeviceStatus>>
     }
+}
+
+export interface EpubImmersionState {
+    keepScreenOn: boolean
+    screenBrightness: number | null
+    statusBarEnabled: boolean
+    volumeKeysNavigation: boolean
+    pageTurnAnimation: boolean
+    supportsBrightnessControl: boolean
+    supportsKeepScreenOn: boolean
+    isMobile: boolean
+}
+
+export interface EpubImmersionPatch {
+    keepScreenOn?: boolean
+    screenBrightness?: number
+    clearScreenBrightness?: boolean
+    statusBarEnabled?: boolean
+    volumeKeysNavigation?: boolean
+    pageTurnAnimation?: boolean
+}
+
+export interface EpubDeviceStatus {
+    timeText: string
+    batteryPercent: number | null
+    isCharging: boolean
 }
 
 export interface ReaderContentLoad {
@@ -148,6 +179,46 @@ export default class ExternalFunctions {
 
     async readerContentFailed(load: ReaderContentLoad): Promise<undefined> {
         return this.callbackResult(window.readerContentFailed(load))
+    }
+
+    async waitForReaderCommand(): Promise<string | null> {
+        if (typeof window.waitForReaderCommand !== 'function') return null
+        return this.callbackResult(window.waitForReaderCommand())
+    }
+
+    async getReaderImmersionState(): Promise<EpubImmersionState> {
+        if (typeof window.getReaderImmersionState !== 'function') {
+            return {
+                keepScreenOn: false,
+                screenBrightness: null,
+                statusBarEnabled: true,
+                volumeKeysNavigation: false,
+                pageTurnAnimation: true,
+                supportsBrightnessControl: false,
+                supportsKeepScreenOn: false,
+                isMobile: false,
+            }
+        }
+        return this.callbackResult(window.getReaderImmersionState())
+    }
+
+    async updateReaderImmersionState(patch: EpubImmersionPatch): Promise<EpubImmersionState> {
+        if (typeof window.updateReaderImmersionState !== 'function') {
+            return this.getReaderImmersionState()
+        }
+        return this.callbackResult(window.updateReaderImmersionState(patch))
+    }
+
+    async getDeviceStatus(): Promise<EpubDeviceStatus> {
+        if (typeof window.getDeviceStatus !== 'function') {
+            const now = new Date()
+            return {
+                timeText: `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`,
+                batteryPercent: null,
+                isCharging: false,
+            }
+        }
+        return this.callbackResult(window.getDeviceStatus())
     }
 
     async callbackResult<T>(promise: Promise<CallbackResponse<T>>): Promise<T> {

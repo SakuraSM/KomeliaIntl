@@ -46,6 +46,40 @@ export interface ExternalFunctionsWindow extends Window {
   setFullscreen(enabled: boolean): Promise<CallbackResponse<undefined>>
 
   completeBook(): Promise<CallbackResponse<undefined>>
+
+  waitForReaderCommand?(): Promise<CallbackResponse<string | null>>
+
+  getReaderImmersionState?(): Promise<CallbackResponse<EpubImmersionState>>
+
+  updateReaderImmersionState?(patch: EpubImmersionPatch): Promise<CallbackResponse<EpubImmersionState>>
+
+  getDeviceStatus?(): Promise<CallbackResponse<EpubDeviceStatus>>
+}
+
+export interface EpubImmersionState {
+  keepScreenOn: boolean;
+  screenBrightness: number | null;
+  statusBarEnabled: boolean;
+  volumeKeysNavigation: boolean;
+  pageTurnAnimation: boolean;
+  supportsBrightnessControl: boolean;
+  supportsKeepScreenOn: boolean;
+  isMobile: boolean;
+}
+
+export interface EpubImmersionPatch {
+  keepScreenOn?: boolean;
+  screenBrightness?: number;
+  clearScreenBrightness?: boolean;
+  statusBarEnabled?: boolean;
+  volumeKeysNavigation?: boolean;
+  pageTurnAnimation?: boolean;
+}
+
+export interface EpubDeviceStatus {
+  timeText: string;
+  batteryPercent: number | null;
+  isCharging: boolean;
 }
 
 interface CallbackResponse<T> {
@@ -117,6 +151,48 @@ export class ExternalFunctions {
 
   async isFullscreen(): Promise<boolean> {
     return this.windowFunctions.isFullscreen().then((result) => result.result)
+  }
+
+  async waitForReaderCommand(): Promise<string | null> {
+    if (typeof this.windowFunctions.waitForReaderCommand !== 'function') {
+      return null;
+    }
+    return this.windowFunctions.waitForReaderCommand().then((result) => result.result ?? null);
+  }
+
+  async getReaderImmersionState(): Promise<EpubImmersionState> {
+    if (typeof this.windowFunctions.getReaderImmersionState !== 'function') {
+      return {
+        keepScreenOn: false,
+        screenBrightness: null,
+        statusBarEnabled: true,
+        volumeKeysNavigation: false,
+        pageTurnAnimation: true,
+        supportsBrightnessControl: false,
+        supportsKeepScreenOn: false,
+        isMobile: false,
+      };
+    }
+    return this.windowFunctions.getReaderImmersionState().then((result) => result.result);
+  }
+
+  async updateReaderImmersionState(patch: EpubImmersionPatch): Promise<EpubImmersionState> {
+    if (typeof this.windowFunctions.updateReaderImmersionState !== 'function') {
+      return this.getReaderImmersionState();
+    }
+    return this.windowFunctions.updateReaderImmersionState(patch).then((result) => result.result);
+  }
+
+  async getDeviceStatus(): Promise<EpubDeviceStatus> {
+    if (typeof this.windowFunctions.getDeviceStatus !== 'function') {
+      const now = new Date();
+      return {
+        timeText: `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`,
+        batteryPercent: null,
+        isCharging: false,
+      };
+    }
+    return this.windowFunctions.getDeviceStatus().then((result) => result.result);
   }
 
   async enterFullscreen(): Promise<undefined> {

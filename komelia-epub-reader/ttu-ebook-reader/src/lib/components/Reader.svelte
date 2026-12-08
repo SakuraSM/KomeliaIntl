@@ -109,20 +109,33 @@
   import ReaderChrome from '$lib/components/reader/ReaderChrome.svelte';
   import ReaderNavigationDrawer from '$lib/components/reader/ReaderNavigationDrawer.svelte';
   import SelectionActionToolbar from '$lib/components/reader/SelectionActionToolbar.svelte';
+  import AnnotationNoteModal from '$lib/components/reader/AnnotationNoteModal.svelte';
   import ReaderAnnotationLayer from '$lib/components/reader/ReaderAnnotationLayer.svelte';
   import {
     buildReaderSearchIndex,
     createAnnotationFromRange,
     createBookmarkDataFromCharacter,
-    getBookAnnotations,
     getSelectionToolbarState,
-    removeBookAnnotation,
     searchReaderIndex,
-    upsertBookAnnotation,
     type ReaderSearchResult,
     type SelectionToolbarState
   } from '$lib/functions/reader-interactions';
-  import type {ReaderAnnotation} from '$lib/data/reader-annotation';
+  import {
+    DEFAULT_READER_ANNOTATION_STYLE,
+    DEFAULT_READER_HIGHLIGHT_COLOR,
+    type ReaderAnnotation,
+    type ReaderAnnotationStyle,
+  } from '$lib/data/reader-annotation';
+  import {
+    deleteStudyAnnotation,
+    exportStudyAnnotationsMarkdown,
+    loadStudyAnnotations,
+    saveStudyAnnotation,
+    studyAnnotations$,
+  } from '$lib/data/study-annotations';
+  import {refreshTypographyState, typographyState$} from '$lib/data/typography';
+  import {ANNOTATION_MARK_CSS} from '../../../../shared/annotation-utils.mjs';
+  import {buildTypographyCss} from '../../../../shared/typography.mjs';
   import {TtuJumpHistory} from '$lib/functions/jump-history';
   import {
     deviceStatus$,
@@ -179,6 +192,9 @@
   let fullscreenAvailable = $state(false)
   let isAutoScrollerEnabled = $state(false);
   let selectionToolbarState: SelectionToolbarState | undefined = $state();
+  let activeHighlightColor = $state(DEFAULT_READER_HIGHLIGHT_COLOR);
+  let activeHighlightStyle: ReaderAnnotationStyle = $state(DEFAULT_READER_ANNOTATION_STYLE);
+  let noteEditorState: {annotation: ReaderAnnotation; isNew: boolean; showCard: boolean} | undefined = $state();
   let rawSearchQuery = $state('');
   let searchQuery = $state('');
   let activeSearchResultId: string | undefined = $state();
@@ -392,12 +408,28 @@
   let readingProgressLabel = $derived(formatReadingProgress(exploredCharCount, bookCharCount));
   let activeChapterLabel = $derived(getActiveChapterLabel($sectionData$));
   let currentBookId = $derived($rawBookData$?.id || '');
-  let currentBookAnnotations = $derived(currentBookId
-    ? getBookAnnotations($annotationsByBook$, currentBookId)
-    : []);
+  let currentBookAnnotations = $derived($studyAnnotations$);
   let readerSearchIndex = $derived(buildReaderSearchIndex($bookData$?.htmlContent || '', $sectionData$));
   let searchResults = $derived(searchReaderIndex(readerSearchIndex, searchQuery));
   let activeSearchResult = $derived(searchResults.find((result) => result.id === activeSearchResultId));
+
+  $effect(() => {
+    if (currentBookId) {
+      void loadStudyAnnotations(currentBookId).catch((error) => logger.warn(error));
+    }
+  });
+
+  $effect(() => {
+    const typographyCss = buildTypographyCss($typographyState$, '.book-content');
+    const fullCss = `${ANNOTATION_MARK_CSS}\n${typographyCss}`;
+    let styleEl = document.getElementById('komelia-ttu-typography') as HTMLStyleElement | null;
+    if (!styleEl) {
+      styleEl = document.createElement('style');
+      styleEl.id = 'komelia-ttu-typography';
+      document.head.appendChild(styleEl);
+    }
+    styleEl.textContent = fullCss;
+  });
 
   $effect(() => {
     bookmarkData.then((data) => {
@@ -459,6 +491,7 @@
 
     let stopped = false;
     void refreshImmersionState().catch((error) => logger.warn(error));
+    void refreshTypographyState().catch((error) => logger.warn(error));
     void refreshDeviceStatus().catch((error) => logger.warn(error));
     const deviceStatusTimer = window.setInterval(() => {
       if ($immersionState$.statusBarEnabled) {
@@ -677,15 +710,27 @@
   }
 
   function handleReaderChromeClick(event: MouseEvent) {
-    if (showReaderImageGallery || $tocIsOpen$ || selectionToolbarState) {
-      return;
-    }
-
-    if (!isReaderCenterClick(event) || isInteractiveReaderTarget(event.target)) {
+    if (showReaderImageGallery || $tocIsOpen$ || selectionToolbarState || noteEditorState) {
       return;
     }
 
     if (window.getSelection()?.toString().trim()) {
+      return;
+    }
+
+    if (event.target instanceof Element) {
+      const markEl = event.target.closest<HTMLElement>('[data-reader-mark-id]');
+      if (markEl?.dataset.readerMarkId) {
+        const hit = currentBookAnnotations.find((item) => item.id === markEl.dataset.readerMarkId);
+        if (hit) {
+          event.stopPropagation();
+          noteEditorState = {annotation: hit, isNew: false, showCard: false};
+          return;
+        }
+      }
+    }
+
+    if (!isReaderCenterClick(event) || isInteractiveReaderTarget(event.target)) {
       return;
     }
 
@@ -934,7 +979,10 @@
   }
 
   function handleAnnotationDelete(annotation: ReaderAnnotation) {
-    annotationsByBook$.next(removeBookAnnotation($annotationsByBook$, annotation.bookId, annotation.id));
+    void deleteStudyAnnotation(annotation.bookId || currentBookId, annotation.id);
+    if (noteEditorState?.annotation.id === annotation.id) {
+      noteEditorState = undefined;
+    }
     showReaderToast(t('Highlight deleted'));
   }
 
@@ -943,7 +991,11 @@
       window,
       lastSelectedRange,
       $sectionData$,
-      currentBookId
+      currentBookId,
+      activeHighlightColor,
+      activeHighlightStyle,
+      '',
+      activeChapterLabel
     );
 
     if (!annotation) {
@@ -952,9 +1004,59 @@
       return;
     }
 
-    annotationsByBook$.next(upsertBookAnnotation($annotationsByBook$, annotation));
+    void saveStudyAnnotation(annotation);
     closeSelectionToolbar();
     showReaderToast(t('Highlighted'));
+  }
+
+  function openSelectionNoteModal(showCard = false) {
+    const annotation = createAnnotationFromRange(
+      window,
+      lastSelectedRange,
+      $sectionData$,
+      currentBookId,
+      activeHighlightColor,
+      activeHighlightStyle,
+      '',
+      activeChapterLabel
+    );
+    if (!annotation) {
+      showReaderToast(t('Current selection cannot be highlighted'));
+      closeSelectionToolbar();
+      return;
+    }
+    closeSelectionToolbar();
+    noteEditorState = {annotation, isNew: true, showCard};
+  }
+
+  function handleSaveNoteModal(patch: {noteText: string; color: string; style: ReaderAnnotationStyle}) {
+    if (!noteEditorState) return;
+    const updated: ReaderAnnotation = {
+      ...noteEditorState.annotation,
+      noteText: patch.noteText,
+      color: patch.color,
+      style: patch.style,
+      updatedAt: Date.now(),
+    };
+    activeHighlightColor = patch.color;
+    activeHighlightStyle = patch.style;
+    noteEditorState = undefined;
+    void saveStudyAnnotation(updated);
+    showReaderToast(t('Note saved'));
+  }
+
+  async function handleExportMarkdown() {
+    const result = await exportStudyAnnotationsMarkdown($rawBookData$?.title || '');
+    showReaderToast(t('Exported {count} notes', {count: result.count}));
+  }
+
+  async function copyTextFeedback(text: string) {
+    try {
+      await externalFunctions.copyReaderText(text);
+      showReaderToast(t('Copied'));
+    } catch {
+      showReaderToast(t('Copy failed'));
+    }
   }
 
   async function bookmarkSelection() {
@@ -1399,6 +1501,7 @@
         sectionData={$sectionData$}
         htmlContent={$bookData$.htmlContent}
         {exploredCharCount}
+        chineseConversion={$typographyState$.chineseConversion}
     />
     {$initBookmarkData$ ?? ''}
     {$setWritingMode$ ?? ''}
@@ -1464,11 +1567,31 @@
   {#if selectionToolbarState}
     <SelectionActionToolbar
         selection={selectionToolbarState}
+        selectedColor={activeHighlightColor}
+        selectedStyle={activeHighlightStyle}
+        onSelectColor={(color) => (activeHighlightColor = color)}
+        onSelectStyle={(style) => (activeHighlightStyle = style)}
         onHighlight={highlightSelection}
+        onWriteNote={() => openSelectionNoteModal(false)}
+        onQuoteCard={() => openSelectionNoteModal(true)}
         onBookmark={bookmarkSelection}
         onCopy={copySelectionText}
-        onWebSearch={searchSelectionOnWeb}
         onCancel={closeSelectionToolbar}
+    />
+  {/if}
+
+  {#if noteEditorState}
+    {@const cardTheme = $theme$.includes('dark') || $theme$.includes('black') || $theme$.includes('gray') ? 'dark' : $theme$.includes('ecru') ? 'sepia' : 'light'}
+    <AnnotationNoteModal
+        annotation={noteEditorState.annotation}
+        isNew={noteEditorState.isNew}
+        bookTitle={$rawBookData$?.title ?? ''}
+        {cardTheme}
+        initialShowCard={noteEditorState.showCard}
+        onSave={handleSaveNoteModal}
+        onDelete={noteEditorState.isNew ? undefined : () => noteEditorState && handleAnnotationDelete(noteEditorState.annotation)}
+        onCopyQuote={(text) => void copyTextFeedback(text)}
+        onClose={() => (noteEditorState = undefined)}
     />
   {/if}
 
@@ -1502,7 +1625,12 @@
           onNextSearchResult={() => activateRelativeSearchResult(1)}
           onSearchResultClick={handleSearchResultClick}
           onAnnotationClick={handleAnnotationClick}
+          onAnnotationEdit={(annotation) => {
+            tocIsOpen$.next(false);
+            noteEditorState = {annotation, isNew: false, showCard: false};
+          }}
           onAnnotationDelete={handleAnnotationDelete}
+          onExportMarkdown={() => void handleExportMarkdown()}
       />
     </div>
   {/if}
@@ -1541,7 +1669,7 @@
     display: flex;
     flex-direction: column;
     justify-content: space-between;
-    padding: calc(env(safe-area-inset-top, 0px) + 6px) 14px calc(env(safe-area-inset-bottom, 0px) + 6px);
+    padding: calc(env(safe-area-inset-top, 0px) + 6px) 14px calc(env(safe-area-inset-bottom, 0px) + 26px);
     font-size: 11px;
     line-height: 1.25;
     font-variant-numeric: tabular-nums;
@@ -1563,8 +1691,8 @@
     max-width: 100%;
     padding: 2px 8px;
     border-radius: 999px;
-    opacity: 0.72;
-    background: color-mix(in srgb, var(--komelia-reader-paper, #141920) 68%, transparent);
+    opacity: 0.86;
+    background: color-mix(in srgb, var(--komelia-reader-paper, #141920) 88%, transparent);
     backdrop-filter: blur(6px);
   }
   .komelia-jump-return-pill {

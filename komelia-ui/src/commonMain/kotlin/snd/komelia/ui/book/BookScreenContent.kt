@@ -186,6 +186,12 @@ fun BookScreenContent(
                         Icon(Icons.Rounded.ChevronRight, null, Modifier.size(20.dp))
                     }
                 } else BookReadingNavigation(book, readingContext, navigation, showContents, onShowContents = { showContents = it })
+                BookAnnotationsSection(
+                    book = book,
+                    readingContext = readingContext,
+                    annotationRepository = factory.getReaderAnnotationRepository(),
+                    notifications = factory.getAppNotifications(),
+                )
                 readingNavigation()
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 TextButton(onClick = { showFileDetails = !showFileDetails },

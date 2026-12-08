@@ -25,6 +25,8 @@ import snd.komelia.komga.api.KomgaReadListApi
 import snd.komelia.komga.api.KomgaSeriesApi
 import snd.komelia.komga.api.model.KomeliaBook
 import snd.komelia.offline.local.isLocalLibrary
+import snd.komelia.reader.InMemoryReaderAnnotationRepository
+import snd.komelia.reader.ReaderAnnotationRepository
 import snd.komelia.settings.EpubReaderSettingsRepository
 import snd.komelia.ui.BookSiblingsContext
 import snd.komelia.ui.LoadState
@@ -75,6 +77,17 @@ class KomgaEpubReaderState(
         )
     },
     private val applyImmersionPatch: suspend (EpubImmersionPatch) -> EpubImmersionState = { readImmersionState() },
+    private val annotationRepository: ReaderAnnotationRepository = InMemoryReaderAnnotationRepository(),
+    private val readTypographyState: () -> EpubTypographyState = {
+        EpubTypographyState(
+            paragraphSpacingEm = displaySettings.value.clampedParagraphSpacingEm,
+            firstLineIndent = displaySettings.value.firstLineIndent,
+            letterSpacingEm = displaySettings.value.clampedLetterSpacingEm,
+            textAlign = displaySettings.value.textAlign,
+            chineseConversion = displaySettings.value.chineseConversion,
+        )
+    },
+    private val applyTypographyPatch: suspend (EpubTypographyPatch) -> EpubTypographyState = { readTypographyState() },
 ) : EpubReaderState {
     override val state = MutableStateFlow<LoadState<Unit>>(Uninitialized)
     override val book = MutableStateFlow(book)
@@ -204,6 +217,15 @@ class KomgaEpubReaderState(
             platformType = platformType,
             readState = readImmersionState,
             applyPatch = applyImmersionPatch,
+        )
+        bindEpubStudyBridge(
+            webview = webview,
+            bookIdProvider = { bookId.value.value },
+            bookTitleProvider = { book.value?.metadata?.title.orEmpty() },
+            annotationRepository = annotationRepository,
+            windowState = windowState,
+            readTypographyState = readTypographyState,
+            applyTypographyPatch = applyTypographyPatch,
         )
         bindActive<Unit, String>(webview, session, "bookId") {
             bookId.value.value

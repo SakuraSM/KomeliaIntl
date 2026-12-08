@@ -4,6 +4,51 @@ import {SeriesDto} from "@/types/komga-series";
 import {ReadListDto} from "@/types/komga-readlists";
 import {RequestConfig} from "@d-i-t-a/reader/dist/types/navigator/IFrameNavigator";
 import {EpubReaderSettings} from "@/types/epub-reader-settings";
+import {
+    DEFAULT_TYPOGRAPHY_STATE,
+    normalizeTypographyState,
+    type EpubTypographyPatch,
+    type EpubTypographyState,
+} from "../../shared/typography.mjs";
+import type {AnnotationStyle} from "../../shared/annotation-utils.mjs";
+
+export interface KomgaReaderAnnotationDto {
+    id: string
+    bookId: string
+    chapterHref: string
+    chapterTitle: string
+    quoteText: string
+    noteText: string
+    color: string
+    style: AnnotationStyle
+    startCharacter: number
+    endCharacter: number
+    locatorJson?: string | null
+    createdAt: number
+    updatedAt: number
+}
+
+export interface KomgaAnnotationUpsertPayload {
+    id: string
+    bookId?: string
+    chapterHref: string
+    chapterTitle?: string
+    quoteText: string
+    noteText?: string
+    color?: string
+    style?: AnnotationStyle
+    startCharacter?: number
+    endCharacter?: number
+    locatorJson?: string | null
+    createdAt?: number
+    updatedAt?: number
+}
+
+export interface KomgaAnnotationsMarkdownExport {
+    markdown: string
+    count: number
+    copiedToClipboard: boolean
+}
 
 declare global {
     interface Window {
@@ -52,6 +97,13 @@ declare global {
         getReaderImmersionState?: () => Promise<CallbackResponse<EpubImmersionState>>
         updateReaderImmersionState?: (patch: EpubImmersionPatch) => Promise<CallbackResponse<EpubImmersionState>>
         getDeviceStatus?: () => Promise<CallbackResponse<EpubDeviceStatus>>
+        getBookAnnotations?: () => Promise<CallbackResponse<KomgaReaderAnnotationDto[]>>
+        upsertBookAnnotation?: (annotation: KomgaAnnotationUpsertPayload) => Promise<CallbackResponse<KomgaReaderAnnotationDto[]>>
+        deleteBookAnnotation?: (request: {bookId?: string, id: string}) => Promise<CallbackResponse<KomgaReaderAnnotationDto[]>>
+        exportBookAnnotationsMarkdown?: () => Promise<CallbackResponse<KomgaAnnotationsMarkdownExport>>
+        copyReaderText?: (text: string) => Promise<CallbackResponse<boolean>>
+        getEpubTypographySettings?: () => Promise<CallbackResponse<EpubTypographyState>>
+        updateEpubTypographySettings?: (patch: EpubTypographyPatch) => Promise<CallbackResponse<EpubTypographyState>>
     }
 }
 
@@ -219,6 +271,58 @@ export default class ExternalFunctions {
             }
         }
         return this.callbackResult(window.getDeviceStatus())
+    }
+
+    async getBookAnnotations(): Promise<KomgaReaderAnnotationDto[]> {
+        if (typeof window.getBookAnnotations !== 'function') return []
+        return this.callbackResult(window.getBookAnnotations()).then(list => list ?? [])
+    }
+
+    async upsertBookAnnotation(annotation: KomgaAnnotationUpsertPayload): Promise<KomgaReaderAnnotationDto[]> {
+        if (typeof window.upsertBookAnnotation !== 'function') return []
+        return this.callbackResult(window.upsertBookAnnotation(annotation)).then(list => list ?? [])
+    }
+
+    async deleteBookAnnotation(bookId: string, id: string): Promise<KomgaReaderAnnotationDto[]> {
+        if (typeof window.deleteBookAnnotation !== 'function') return []
+        return this.callbackResult(window.deleteBookAnnotation({bookId, id})).then(list => list ?? [])
+    }
+
+    async exportBookAnnotationsMarkdown(): Promise<KomgaAnnotationsMarkdownExport | null> {
+        if (typeof window.exportBookAnnotationsMarkdown !== 'function') return null
+        return this.callbackResult(window.exportBookAnnotationsMarkdown())
+    }
+
+    async copyReaderText(text: string): Promise<boolean> {
+        if (typeof window.copyReaderText === 'function') {
+            try {
+                const ok = await this.callbackResult(window.copyReaderText(text))
+                if (ok) return true
+            } catch {
+                // Fallback to navigator.clipboard
+            }
+        }
+        if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+            await navigator.clipboard.writeText(text)
+            return true
+        }
+        return false
+    }
+
+    async getEpubTypographySettings(): Promise<EpubTypographyState> {
+        if (typeof window.getEpubTypographySettings !== 'function') {
+            return {...DEFAULT_TYPOGRAPHY_STATE}
+        }
+        return this.callbackResult(window.getEpubTypographySettings())
+            .then(state => normalizeTypographyState(state))
+    }
+
+    async updateEpubTypographySettings(patch: EpubTypographyPatch): Promise<EpubTypographyState> {
+        if (typeof window.updateEpubTypographySettings !== 'function') {
+            return normalizeTypographyState(patch)
+        }
+        return this.callbackResult(window.updateEpubTypographySettings(patch))
+            .then(state => normalizeTypographyState(state))
     }
 
     async callbackResult<T>(promise: Promise<CallbackResponse<T>>): Promise<T> {

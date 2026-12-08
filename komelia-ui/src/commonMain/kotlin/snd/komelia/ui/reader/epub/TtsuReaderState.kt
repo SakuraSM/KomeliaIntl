@@ -36,6 +36,9 @@ import snd.komelia.fonts.UserFontsRepository
 import snd.komelia.fonts.getSystemFontNames
 import snd.komelia.komga.api.KomgaBookApi
 import snd.komelia.komga.api.model.KomeliaBook
+import snd.komelia.reader.InMemoryReaderAnnotationRepository
+import snd.komelia.reader.ReaderAnnotationRepository
+import snd.komelia.reader.convertLegacyTtsuAnnotations
 import snd.komelia.resolve
 import snd.komelia.settings.EpubReaderSettingsRepository
 import snd.komelia.settings.model.TtsuReaderSettings
@@ -93,6 +96,17 @@ class TtsuReaderState(
         )
     },
     private val applyImmersionPatch: suspend (EpubImmersionPatch) -> EpubImmersionState = { readImmersionState() },
+    private val annotationRepository: ReaderAnnotationRepository = InMemoryReaderAnnotationRepository(),
+    private val readTypographyState: () -> EpubTypographyState = {
+        EpubTypographyState(
+            paragraphSpacingEm = displaySettings.value.clampedParagraphSpacingEm,
+            firstLineIndent = displaySettings.value.firstLineIndent,
+            letterSpacingEm = displaySettings.value.clampedLetterSpacingEm,
+            textAlign = displaySettings.value.textAlign,
+            chineseConversion = displaySettings.value.chineseConversion,
+        )
+    },
+    private val applyTypographyPatch: suspend (EpubTypographyPatch) -> EpubTypographyState = { readTypographyState() },
 ) : EpubReaderState {
     override val state = MutableStateFlow<LoadState<Unit>>(LoadState.Uninitialized)
     override val book = MutableStateFlow(book)
@@ -220,6 +234,16 @@ class TtsuReaderState(
             platformType = platformType,
             readState = readImmersionState,
             applyPatch = applyImmersionPatch,
+        )
+        bindEpubStudyBridge(
+            webview = webview,
+            bookIdProvider = { bookId.value.value },
+            bookTitleProvider = { book.value?.metadata?.title.orEmpty() },
+            annotationRepository = annotationRepository,
+            windowState = windowState,
+            readTypographyState = readTypographyState,
+            applyTypographyPatch = applyTypographyPatch,
+            migrateLegacyAnnotations = ::migrateLegacyTtsuBookAnnotations,
         )
         webview.bind<Unit, String>("getCurrentBookId") { bookId.value.value }
         webview.bind<Unit, String?>("getLocale") { localeTag }
@@ -349,6 +373,16 @@ class TtsuReaderState(
     internal suspend fun putReaderSettings(settings: TtsuReaderSettings) {
         backgroundColor.value = ttsuReaderBackground(settings)
         epubSettingsRepository.putTtsuReaderSettings(settings)
+    }
+
+    private suspend fun migrateLegacyTtsuBookAnnotations(targetBookId: String) {
+        val existingIds = annotationRepository.getByBook(targetBookId).mapTo(mutableSetOf()) { it.id }
+        val legacy = epubSettingsRepository.getTtsuReaderSettings().annotationsByBook[targetBookId].orEmpty()
+        if (legacy.isEmpty()) return
+        val converted = convertLegacyTtsuAnnotations(targetBookId, legacy, existingIds)
+        for (annotation in converted) {
+            annotationRepository.upsert(annotation)
+        }
     }
 
     private suspend fun getBookmark(): TtuBookmarkData {

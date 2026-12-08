@@ -51,6 +51,9 @@
   import Fa from "svelte-fa";
   import {faFolderOpen} from "@fortawesome/free-regular-svg-icons";
   import {immersionState$, updateImmersionState} from '$lib/data/immersion';
+  import {typographyState$, updateTypographyState} from '$lib/data/typography';
+  import type {ChineseConversionMode} from '../../../../../shared/chinese-convert.mjs';
+  import type {EpubTextAlign} from '../../../../../shared/typography.mjs';
   import {t} from '$lib/i18n';
 
   const optionsForToggle = getOptionsForToggle(t);
@@ -533,16 +536,79 @@
       />
     </SettingsItemGroup>
   </div>
+  <div class="lg:col-span-2 komelia-immersion-section" data-komelia-study-ui>
+    <h3 class="komelia-immersion-heading">{t('Chinese typography')}</h3>
+    <SettingsItemGroup title={t('Paragraph spacing')}>
+      <div class="komelia-unit-stepper">
+        <button
+            type="button"
+            aria-label={t('Decrease paragraph spacing')}
+            onclick={() => void updateTypographyState({paragraphSpacingEm: Math.max(0, Number(($typographyState$.paragraphSpacingEm - 0.2).toFixed(2)))})}
+        ><Fa icon={faMinus}/></button>
+        <input type="text" readonly value={`${$typographyState$.paragraphSpacingEm.toFixed(1)}em`}/>
+        <button
+            type="button"
+            aria-label={t('Increase paragraph spacing')}
+            onclick={() => void updateTypographyState({paragraphSpacingEm: Math.min(2, Number(($typographyState$.paragraphSpacingEm + 0.2).toFixed(2)))})}
+        ><Fa icon={faPlus}/></button>
+      </div>
+    </SettingsItemGroup>
+    <SettingsItemGroup title={t('First-line indent (2 chars)')}>
+      <ButtonToggleGroup
+          options={optionsForToggle}
+          selectedOptionId={$typographyState$.firstLineIndent}
+          on:select={({detail}) => void updateTypographyState({firstLineIndent: Boolean(detail)})}
+      />
+    </SettingsItemGroup>
+    <SettingsItemGroup title={t('Letter spacing')}>
+      <div class="komelia-unit-stepper">
+        <button
+            type="button"
+            aria-label={t('Decrease letter spacing')}
+            onclick={() => void updateTypographyState({letterSpacingEm: Math.max(0, Number(($typographyState$.letterSpacingEm - 0.02).toFixed(2)))})}
+        ><Fa icon={faMinus}/></button>
+        <input type="text" readonly value={`${$typographyState$.letterSpacingEm.toFixed(2)}em`}/>
+        <button
+            type="button"
+            aria-label={t('Increase letter spacing')}
+            onclick={() => void updateTypographyState({letterSpacingEm: Math.min(0.25, Number(($typographyState$.letterSpacingEm + 0.02).toFixed(2)))})}
+        ><Fa icon={faPlus}/></button>
+      </div>
+    </SettingsItemGroup>
+    <SettingsItemGroup title={t('Text alignment')}>
+      <ButtonToggleGroup
+          options={[
+            {id: 'start', text: t('Align default')},
+            {id: 'justify', text: t('Align justify')},
+          ]}
+          selectedOptionId={$typographyState$.textAlign}
+          on:select={({detail}) => void updateTypographyState({textAlign: detail as EpubTextAlign})}
+      />
+    </SettingsItemGroup>
+    <SettingsItemGroup title={t('Chinese conversion')}>
+      <ButtonToggleGroup
+          options={[
+            {id: 'none', text: t('Original script')},
+            {id: 'to_simplified', text: t('Simplified Chinese')},
+            {id: 'to_traditional', text: t('Traditional Chinese')},
+          ]}
+          selectedOptionId={$typographyState$.chineseConversion}
+          on:select={({detail}) => void updateTypographyState({chineseConversion: detail as ChineseConversionMode})}
+      />
+    </SettingsItemGroup>
+  </div>
 </div>
 
 <style>
   .font-row-controls { display: flex; align-items: center; gap: 4px; min-width: 0; }
   .font-row-controls > :global(div) { flex: 1; min-width: 0; }
-  .font-size-controls { display: grid; grid-template-columns: 48px 52px 48px; gap: 4px; align-items: center; justify-content: end; margin-right: -8px; }
-  .font-size-controls button { display: grid; place-items: center; position: relative; width: 48px; height: 48px; border: 0; background: transparent; }
-  .font-size-controls button::before { content: ''; position: absolute; inset: 4px; border: 1px solid rgb(176 211 242 / 35%); border-radius: 10px; pointer-events: none; }
-  .font-size-controls input { width: 52px; border: 0; background: transparent; text-align: center; font-size: 16px; appearance: textfield; }
-  .font-size-controls input::-webkit-inner-spin-button { appearance: none; }
+  .font-size-controls, .komelia-unit-stepper { display: grid; grid-template-columns: 48px 52px 48px; gap: 4px; align-items: center; justify-content: end; margin-right: -8px; }
+  .font-size-controls button, .komelia-unit-stepper button { display: grid; place-items: center; position: relative; width: 48px; height: 48px; border: 0; background: transparent; }
+  .font-size-controls button::before, .komelia-unit-stepper button::before { content: ''; position: absolute; inset: 4px; border: 1px solid rgb(176 211 242 / 35%); border-radius: 10px; pointer-events: none; }
+  .font-size-controls input, .komelia-unit-stepper input { width: 52px; border: 0; background: transparent; text-align: center; font-size: 16px; appearance: textfield; }
+  .komelia-unit-stepper { grid-template-columns: 48px 78px 48px; }
+  .komelia-unit-stepper input { width: 78px; font-size: 14px; }
+  .font-size-controls input::-webkit-inner-spin-button, .komelia-unit-stepper input::-webkit-inner-spin-button { appearance: none; }
   .komelia-theme-add { display: flex; align-items: center; justify-content: center; position: relative; gap: 8px; min-height: 48px; margin: 0 -2px 0 0; padding: 14px 10px 8px; font-size: 12px; border: 0; }
   .komelia-theme-add::before { content: ''; position: absolute; inset: 8px 0; pointer-events: none; border: 1px solid rgb(176 211 242 / 40%); border-radius: 12px; }
   .typography-summary { display: flex; align-items: center; justify-content: space-between; min-height: 64px; gap: 12px; padding-block: 12px; list-style: none; cursor: pointer; }

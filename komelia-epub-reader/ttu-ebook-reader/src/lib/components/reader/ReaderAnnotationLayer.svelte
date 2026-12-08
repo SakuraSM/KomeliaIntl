@@ -3,9 +3,11 @@
   import type {SectionWithProgress} from '$lib/components/book-reader/book-toc/book-toc';
   import type {ReaderAnnotation} from '$lib/data/reader-annotation';
   import {
+    clearReaderMarks,
     renderReaderMarks,
     type ReaderSearchResult
   } from '$lib/functions/reader-interactions';
+  import {applyChineseConversionToRoot, type ChineseConversionMode} from '../../../../../shared/chinese-convert.mjs';
 
   interface Props {
     annotations: ReaderAnnotation[];
@@ -13,6 +15,7 @@
     sectionData?: SectionWithProgress[];
     htmlContent: string;
     exploredCharCount: number;
+    chineseConversion?: ChineseConversionMode;
   }
 
   let {
@@ -20,7 +23,8 @@
     activeSearchResult,
     sectionData,
     htmlContent,
-    exploredCharCount
+    exploredCharCount,
+    chineseConversion = 'none',
   }: Props = $props();
 
   $effect(() => {
@@ -29,10 +33,16 @@
     annotations;
     activeSearchResult;
     sectionData;
+    chineseConversion;
 
     tick().then(() => {
+      const container = document.querySelector('.book-content');
+      if (container) {
+        clearReaderMarks(container);
+        applyChineseConversionToRoot(container, chineseConversion);
+      }
       renderReaderMarks(
-        document.querySelector('.book-content'),
+        container,
         annotations,
         activeSearchResult,
         sectionData

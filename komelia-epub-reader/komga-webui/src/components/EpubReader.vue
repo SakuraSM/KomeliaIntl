@@ -6,7 +6,7 @@
           :title="series?.metadata?.title || book?.metadata?.title || ''"
           :paper-title="book?.metadata?.title"
           :subtitle="series?.metadata?.title ? book?.metadata?.title : undefined"
-          :has-navigation="hasToc || hasLandmarks || hasPageList"
+          :has-navigation="true"
           :is-toc-open="showToc"
           :is-settings-open="showSettings"
           :is-fullscreen-available="fullscreenIsAvailable"
@@ -89,6 +89,12 @@
         <v-tab value="hasToc" v-if="hasToc">
           <v-icon :icon="mdiTableOfContents"/>
         </v-tab>
+        <v-tab value="search">
+          <v-icon :icon="mdiMagnify"/>
+        </v-tab>
+        <v-tab value="notes">
+          <v-icon :icon="mdiNoteText"/>
+        </v-tab>
         <v-tab value="hasLandmarks" v-if="hasLandmarks">
           <v-icon :icon="mdiEiffelTower"/>
         </v-tab>
@@ -97,9 +103,90 @@
         </v-tab>
       </v-tabs>
 
-      <v-tabs-window v-model="tab">
+      <v-tabs-window v-model="tab" class="komelia-drawer-tabs-window">
         <v-tabs-window-item value="hasToc" v-if="hasToc">
           <toc-list :toc="tableOfContents" @goto="goToEntry"/>
+        </v-tabs-window-item>
+        <v-tabs-window-item value="search">
+          <div class="pa-4">
+            <v-text-field
+                v-model="searchQuery"
+                :placeholder="t('epubreader.study.search_placeholder')"
+                :prepend-inner-icon="mdiMagnify"
+                variant="outlined"
+                density="compact"
+                clearable
+                hide-details
+            />
+            <div class="text-caption mt-2 mb-3 opacity-70">
+              <template v-if="searchIndexing">{{ t('epubreader.study.search_indexing') }}</template>
+              <template v-else-if="searchQuery.trim()">
+                {{ searchResults.length ? t('epubreader.study.search_results', {count: searchResults.length}) : t('epubreader.study.no_results') }}
+              </template>
+              <template v-else>{{ t('epubreader.study.search_hint') }}</template>
+            </div>
+            <v-list v-if="searchResults.length" density="comfortable" class="bg-transparent pa-0">
+              <v-list-item
+                  v-for="result in searchResults"
+                  :key="result.id"
+                  rounded="lg"
+                  class="mb-1"
+                  @click="goToSearchResult(result)"
+              >
+                <v-list-item-subtitle class="text-caption mb-1">{{ result.chapterTitle }}</v-list-item-subtitle>
+                <div class="text-body-2">
+                  <span class="opacity-70">{{ result.snippetBefore }}</span>
+                  <mark class="komelia-search-snippet-mark">{{ result.snippetMatch }}</mark>
+                  <span class="opacity-70">{{ result.snippetAfter }}</span>
+                </div>
+              </v-list-item>
+            </v-list>
+          </div>
+        </v-tabs-window-item>
+        <v-tabs-window-item value="notes">
+          <div class="pa-4">
+            <div class="d-flex align-center justify-space-between mb-3">
+              <span class="text-body-2">
+                {{ bookAnnotations.length ? t('epubreader.study.notes_count', {count: bookAnnotations.length}) : t('epubreader.study.no_notes_yet') }}
+              </span>
+              <v-btn
+                  v-if="bookAnnotations.length"
+                  size="small"
+                  variant="tonal"
+                  :prepend-icon="mdiExport"
+                  @click="exportBookMarkdown"
+              >
+                {{ t('epubreader.study.export_markdown') }}
+              </v-btn>
+            </div>
+            <v-list v-if="bookAnnotations.length" density="comfortable" class="bg-transparent pa-0">
+              <v-list-item
+                  v-for="ann in bookAnnotations"
+                  :key="ann.id"
+                  rounded="lg"
+                  class="komelia-note-item mb-2"
+              >
+                <div class="d-flex ga-3 py-1 cursor-pointer" @click="goToAnnotation(ann)">
+                  <span class="komelia-note-accent" :style="{backgroundColor: ann.color || '#facc15'}"/>
+                  <div class="flex-grow-1" style="min-width: 0">
+                    <div class="text-body-2 komelia-note-quote">{{ ann.quoteText }}</div>
+                    <div v-if="ann.noteText" class="text-caption mt-1 komelia-note-body">{{ ann.noteText }}</div>
+                    <div class="text-caption opacity-60 mt-1">
+                      {{ ann.chapterTitle || ann.chapterHref }} · {{ t(`epubreader.study.style_${ann.style || 'highlight'}`) }}
+                    </div>
+                  </div>
+                </div>
+                <div class="d-flex justify-end ga-1 mt-1">
+                  <v-btn size="small" variant="text" :prepend-icon="mdiPencil" @click="openEditNoteDialog(ann)">
+                    {{ t('epubreader.study.edit') }}
+                  </v-btn>
+                  <v-btn size="small" variant="text" color="error" :prepend-icon="mdiDelete" @click="deleteAnnotation(ann)">
+                    {{ t('epubreader.study.delete') }}
+                  </v-btn>
+                </div>
+              </v-list-item>
+            </v-list>
+          </div>
         </v-tabs-window-item>
         <v-tabs-window-item value="hasLandmarks" v-if="hasLandmarks">
           <toc-list :toc="landmarks" @goto="goToEntry"/>
@@ -196,6 +283,125 @@
       </div>
     </div>
 
+    <div
+        v-if="selectionToolbar && !noteDialogOpen && !showToc && !showSettings"
+        class="komelia-selection-toolbar"
+        :style="selectionToolbarStyle"
+        role="toolbar"
+        :aria-label="t('epubreader.study.edit_note_title')"
+    >
+      <div class="komelia-selection-palette">
+        <div class="komelia-color-row">
+          <button
+              v-for="swatch in ANNOTATION_COLORS"
+              :key="swatch.value"
+              type="button"
+              class="komelia-color-swatch"
+              :class="{active: activeHighlightColor === swatch.value}"
+              :style="{backgroundColor: swatch.value}"
+              :aria-label="swatch.label"
+              @click="activeHighlightColor = swatch.value"
+          />
+        </div>
+        <div class="komelia-style-row">
+          <button
+              v-for="styleOpt in ANNOTATION_STYLES"
+              :key="styleOpt"
+              type="button"
+              class="komelia-style-chip"
+              :class="{active: activeHighlightStyle === styleOpt}"
+              @click="activeHighlightStyle = styleOpt"
+          >
+            {{ t(`epubreader.study.style_${styleOpt}`) }}
+          </button>
+        </div>
+      </div>
+      <div class="komelia-selection-actions">
+        <button type="button" class="komelia-sel-btn primary" @click="highlightCurrentSelection">
+          <v-icon :icon="mdiFormatColorHighlight" size="16"/>
+          <span>{{ t('epubreader.study.highlight') }}</span>
+        </button>
+        <button type="button" class="komelia-sel-btn" @click="openSelectionNoteDialog(false)">
+          <v-icon :icon="mdiPencil" size="15"/>
+          <span>{{ t('epubreader.study.write_note') }}</span>
+        </button>
+        <button type="button" class="komelia-sel-btn icon" :aria-label="t('epubreader.study.quote_card')" @click="openSelectionNoteDialog(true)">
+          <v-icon :icon="mdiImage" size="16"/>
+        </button>
+        <button type="button" class="komelia-sel-btn icon" :aria-label="t('epubreader.study.copy')" @click="copyCurrentSelection">
+          <v-icon :icon="mdiContentCopy" size="16"/>
+        </button>
+        <button type="button" class="komelia-sel-btn icon" :aria-label="t('epubreader.study.cancel')" @click="clearIframeSelection">
+          <v-icon :icon="mdiClose" size="16"/>
+        </button>
+      </div>
+    </div>
+
+    <v-dialog v-model="noteDialogOpen" max-width="520">
+      <v-card v-if="editingAnnotation" :theme="chromeTheme" data-komelia-chrome data-komelia-popup>
+        <v-card-title class="d-flex align-center justify-space-between">
+          <span>{{ t('epubreader.study.edit_note_title') }}</span>
+          <v-btn icon variant="text" :aria-label="t('common.close')" @click="noteDialogOpen = false">
+            <v-icon :icon="mdiClose"/>
+          </v-btn>
+        </v-card-title>
+        <v-card-text>
+          <blockquote class="komelia-dialog-quote" :style="{borderColor: noteDraftColor}">
+            {{ editingAnnotation.quoteText }}
+          </blockquote>
+          <div class="d-flex flex-wrap align-center justify-space-between ga-3 my-3">
+            <div class="komelia-color-row">
+              <button
+                  v-for="swatch in ANNOTATION_COLORS"
+                  :key="swatch.value"
+                  type="button"
+                  class="komelia-color-swatch"
+                  :class="{active: noteDraftColor === swatch.value}"
+                  :style="{backgroundColor: swatch.value}"
+                  :aria-label="swatch.label"
+                  @click="noteDraftColor = swatch.value"
+              />
+            </div>
+            <v-btn-toggle mandatory v-model="noteDraftStyle" density="compact" variant="tonal">
+              <v-btn v-for="styleOpt in ANNOTATION_STYLES" :key="styleOpt" :value="styleOpt" size="small">
+                {{ t(`epubreader.study.style_${styleOpt}`) }}
+              </v-btn>
+            </v-btn-toggle>
+          </div>
+          <v-textarea
+              v-model="noteDraftText"
+              :label="t('epubreader.study.note_label')"
+              :placeholder="t('epubreader.study.note_placeholder')"
+              rows="3"
+              variant="outlined"
+              hide-details
+          />
+          <div v-if="noteShowCard && noteQuoteCardUrl" class="mt-3 text-center">
+            <img :src="noteQuoteCardUrl" :alt="t('epubreader.study.quote_card')" style="max-width: 100%; max-height: 240px; height: auto; border-radius: 10px;"/>
+            <div class="mt-2">
+              <v-btn size="small" variant="tonal" :prepend-icon="mdiDownload" @click="downloadQuoteCardPng">
+                {{ t('epubreader.study.download_quote_card') }}
+              </v-btn>
+            </div>
+          </div>
+        </v-card-text>
+        <v-card-actions class="flex-wrap ga-1 px-4 pb-4">
+          <v-btn size="small" variant="text" :prepend-icon="mdiImage" @click="noteShowCard = !noteShowCard">
+            {{ t('epubreader.study.quote_card') }}
+          </v-btn>
+          <v-btn size="small" variant="text" :prepend-icon="mdiContentCopy" @click="copyTextWithToast(editingAnnotation.quoteText)">
+            {{ t('epubreader.study.copy') }}
+          </v-btn>
+          <v-btn v-if="!noteIsNew" size="small" variant="text" color="error" :prepend-icon="mdiDelete" @click="deleteEditingAnnotation">
+            {{ t('epubreader.study.delete') }}
+          </v-btn>
+          <v-spacer/>
+          <v-btn variant="text" @click="noteDialogOpen = false">{{ t('epubreader.study.cancel') }}</v-btn>
+          <v-btn color="primary" variant="flat" @click="saveNoteDialog">{{ t('epubreader.study.save') }}</v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
+
     <reader-settings-sheet
         v-model="showSettings"
         v-model:font-size="fontSize"
@@ -212,7 +418,9 @@
         :reading-dirs="readingDirs"
         :column-counts="columnCounts"
         :immersion-state="immersionState"
+        :typography-state="typographyState"
         @update-immersion="applyImmersionPatch"
+        @update-typography="applyTypographyPatch"
     />
 
     <v-snackbar
@@ -252,18 +460,52 @@ import {BookSiblingState, BookSiblings, SiblingStatus} from '@/functions/bookSib
 import {createR2Progression, r2ProgressionToReadingPosition} from '@/functions/readium'
 import {useDisplay, useRtl} from "vuetify";
 import {EpubReaderSettings} from "@/types/epub-reader-settings";
-import {externalFunctions} from "@/main";
-import type {EpubDeviceStatus, EpubImmersionPatch, EpubImmersionState} from '@/external'
+import {externalFunctions} from "@/main"
+import type {EpubDeviceStatus, EpubImmersionPatch, EpubImmersionState, KomgaReaderAnnotationDto} from "@/external"
 import {KomgaJumpHistory} from '@/functions/jumpHistory'
 import {watchNativeExit} from '../../../shared/native-exit'
 import {listenForFootnotes} from '@/functions/footnote'
 import {loadPublicationContent} from '@/functions/publicationContent'
 import {
+  applyIframeTypography,
+  listenForIframeStudyEvents,
+  renderIframeAnnotations,
+  type IframeSelectionInfo,
+} from '@/functions/iframeStudy'
+import {
+  extractPlainTextFromXhtml,
+  searchChapterSources,
+  type KomgaBookSearchResult,
+  type KomgaSearchChapterSource,
+} from '@/functions/epubSearch'
+import {
+  ANNOTATION_COLORS,
+  ANNOTATION_STYLES,
+  normalizeChapterHref,
+  renderQuoteCardDataUrl,
+  type AnnotationStyle,
+} from '../../../shared/annotation-utils.mjs'
+import {
+  DEFAULT_TYPOGRAPHY_STATE,
+  normalizeTypographyState,
+  type EpubTypographyPatch,
+  type EpubTypographyState,
+} from '../../../shared/typography.mjs'
+import {
   mdiChevronLeft,
   mdiChevronRight,
   mdiClose,
+  mdiContentCopy,
+  mdiDelete,
+  mdiDownload,
   mdiEiffelTower,
+  mdiExport,
+  mdiFormatColorHighlight,
+  mdiImage,
+  mdiMagnify,
+  mdiNoteText,
   mdiNumeric,
+  mdiPencil,
   mdiRedo,
   mdiTableOfContents,
   mdiUndo
@@ -299,6 +541,26 @@ const deviceStatus = reactive<EpubDeviceStatus>({
 
 const jumpHistory = new KomgaJumpHistory()
 const jumpReturnTarget = ref<Locator | null>(null)
+const typographyState = reactive<EpubTypographyState>({...DEFAULT_TYPOGRAPHY_STATE})
+const bookAnnotations = ref<KomgaReaderAnnotationDto[]>([])
+const selectionToolbar = ref<IframeSelectionInfo | undefined>()
+const activeHighlightColor = ref('#facc15')
+const activeHighlightStyle = ref<AnnotationStyle>('highlight')
+const noteDialogOpen = ref(false)
+const editingAnnotation = ref<KomgaReaderAnnotationDto | null>(null)
+const noteIsNew = ref(false)
+const noteDraftText = ref('')
+const noteDraftColor = ref('#facc15')
+const noteDraftStyle = ref<AnnotationStyle>('highlight')
+const noteShowCard = ref(false)
+const searchQuery = ref('')
+const searchIndexing = ref(false)
+const indexedChapterSources = ref<KomgaSearchChapterSource[]>([])
+const publicationOrderHrefs = ref<string[]>([])
+const activeSearchHighlight = ref<string | undefined>()
+let cachedServerUrl = ''
+let indexedBookId = ''
+let removeStudyListeners: (() => void)[] = []
 const dragPreviewX = ref(0)
 const isDraggingHorizontal = ref(false)
 const pageTransitionX = ref(0)
@@ -338,6 +600,269 @@ const microDeviceMeta = computed(() => {
     : ''
   return [deviceStatus.timeText, battery].filter(Boolean).join(' · ')
 })
+
+const searchResults = computed<KomgaBookSearchResult[]>(() =>
+  searchChapterSources(indexedChapterSources.value, searchQuery.value)
+)
+
+const selectionToolbarStyle = computed(() => {
+  const sel = selectionToolbar.value
+  if (!sel) return {}
+  const TOOLBAR_WIDTH = 328
+  const TOOLBAR_HEIGHT = 96
+  const left = Math.max(8, Math.min(width.value - TOOLBAR_WIDTH - 8, sel.rect.left + sel.rect.width / 2 - TOOLBAR_WIDTH / 2))
+  const top = sel.rect.top > TOOLBAR_HEIGHT + 72
+    ? Math.max(8, sel.rect.top - TOOLBAR_HEIGHT - 14)
+    : Math.min(height.value - TOOLBAR_HEIGHT - 16, sel.rect.bottom + 14)
+  return {left: `${left}px`, top: `${top}px`}
+})
+
+const noteQuoteCardUrl = computed(() => {
+  if (!noteShowCard.value || !editingAnnotation.value) return ''
+  const theme = appearance.value.includes('night') ? 'dark' : appearance.value.includes('sepia') ? 'sepia' : 'light'
+  return renderQuoteCardDataUrl({
+    quote: editingAnnotation.value.quoteText,
+    note: noteDraftText.value,
+    bookTitle: book.value?.metadata?.title || '',
+    chapterTitle: editingAnnotation.value.chapterTitle || progressionTitle.value || '',
+    theme,
+  })
+})
+
+function applyIframeStudyState(): void {
+  const doc = getReaderContentDocument()
+  if (!doc) return
+  applyIframeTypography(doc, typographyState)
+  const href = currentLocation.value?.href || requestedChapterHref || ''
+  renderIframeAnnotations(doc, bookAnnotations.value, href, activeSearchHighlight.value)
+}
+
+function attachIframeStudyListeners(): void {
+  removeStudyListeners.forEach(remove => remove())
+  removeStudyListeners = []
+  for (const frame of Array.from(document.querySelectorAll<HTMLIFrameElement>('#iframe-wrapper iframe'))) {
+    if (!frame.contentWindow) continue
+    removeStudyListeners.push(
+      listenForIframeStudyEvents(
+        frame.contentWindow,
+        frame,
+        () => currentLocation.value?.href || frame.contentDocument?.baseURI || '',
+        {
+          onSelectionChange: info => { selectionToolbar.value = info },
+          onMarkClick: markId => {
+            const hit = bookAnnotations.value.find(item => item.id === markId)
+            if (hit) openEditNoteDialog(hit)
+          },
+        },
+      )
+    )
+  }
+}
+
+async function applyTypographyPatch(patch: EpubTypographyPatch): Promise<void> {
+  Object.assign(typographyState, normalizeTypographyState({...typographyState, ...patch}))
+  applyIframeStudyState()
+  const committed = await externalFunctions.updateEpubTypographySettings(patch)
+  Object.assign(typographyState, committed)
+  applyIframeStudyState()
+}
+
+function clearIframeSelection(): void {
+  selectionToolbar.value = undefined
+  const doc = getReaderContentDocument()
+  doc?.defaultView?.getSelection()?.removeAllRanges()
+}
+
+function buildAnnotationFromSelection(sel: IframeSelectionInfo): KomgaReaderAnnotationDto {
+  const now = Date.now()
+  return {
+    id: `${bookId.value}:${sel.chapterHref}:${sel.startOffset}:${sel.endOffset}:${now}`,
+    bookId: bookId.value,
+    chapterHref: sel.chapterHref || normalizeChapterHref(currentLocation.value?.href || ''),
+    chapterTitle: progressionTitle.value || '',
+    quoteText: sel.text,
+    noteText: '',
+    color: activeHighlightColor.value,
+    style: activeHighlightStyle.value,
+    startCharacter: sel.startOffset,
+    endCharacter: sel.endOffset,
+    locatorJson: currentLocation.value ? JSON.stringify(currentLocation.value) : null,
+    createdAt: now,
+    updatedAt: now,
+  }
+}
+
+async function highlightCurrentSelection(): Promise<void> {
+  const sel = selectionToolbar.value
+  if (!sel) return
+  const draft = buildAnnotationFromSelection(sel)
+  clearIframeSelection()
+  const updated = await externalFunctions.upsertBookAnnotation(draft)
+  bookAnnotations.value = updated
+  applyIframeStudyState()
+  sendNotification(t('epubreader.study.highlighted'), 1800)
+}
+
+function openSelectionNoteDialog(showCard: boolean): void {
+  const sel = selectionToolbar.value
+  if (!sel) return
+  const draft = buildAnnotationFromSelection(sel)
+  clearIframeSelection()
+  editingAnnotation.value = draft
+  noteIsNew.value = true
+  noteDraftText.value = ''
+  noteDraftColor.value = draft.color
+  noteDraftStyle.value = draft.style
+  noteShowCard.value = showCard
+  noteDialogOpen.value = true
+}
+
+function openEditNoteDialog(annotation: KomgaReaderAnnotationDto): void {
+  clearIframeSelection()
+  editingAnnotation.value = annotation
+  noteIsNew.value = false
+  noteDraftText.value = annotation.noteText || ''
+  noteDraftColor.value = annotation.color || '#facc15'
+  noteDraftStyle.value = annotation.style || 'highlight'
+  noteShowCard.value = false
+  noteDialogOpen.value = true
+}
+
+async function saveNoteDialog(): Promise<void> {
+  if (!editingAnnotation.value) return
+  activeHighlightColor.value = noteDraftColor.value
+  activeHighlightStyle.value = noteDraftStyle.value
+  const updated = await externalFunctions.upsertBookAnnotation({
+    ...editingAnnotation.value,
+    noteText: noteDraftText.value.trim(),
+    color: noteDraftColor.value,
+    style: noteDraftStyle.value,
+    updatedAt: Date.now(),
+  })
+  bookAnnotations.value = updated
+  noteDialogOpen.value = false
+  editingAnnotation.value = null
+  applyIframeStudyState()
+  sendNotification(t('epubreader.study.note_saved'), 1800)
+}
+
+async function deleteAnnotation(annotation: KomgaReaderAnnotationDto): Promise<void> {
+  const updated = await externalFunctions.deleteBookAnnotation(bookId.value, annotation.id)
+  bookAnnotations.value = updated
+  if (editingAnnotation.value?.id === annotation.id) {
+    noteDialogOpen.value = false
+    editingAnnotation.value = null
+  }
+  applyIframeStudyState()
+  sendNotification(t('epubreader.study.highlight_deleted'), 1800)
+}
+
+async function deleteEditingAnnotation(): Promise<void> {
+  if (!editingAnnotation.value) return
+  await deleteAnnotation(editingAnnotation.value)
+}
+
+async function copyTextWithToast(text: string): Promise<void> {
+  const ok = await externalFunctions.copyReaderText(text).catch(() => false)
+  if (ok) sendNotification(t('epubreader.study.copied'), 1500)
+}
+
+async function copyCurrentSelection(): Promise<void> {
+  const text = selectionToolbar.value?.text
+  clearIframeSelection()
+  if (text) await copyTextWithToast(text)
+}
+
+function downloadQuoteCardPng(): void {
+  if (!noteQuoteCardUrl.value) return
+  const link = document.createElement('a')
+  link.href = noteQuoteCardUrl.value
+  link.download = `${(book.value?.metadata?.title || 'quote').slice(0, 24)}-card.png`
+  document.body.appendChild(link)
+  link.click()
+  document.body.removeChild(link)
+}
+
+async function exportBookMarkdown(): Promise<void> {
+  const exported = await externalFunctions.exportBookAnnotationsMarkdown()
+  if (!exported) return
+  if (!exported.copiedToClipboard) {
+    await externalFunctions.copyReaderText(exported.markdown).catch(() => false)
+  }
+  sendNotification(t('epubreader.study.exported_markdown', {count: exported.count}), 2400)
+}
+
+function resolveReaderResourceHref(chapterHref: string): string {
+  const target = normalizeChapterHref(chapterHref)
+  const matchedOrder = publicationOrderHrefs.value.find(href => normalizeChapterHref(href) === target)
+  if (matchedOrder) return matchedOrder
+  const matchedToc = tableOfContents.value.find(entry => normalizeChapterHref(entry.href) === target)?.href
+  if (matchedToc) return matchedToc
+  if (chapterHref.includes('://') || !cachedServerUrl || !target) return chapterHref
+  return `${cachedServerUrl}/api/v1/books/${encodeURIComponent(bookId.value)}/resource/${target}`
+}
+
+function goToAnnotation(annotation: KomgaReaderAnnotationDto): void {
+  showToc.value = false
+  showToolbars.value = false
+  activeSearchHighlight.value = annotation.quoteText
+  const targetHref = resolveReaderResourceHref(annotation.chapterHref)
+  if (!targetHref) return
+  jumpReturnTarget.value = jumpHistory.recordJump(currentLocation.value, targetHref)
+  requestedChapterHref = targetHref
+  void Promise.resolve(d2Reader.value.goTo({
+    href: targetHref,
+    locations: {progression: 0} as Locations,
+  } as Locator)).catch(error => reportContentFailure(error, readerLoadGeneration))
+}
+
+async function ensureSearchIndex(): Promise<void> {
+  const currentId = bookId.value
+  if (!currentId || (indexedBookId === currentId && indexedChapterSources.value.length > 0) || searchIndexing.value) return
+  searchIndexing.value = true
+  try {
+    const manifest = await externalFunctions.getPublication(currentId)
+    const serverUrl = await externalFunctions.getServerUrl()
+    const readingOrder = Array.isArray(manifest?.readingOrder) ? manifest.readingOrder : []
+    publicationOrderHrefs.value = readingOrder.map((link: any) => link?.href).filter(Boolean)
+    const sources: KomgaSearchChapterSource[] = []
+    for (const link of readingOrder) {
+      const rawHref: string | undefined = link?.href
+      if (!rawHref) continue
+      const normalized = normalizeChapterHref(rawHref)
+      const fetchHref = rawHref.includes('://')
+        ? rawHref
+        : `${serverUrl}/api/v1/books/${encodeURIComponent(currentId)}/resource/${normalized}`
+      const markup = await externalFunctions.d2ReaderGetContent(fetchHref).catch(() => '')
+      if (!markup) continue
+      const tocMatch = tableOfContents.value.find(item => normalizeChapterHref(item.href) === normalized)
+      sources.push({
+        href: rawHref,
+        title: tocMatch?.title || link.title || normalized,
+        plainText: extractPlainTextFromXhtml(markup),
+      })
+    }
+    if (bookId.value === currentId) {
+      indexedChapterSources.value = sources
+      indexedBookId = currentId
+    }
+  } finally {
+    searchIndexing.value = false
+  }
+}
+
+function goToSearchResult(result: KomgaBookSearchResult): void {
+  showToc.value = false
+  showToolbars.value = false
+  activeSearchHighlight.value = result.matchText
+  const targetHref = resolveReaderResourceHref(result.chapterHref)
+  jumpReturnTarget.value = jumpHistory.recordJump(currentLocation.value, targetHref)
+  requestedChapterHref = targetHref
+  void Promise.resolve(d2Reader.value.goTo({
+    href: targetHref,
+    locations: {progression: 0} as Locations,
+  } as Locator)).catch(error => reportContentFailure(error, readerLoadGeneration))
+}
 
 async function applyImmersionPatch(patch: EpubImmersionPatch): Promise<void> {
   Object.assign(immersionState, {
@@ -448,6 +973,19 @@ let readerLoadGeneration = 0
 let failedLoadGeneration: number | null | undefined
 let requestedChapterHref: string | undefined
 const tab: Ref<string> = ref("hasToc")
+watch(showToc, open => {
+  if (open && tab.value === 'hasToc' && !hasToc.value) {
+    tab.value = 'search'
+  }
+  if (open && tab.value === 'search') {
+    void ensureSearchIndex()
+  }
+})
+watch(tab, nextTab => {
+  if (showToc.value && nextTab === 'search') {
+    void ensureSearchIndex()
+  }
+})
 const readingDirs = ref(
     [
       {
@@ -807,6 +1345,8 @@ function disposeReaderNavigation(): void {
   stopNativeExit?.()
   removeFootnoteListeners.forEach(remove => remove())
   removeFootnoteListeners = []
+  removeStudyListeners.forEach(remove => remove())
+  removeStudyListeners = []
   siblingState.dispose()
   readerLoadGeneration++
   cleanupReaderContentSwipeNavigation()
@@ -820,6 +1360,10 @@ onMounted(async () => {
     onError: error => console.warn('EPUB Back listener ended', error),
   })
   void externalFunctions.getReaderImmersionState().then(state => Object.assign(immersionState, state)).catch(() => {})
+  void externalFunctions.getEpubTypographySettings().then(state => {
+    Object.assign(typographyState, state)
+    applyIframeStudyState()
+  }).catch(() => {})
   void refreshDeviceStatus().catch(() => {})
   deviceStatusTimer = window.setInterval(() => {
     if (immersionState.statusBarEnabled) void refreshDeviceStatus().catch(() => {})
@@ -877,11 +1421,18 @@ function toggleHelp() {
 }
 
 function keyPressed(e: KeyboardEvent) {
-  if (isOverflowMenuOpen.value || footnoteTrigger.value) return
+  if (isOverflowMenuOpen.value || footnoteTrigger.value || noteDialogOpen.value) return
   shortcuts.value[e.key]?.action()
 }
 
 function clickThrough(e: MouseEvent) {
+  if (selectionToolbar.value || noteDialogOpen.value) {
+    return
+  }
+  const ownerWin = (e.target as Node)?.ownerDocument?.defaultView
+  if (ownerWin?.getSelection()?.toString().trim()) {
+    return
+  }
   let x = e.x
   let y = e.y
   if ((e.target as Node)?.ownerDocument != document) {
@@ -1083,6 +1634,11 @@ async function reportContentFailure(
 async function setupState(currentBookId: string): Promise<void> {
   jumpHistory.reset()
   jumpReturnTarget.value = null
+  activeSearchHighlight.value = undefined
+  indexedBookId = ''
+  indexedChapterSources.value = []
+  searchQuery.value = ''
+  selectionToolbar.value = undefined
   const loadGeneration = ++readerLoadGeneration
   readerLoading.value = true
   requestedChapterHref = undefined
@@ -1097,11 +1653,13 @@ async function setupState(currentBookId: string): Promise<void> {
 async function loadPublication(currentBookId: string, loadGeneration: number) {
   siblingState.reset(currentBookId)
   bookId.value = currentBookId
+  bookAnnotations.value = await externalFunctions.getBookAnnotations().catch(() => [])
   book.value = await externalFunctions.bookGet(currentBookId)
   series.value = await externalFunctions.getOneSeries(book.value.seriesId)
 
   const progression = await externalFunctions.bookGetProgression(currentBookId)
   const serverUrl = await externalFunctions.getServerUrl()
+  cachedServerUrl = serverUrl
   const positionsUrl = new URL(`${serverUrl}/api/v1/books/${currentBookId}/positions`)
   const canUsePositions = await hasUsablePositionsService({
     isLocal: book.value.libraryId.startsWith('local-library-'), url: positionsUrl,
@@ -1218,6 +1776,8 @@ async function loadPublication(currentBookId: string, loadGeneration: number) {
 function handleResourceReady(loadGeneration: number): void {
   if (loadGeneration !== readerLoadGeneration || failedLoadGeneration === loadGeneration) return
   attachFootnoteListeners()
+  attachIframeStudyListeners()
+  applyIframeStudyState()
   scheduleReaderContentSwipeNavigationSetup()
   void hideReaderLoadingAfterFirstPaint(loadGeneration).catch(error => reportContentFailure(error, loadGeneration))
 }
@@ -1388,6 +1948,8 @@ function tocEntryToLocator(tocEntry: TocEntry): Locator | undefined {
 }
 
 function closeDialog() {
+  if (noteDialogOpen.value) { noteDialogOpen.value = false; return }
+  if (selectionToolbar.value) { clearIframeSelection(); return }
   if (footnoteTrigger.value) { closeFootnote(); return }
   if (showToc.value) {
     showToc.value = false
@@ -1612,5 +2174,155 @@ async function markProgress(location: Locator) {
   color: rgba(244, 247, 251, 0.72);
   cursor: pointer;
   border-radius: 999px;
+}
+
+.komelia-selection-toolbar {
+  position: fixed;
+  z-index: 40;
+  width: 328px;
+  padding: 8px;
+  border-radius: 16px;
+  background: rgba(15, 23, 42, 0.94);
+  color: #f8fafc;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.4);
+  backdrop-filter: blur(14px);
+}
+
+.komelia-selection-palette {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 4px 6px;
+}
+
+.komelia-color-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.komelia-color-swatch {
+  width: 24px !important;
+  height: 24px !important;
+  min-width: 24px !important;
+  min-height: 24px !important;
+  padding: 0 !important;
+  border-radius: 999px !important;
+  border: 2px solid transparent;
+  cursor: pointer;
+}
+
+.komelia-color-swatch.active {
+  border-color: #ffffff;
+  transform: scale(1.1);
+}
+
+.komelia-style-row {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.komelia-style-chip {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  border: 0;
+  color: #e2e8f0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.komelia-style-chip.active {
+  background: #ffffff;
+  color: #0f172a;
+  font-weight: 600;
+}
+
+.komelia-selection-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.komelia-sel-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.komelia-sel-btn.primary {
+  flex: 1;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.komelia-sel-btn.icon {
+  width: 36px;
+  padding: 0;
+}
+
+.komelia-sel-btn:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.komelia-dialog-quote {
+  border-left: 4px solid #facc15;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: rgba(148, 163, 184, 0.12);
+  font-size: 0.9rem;
+  line-height: 1.5;
+  max-height: 120px;
+  overflow-y: auto;
+}
+
+.komelia-note-item {
+  border: 1px solid rgba(148, 163, 184, 0.22);
+}
+
+.komelia-note-accent {
+  width: 4px;
+  min-height: 36px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.komelia-note-quote {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.komelia-note-body {
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: rgba(148, 163, 184, 0.12);
+}
+
+.komelia-search-snippet-mark {
+  background: rgba(250, 204, 21, 0.55);
+  color: inherit;
+  border-radius: 2px;
+  padding: 0 2px;
+}
+
+.komelia-drawer-tabs-window {
+  height: calc(100% - 48px);
+  overflow-y: auto;
 }
 </style>

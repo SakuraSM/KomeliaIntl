@@ -1,0 +1,263 @@
+import {ANNOTATION_MARK_CSS, normalizeChapterHref, wrapRangeTextNodes} from '../../../shared/annotation-utils.mjs'
+import {applyChineseConversionToRoot, convertChineseText} from '../../../shared/chinese-convert.mjs'
+import {buildTypographyCss, type EpubTypographyState} from '../../../shared/typography.mjs'
+import type {KomgaReaderAnnotationDto} from '@/external'
+
+export interface IframeSelectionInfo {
+  text: string
+  chapterHref: string
+  startOffset: number
+  endOffset: number
+  rect: {left: number; top: number; right: number; bottom: number; width: number; height: number}
+}
+
+export function applyIframeTypography(frameDoc: Document | undefined, typography: EpubTypographyState): void {
+  if (!frameDoc?.head || !frameDoc.body) return
+  let styleEl = frameDoc.getElementById('komelia-study-style') as HTMLStyleElement | null
+  if (!styleEl) {
+    styleEl = frameDoc.createElement('style')
+    styleEl.id = 'komelia-study-style'
+    frameDoc.head.appendChild(styleEl)
+  }
+  styleEl.textContent = `${ANNOTATION_MARK_CSS}\n${buildTypographyCss(typography, 'body')}`
+  applyChineseConversionToRoot(frameDoc.body, typography.chineseConversion)
+}
+
+export function clearIframeAnnotations(root: Element | undefined | null): void {
+  if (!root) return
+  for (const mark of Array.from(root.querySelectorAll<HTMLElement>('[data-reader-mark-id], [data-komelia-search-mark]'))) {
+    const parent = mark.parentNode
+    if (!parent) continue
+    while (mark.firstChild) {
+      parent.insertBefore(mark.firstChild, mark)
+    }
+    parent.removeChild(mark)
+    parent.normalize()
+  }
+}
+
+function getBodyTextOffset(body: Element, targetNode: Node, targetOffset: number): number | undefined {
+  const walker = body.ownerDocument.createTreeWalker(body, 4 /* NodeFilter.SHOW_TEXT */)
+  let offset = 0
+  let current = walker.nextNode()
+  while (current) {
+    if (current === targetNode) {
+      return offset + targetOffset
+    }
+    offset += current.textContent?.length ?? 0
+    current = walker.nextNode()
+  }
+  return undefined
+}
+
+function findBodyTextPosition(body: Element, targetOffset: number): {node: Text; offset: number} | undefined {
+  const walker = body.ownerDocument.createTreeWalker(body, 4 /* NodeFilter.SHOW_TEXT */)
+  let remaining = targetOffset
+  let current = walker.nextNode()
+  while (current) {
+    const text = current as Text
+    const length = text.textContent?.length ?? 0
+    if (remaining <= length) {
+      return {node: text, offset: Math.max(0, remaining)}
+    }
+    remaining -= length
+    current = walker.nextNode()
+  }
+  return undefined
+}
+
+function findRangeByNormalizedText(body: Element, needle: string): Range | undefined {
+  const normalizedTarget = convertChineseText(needle.replace(/\s+/g, ' ').trim(), 'to_simplified')
+  if (!normalizedTarget) return undefined
+  const walker = body.ownerDocument.createTreeWalker(body, 4 /* NodeFilter.SHOW_TEXT */)
+  const nodes: {node: Text; simplified: string; start: number}[] = []
+  let combined = ''
+  let node = walker.nextNode()
+  while (node) {
+    const textNode = node as Text
+    const parentEl = textNode.parentElement
+    if (parentEl && !parentEl.closest('script, style') && textNode.textContent) {
+      const simplified = convertChineseText(textNode.textContent, 'to_simplified')
+      nodes.push({node: textNode, simplified, start: combined.length})
+      combined += simplified
+    }
+    node = walker.nextNode()
+  }
+
+  let matchIndex = combined.indexOf(normalizedTarget)
+  let matchLen = normalizedTarget.length
+  if (matchIndex < 0 && normalizedTarget.length >= 10) {
+    const prefix = normalizedTarget.slice(0, 10)
+    matchIndex = combined.indexOf(prefix)
+    matchLen = prefix.length
+  }
+  if (matchIndex < 0) return undefined
+
+  const endIndex = matchIndex + matchLen
+  let startPos: {node: Text; offset: number} | undefined
+  let endPos: {node: Text; offset: number} | undefined
+  for (const item of nodes) {
+    const itemEnd = item.start + item.simplified.length
+    if (!startPos && matchIndex >= item.start && matchIndex <= itemEnd) {
+      startPos = {node: item.node, offset: matchIndex - item.start}
+    }
+    if (!endPos && endIndex >= item.start && endIndex <= itemEnd) {
+      endPos = {node: item.node, offset: endIndex - item.start}
+      break
+    }
+  }
+  if (!startPos || !endPos) return undefined
+  const range = body.ownerDocument.createRange()
+  range.setStart(startPos.node, startPos.offset)
+  range.setEnd(endPos.node, endPos.offset)
+  return range
+}
+
+export function renderIframeAnnotations(
+  frameDoc: Document | undefined,
+  annotations: KomgaReaderAnnotationDto[],
+  currentChapterHref: string,
+  activeSearchText?: string,
+): void {
+  const body = frameDoc?.body
+  if (!frameDoc || !body) return
+  clearIframeAnnotations(body)
+
+  const targetHref = normalizeChapterHref(currentChapterHref)
+  const chapterMarks = annotations
+    .filter(item => normalizeChapterHref(item.chapterHref) === targetHref)
+    .sort((a, b) => (b.startCharacter ?? 0) - (a.startCharacter ?? 0))
+
+  for (const annotation of chapterMarks) {
+    try {
+      let range: Range | undefined
+      if (annotation.startCharacter >= 0 && annotation.endCharacter > annotation.startCharacter) {
+        const startPos = findBodyTextPosition(body, annotation.startCharacter)
+        const endPos = findBodyTextPosition(body, annotation.endCharacter)
+        if (startPos && endPos) {
+          const candidate = frameDoc.createRange()
+          candidate.setStart(startPos.node, startPos.offset)
+          candidate.setEnd(endPos.node, endPos.offset)
+          const candSimp = convertChineseText(candidate.toString().replace(/\s+/g, ' ').trim(), 'to_simplified')
+          const savedSimp = convertChineseText(annotation.quoteText.replace(/\s+/g, ' ').trim(), 'to_simplified')
+          if (candSimp && savedSimp && (candSimp === savedSimp || (savedSimp.length >= 8 && candSimp.includes(savedSimp.slice(0, 8))))) {
+            range = candidate
+          }
+        }
+      }
+      if (!range) {
+        range = findRangeByNormalizedText(body, annotation.quoteText)
+      }
+      if (!range) continue
+
+      wrapRangeTextNodes(frameDoc, range, isLast => {
+        const mark = frameDoc.createElement('mark')
+        mark.dataset.readerMarkId = annotation.id
+        mark.dataset.readerMarkStyle = annotation.style || 'highlight'
+        if (isLast) {
+          mark.dataset.readerMarkEnd = 'true'
+        }
+        if (annotation.noteText?.trim()) {
+          mark.dataset.hasNote = 'true'
+        }
+        mark.style.setProperty('--reader-mark-color', annotation.color || '#facc15')
+        return mark
+      })
+    } catch {
+      // Best-effort annotation overlay inside Readium iframe.
+    }
+  }
+
+  if (activeSearchText?.trim()) {
+    try {
+      const searchRange = findRangeByNormalizedText(body, activeSearchText)
+      if (searchRange) {
+        const created = wrapRangeTextNodes(frameDoc, searchRange, () => {
+          const mark = frameDoc.createElement('mark')
+          mark.dataset.komeliaSearchMark = 'true'
+          return mark
+        })
+        created[0]?.scrollIntoView({block: 'center', inline: 'center'})
+      }
+    } catch {
+      // Ignore non-extractable search span
+    }
+  }
+}
+
+export function computeIframeSelection(
+  frameWindow: Window,
+  iframeElement: HTMLIFrameElement,
+  chapterHref: string,
+): IframeSelectionInfo | undefined {
+  const doc = frameWindow.document
+  const selection = frameWindow.getSelection()
+  const text = selection?.toString().trim() ?? ''
+  if (!selection || !selection.rangeCount || !text || !doc.body) return undefined
+
+  const range = selection.getRangeAt(0)
+  const rawRect = range.getBoundingClientRect()
+  if (!rawRect || (rawRect.width === 0 && rawRect.height === 0)) return undefined
+
+  const frameRect = iframeElement.getBoundingClientRect()
+  const wrapper = iframeElement.parentElement?.parentElement
+  const scale = wrapper && wrapper.offsetWidth > 0 ? wrapper.getBoundingClientRect().width / wrapper.offsetWidth : 1
+
+  const startOffset = getBodyTextOffset(doc.body, range.startContainer, range.startOffset) ?? 0
+  const endOffset = getBodyTextOffset(doc.body, range.endContainer, range.endOffset) ?? startOffset + text.length
+
+  return {
+    text,
+    chapterHref: normalizeChapterHref(chapterHref),
+    startOffset: Math.min(startOffset, endOffset),
+    endOffset: Math.max(startOffset, endOffset),
+    rect: {
+      left: frameRect.left + rawRect.left * scale,
+      top: frameRect.top + rawRect.top * scale,
+      right: frameRect.left + rawRect.right * scale,
+      bottom: frameRect.top + rawRect.bottom * scale,
+      width: rawRect.width * scale,
+      height: rawRect.height * scale,
+    },
+  }
+}
+
+export function listenForIframeStudyEvents(
+  frameWindow: Window,
+  iframeElement: HTMLIFrameElement,
+  chapterHrefProvider: () => string,
+  callbacks: {
+    onSelectionChange: (selection: IframeSelectionInfo | undefined) => void
+    onMarkClick: (markId: string) => void
+  },
+): () => void {
+  const doc = frameWindow.document
+  let timer: number | undefined
+
+  const handleSelection = () => {
+    if (timer !== undefined) window.clearTimeout(timer)
+    timer = window.setTimeout(() => {
+      callbacks.onSelectionChange(computeIframeSelection(frameWindow, iframeElement, chapterHrefProvider()))
+    }, 180)
+  }
+
+  const handleClick = (event: MouseEvent) => {
+    if (frameWindow.getSelection()?.toString().trim()) return
+    const target = event.target as Element | null
+    const mark = target?.closest?.<HTMLElement>('[data-reader-mark-id]')
+    const markId = mark?.dataset?.readerMarkId
+    if (!markId) return
+    event.preventDefault()
+    event.stopImmediatePropagation()
+    callbacks.onMarkClick(markId)
+  }
+
+  doc.addEventListener('selectionchange', handleSelection)
+  doc.addEventListener('click', handleClick, true)
+
+  return () => {
+    if (timer !== undefined) window.clearTimeout(timer)
+    doc.removeEventListener('selectionchange', handleSelection)
+    doc.removeEventListener('click', handleClick, true)
+  }
+}

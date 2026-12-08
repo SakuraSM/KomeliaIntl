@@ -12,4 +12,5 @@ interface AppWindowState {
     fun setScreenBrightness(brightness: Float?) {}
     fun setVolumeKeyHandler(handler: ((isVolumeUp: Boolean) -> Boolean)?) {}
     fun readBatteryStatus(): Pair<Int?, Boolean> = null to false
+    fun copyTextToClipboard(text: String): Boolean = false
 }

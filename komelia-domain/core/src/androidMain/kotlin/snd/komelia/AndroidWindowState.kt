@@ -1,6 +1,9 @@
 package snd.komelia
 
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
@@ -94,5 +97,14 @@ class AndroidWindowState(
         val isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
             status == BatteryManager.BATTERY_STATUS_FULL
         return percent to isCharging
+    }
+
+    override fun copyTextToClipboard(text: String): Boolean {
+        val context = activity.value ?: return false
+        return runCatching {
+            val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return false
+            manager.setPrimaryClip(ClipData.newPlainText("Komelia", text))
+            true
+        }.getOrDefault(false)
     }
 }

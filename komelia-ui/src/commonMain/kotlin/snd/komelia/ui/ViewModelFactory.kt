@@ -709,6 +709,10 @@ class ViewModelFactory(
     fun getBookReadingNavigationState(book: KomeliaBook, scope: kotlinx.coroutines.CoroutineScope) =
         snd.komelia.ui.book.BookReadingNavigationState(komgaApiFor(book).bookApi, book, scope)
 
+    fun getReaderAnnotationRepository() = appRepositories.readerAnnotationRepository
+
+    fun getAppNotifications() = dependencies.appNotifications
+
     fun getEpubReaderViewModel(
         bookId: KomgaBookId,
         bookSiblingsContext: BookSiblingsContext,
@@ -730,6 +734,7 @@ class ViewModelFactory(
             windowState = dependencies.windowState,
             platformType = platformType,
             bookSiblingsContext = bookSiblingsContext,
+            readerAnnotationRepository = appRepositories.readerAnnotationRepository,
         )
     }
 

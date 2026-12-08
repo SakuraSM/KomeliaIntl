@@ -7,6 +7,34 @@
 import type {ReaderSettings} from '$lib/data/store';
 import type {BookData, BookmarkData} from '$lib/data/books-db';
 import type {UserFont} from "$lib/data/fonts";
+import {
+  DEFAULT_TYPOGRAPHY_STATE,
+  normalizeTypographyState,
+  type EpubTypographyPatch,
+  type EpubTypographyState,
+} from '../../../shared/typography.mjs';
+
+export interface NativeReaderAnnotationDto {
+  id: string;
+  bookId: string;
+  chapterHref: string;
+  chapterTitle?: string;
+  quoteText: string;
+  noteText?: string;
+  color?: string;
+  style?: 'highlight' | 'underline' | 'wavy';
+  startCharacter?: number;
+  endCharacter?: number;
+  locatorJson?: string | null;
+  createdAt?: number;
+  updatedAt?: number;
+}
+
+export interface AnnotationsMarkdownExportDto {
+  markdown: string;
+  count: number;
+  copiedToClipboard: boolean;
+}
 
 export interface ExternalFunctionsWindow extends Window {
   getCurrentBookId(): Promise<CallbackResponse<string>>;
@@ -54,6 +82,20 @@ export interface ExternalFunctionsWindow extends Window {
   updateReaderImmersionState?(patch: EpubImmersionPatch): Promise<CallbackResponse<EpubImmersionState>>
 
   getDeviceStatus?(): Promise<CallbackResponse<EpubDeviceStatus>>
+
+  getBookAnnotations?(): Promise<CallbackResponse<NativeReaderAnnotationDto[]>>
+
+  upsertBookAnnotation?(annotation: NativeReaderAnnotationDto): Promise<CallbackResponse<NativeReaderAnnotationDto[]>>
+
+  deleteBookAnnotation?(request: {bookId?: string; id: string}): Promise<CallbackResponse<NativeReaderAnnotationDto[]>>
+
+  exportBookAnnotationsMarkdown?(): Promise<CallbackResponse<AnnotationsMarkdownExportDto>>
+
+  copyReaderText?(text: string): Promise<CallbackResponse<boolean>>
+
+  getEpubTypographySettings?(): Promise<CallbackResponse<EpubTypographyState>>
+
+  updateEpubTypographySettings?(patch: EpubTypographyPatch): Promise<CallbackResponse<EpubTypographyState>>
 }
 
 export interface EpubImmersionState {
@@ -210,6 +252,70 @@ export class ExternalFunctions {
 
   async completeBook(): Promise<undefined> {
     return this.windowFunctions.completeBook().then((result) => result.result)
+  }
+
+  hasStudyBridge(): boolean {
+    return typeof this.windowFunctions.getBookAnnotations === 'function';
+  }
+
+  async getBookAnnotations(): Promise<NativeReaderAnnotationDto[] | null> {
+    if (typeof this.windowFunctions.getBookAnnotations !== 'function') {
+      return null;
+    }
+    return this.windowFunctions.getBookAnnotations().then((result) => result.result ?? []);
+  }
+
+  async upsertBookAnnotation(annotation: NativeReaderAnnotationDto): Promise<NativeReaderAnnotationDto[] | null> {
+    if (typeof this.windowFunctions.upsertBookAnnotation !== 'function') {
+      return null;
+    }
+    return this.windowFunctions.upsertBookAnnotation(annotation).then((result) => result.result ?? []);
+  }
+
+  async deleteBookAnnotation(bookId: string, id: string): Promise<NativeReaderAnnotationDto[] | null> {
+    if (typeof this.windowFunctions.deleteBookAnnotation !== 'function') {
+      return null;
+    }
+    return this.windowFunctions.deleteBookAnnotation({bookId, id}).then((result) => result.result ?? []);
+  }
+
+  async exportBookAnnotationsMarkdown(): Promise<AnnotationsMarkdownExportDto | null> {
+    if (typeof this.windowFunctions.exportBookAnnotationsMarkdown !== 'function') {
+      return null;
+    }
+    return this.windowFunctions.exportBookAnnotationsMarkdown().then((result) => result.result);
+  }
+
+  async copyReaderText(text: string): Promise<boolean> {
+    if (typeof this.windowFunctions.copyReaderText === 'function') {
+      try {
+        const copied = await this.windowFunctions.copyReaderText(text).then((result) => Boolean(result.result));
+        if (copied) return true;
+      } catch {
+        // Fallback to navigator clipboard
+      }
+    }
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+    return false;
+  }
+
+  async getEpubTypographySettings(): Promise<EpubTypographyState> {
+    if (typeof this.windowFunctions.getEpubTypographySettings !== 'function') {
+      return {...DEFAULT_TYPOGRAPHY_STATE};
+    }
+    return this.windowFunctions.getEpubTypographySettings()
+      .then((result) => normalizeTypographyState(result.result));
+  }
+
+  async updateEpubTypographySettings(patch: EpubTypographyPatch): Promise<EpubTypographyState> {
+    if (typeof this.windowFunctions.updateEpubTypographySettings !== 'function') {
+      return normalizeTypographyState(patch);
+    }
+    return this.windowFunctions.updateEpubTypographySettings(patch)
+      .then((result) => normalizeTypographyState(result.result));
   }
 }
 

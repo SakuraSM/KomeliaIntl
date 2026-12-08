@@ -144,6 +144,81 @@
             />
           </div>
         </template>
+        <template v-if="typographyState">
+          <div class="komelia-immersion-divider">{{ t('epubreader.settings.chinese_typography') }}</div>
+          <div class="settings-row stepper-row">
+            <span class="settings-label">{{ t('epubreader.settings.paragraph_spacing') }}</span>
+            <div class="komelia-settings-stepper">
+              <v-btn variant="text" min-width="48" min-height="48"
+                     :aria-label="t('epubreader.settings.paragraph_spacing_decrease')"
+                     @click="emit('updateTypography', {paragraphSpacingEm: Math.max(0, Number((typographyState.paragraphSpacingEm - 0.2).toFixed(2)))})">
+                <v-icon :icon="mdiMinus"/>
+              </v-btn>
+              <span>{{ typographyState.paragraphSpacingEm.toFixed(1) }}em</span>
+              <v-btn variant="text" min-width="48" min-height="48"
+                     :aria-label="t('epubreader.settings.paragraph_spacing_increase')"
+                     @click="emit('updateTypography', {paragraphSpacingEm: Math.min(2, Number((typographyState.paragraphSpacingEm + 0.2).toFixed(2)))})">
+                <v-icon :icon="mdiPlus"/>
+              </v-btn>
+            </div>
+          </div>
+          <div class="settings-row">
+            <span class="settings-label tap-label">{{ t('epubreader.settings.first_line_indent') }}</span>
+            <v-switch
+                :model-value="typographyState.firstLineIndent"
+                color="primary"
+                hide-details
+                density="compact"
+                :aria-label="t('epubreader.settings.first_line_indent')"
+                @update:model-value="(val) => emit('updateTypography', {firstLineIndent: Boolean(val)})"
+            />
+          </div>
+          <div class="settings-row stepper-row">
+            <span class="settings-label">{{ t('epubreader.settings.letter_spacing') }}</span>
+            <div class="komelia-settings-stepper">
+              <v-btn variant="text" min-width="48" min-height="48"
+                     :aria-label="t('epubreader.settings.letter_spacing_decrease')"
+                     @click="emit('updateTypography', {letterSpacingEm: Math.max(0, Number((typographyState.letterSpacingEm - 0.02).toFixed(2)))})">
+                <v-icon :icon="mdiMinus"/>
+              </v-btn>
+              <span>{{ typographyState.letterSpacingEm.toFixed(2) }}em</span>
+              <v-btn variant="text" min-width="48" min-height="48"
+                     :aria-label="t('epubreader.settings.letter_spacing_increase')"
+                     @click="emit('updateTypography', {letterSpacingEm: Math.min(0.25, Number((typographyState.letterSpacingEm + 0.02).toFixed(2)))})">
+                <v-icon :icon="mdiPlus"/>
+              </v-btn>
+            </div>
+          </div>
+          <div class="settings-row">
+            <span class="settings-label">{{ t('epubreader.settings.text_alignment') }}</span>
+            <v-btn-toggle
+                mandatory
+                :model-value="typographyState.textAlign"
+                variant="text"
+                class="komelia-settings-segments"
+                :aria-label="t('epubreader.settings.text_alignment')"
+                @update:model-value="(val) => emit('updateTypography', {textAlign: val as EpubTextAlign})"
+            >
+              <v-btn min-width="48" min-height="48" value="start">{{ t('epubreader.settings.align_default') }}</v-btn>
+              <v-btn min-width="48" min-height="48" value="justify">{{ t('epubreader.settings.align_justify') }}</v-btn>
+            </v-btn-toggle>
+          </div>
+          <div class="settings-row">
+            <span class="settings-label">{{ t('epubreader.settings.chinese_conversion') }}</span>
+            <v-btn-toggle
+                mandatory
+                :model-value="typographyState.chineseConversion"
+                variant="text"
+                class="komelia-settings-segments"
+                :aria-label="t('epubreader.settings.chinese_conversion')"
+                @update:model-value="(val) => emit('updateTypography', {chineseConversion: val as ChineseConversionMode})"
+            >
+              <v-btn min-width="48" min-height="48" value="none">{{ t('epubreader.settings.script_none') }}</v-btn>
+              <v-btn min-width="48" min-height="48" value="to_simplified">{{ t('epubreader.settings.script_simplified') }}</v-btn>
+              <v-btn min-width="48" min-height="48" value="to_traditional">{{ t('epubreader.settings.script_traditional') }}</v-btn>
+            </v-btn-toggle>
+          </div>
+        </template>
       </v-card-text>
     </v-card>
   </v-bottom-sheet>
@@ -154,6 +229,8 @@ import {useI18n} from 'vue-i18n'
 import SettingsSelect from './SettingsSelect.vue'
 import {mdiCheck, mdiClose, mdiMinus, mdiPlus} from '@mdi/js'
 import type {EpubImmersionPatch, EpubImmersionState} from '@/external'
+import type {EpubTextAlign, EpubTypographyPatch, EpubTypographyState} from '../../../shared/typography.mjs'
+import type {ChineseConversionMode} from '../../../shared/chinese-convert.mjs'
 
 interface TextChoice { text: string; value: string }
 interface ReadingAppearance extends TextChoice { color: string; class: string }
@@ -166,9 +243,11 @@ const props = defineProps<{
   readingDirs: DirectionChoice[]
   columnCounts: TextChoice[]
   immersionState?: EpubImmersionState
+  typographyState?: EpubTypographyState
 }>()
 const emit = defineEmits<{
   updateImmersion: [patch: EpubImmersionPatch]
+  updateTypography: [patch: EpubTypographyPatch]
 }>()
 const open = defineModel<boolean>({required: true})
 const fontSize = defineModel<number>('fontSize', {required: true})

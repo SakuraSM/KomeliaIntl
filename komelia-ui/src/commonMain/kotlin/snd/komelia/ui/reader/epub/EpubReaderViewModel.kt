@@ -18,6 +18,8 @@ import snd.komelia.komga.api.KomgaBookApi
 import snd.komelia.komga.api.KomgaReadListApi
 import snd.komelia.komga.api.KomgaSeriesApi
 import snd.komelia.komga.api.model.KomeliaBook
+import snd.komelia.reader.InMemoryReaderAnnotationRepository
+import snd.komelia.reader.ReaderAnnotationRepository
 import snd.komelia.settings.EpubReaderSettingsRepository
 import snd.komelia.settings.CommonSettingsRepository
 import snd.komelia.settings.model.EpubReaderType.KOMGA_EPUB
@@ -45,6 +47,7 @@ class EpubReaderViewModel(
     private val windowState: AppWindowState,
     private val platformType: PlatformType,
     private val bookSiblingsContext: BookSiblingsContext,
+    private val readerAnnotationRepository: ReaderAnnotationRepository = InMemoryReaderAnnotationRepository(),
 ) : StateScreenModel<LoadState<EpubReaderState>>(LoadState.Uninitialized) {
 
     val displaySettings = MutableStateFlow(EpubDisplaySettings())
@@ -132,6 +135,9 @@ class EpubReaderViewModel(
             consumeInitialChapter = consumeInitialChapter,
             readImmersionState = ::readImmersionState,
             applyImmersionPatch = ::applyImmersionPatch,
+            annotationRepository = readerAnnotationRepository,
+            readTypographyState = ::readTypographyState,
+            applyTypographyPatch = ::applyTypographyPatch,
         )
         TTSU_EPUB -> TtsuReaderState(
             bookId = targetBookId,
@@ -151,6 +157,9 @@ class EpubReaderViewModel(
             consumeInitialChapter = consumeInitialChapter,
             readImmersionState = ::readImmersionState,
             applyImmersionPatch = ::applyImmersionPatch,
+            annotationRepository = readerAnnotationRepository,
+            readTypographyState = ::readTypographyState,
+            applyTypographyPatch = ::applyTypographyPatch,
         )
     }
     }
@@ -192,6 +201,28 @@ class EpubReaderViewModel(
             epubSettingsRepository.putDisplaySettings(updated)
         }
         return readImmersionState()
+    }
+
+    fun readTypographyState(): EpubTypographyState = EpubTypographyState(
+        paragraphSpacingEm = displaySettings.value.clampedParagraphSpacingEm,
+        firstLineIndent = displaySettings.value.firstLineIndent,
+        letterSpacingEm = displaySettings.value.clampedLetterSpacingEm,
+        textAlign = displaySettings.value.textAlign,
+        chineseConversion = displaySettings.value.chineseConversion,
+    )
+
+    suspend fun applyTypographyPatch(patch: EpubTypographyPatch): EpubTypographyState {
+        val current = displaySettings.value
+        val updated = current.copy(
+            paragraphSpacingEm = (patch.paragraphSpacingEm ?: current.paragraphSpacingEm).coerceIn(0f, 2f),
+            firstLineIndent = patch.firstLineIndent ?: current.firstLineIndent,
+            letterSpacingEm = (patch.letterSpacingEm ?: current.letterSpacingEm).coerceIn(0f, 0.25f),
+            textAlign = patch.textAlign ?: current.textAlign,
+            chineseConversion = patch.chineseConversion ?: current.chineseConversion,
+        )
+        displaySettings.value = updated
+        epubSettingsRepository.putDisplaySettings(updated)
+        return readTypographyState()
     }
 
 }

@@ -191,6 +191,7 @@ fun BookScreenContent(
                     readingContext = readingContext,
                     annotationRepository = factory.getReaderAnnotationRepository(),
                     notifications = factory.getAppNotifications(),
+                    pageShareService = factory.getPageShareService(),
                 )
                 readingNavigation()
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

@@ -30,20 +30,33 @@ class AndroidWindowState(
 
     override fun setFullscreen(enabled: Boolean, hideNavigationBar: Boolean) {
         val activity = this.activity.value ?: return
-        val insetsController = WindowInsetsControllerCompat(activity.window, activity.window.decorView)
-        if (enabled) {
-            // Transient bars can consume edge Back gestures while navigation is hidden.
-            insetsController.systemBarsBehavior = if (hideNavigationBar) BEHAVIOR_DEFAULT
-            else BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            // Default readers retain system Back; EPUB can explicitly opt into immersion.
-            if (hideNavigationBar) insetsController.hide(navigationBars())
-            else insetsController.show(navigationBars())
-            insetsController.hide(statusBars())
-            isFullscreen.value = true
-        } else {
-            insetsController.show(statusBars() or navigationBars())
-            insetsController.systemBarsBehavior = BEHAVIOR_DEFAULT
-            isFullscreen.value = false
+        activity.runOnUiThread {
+            if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+            val insetsController = WindowInsetsControllerCompat(activity.window, activity.window.decorView)
+            if (enabled) {
+                // Transient bars can consume edge Back gestures while navigation is hidden.
+                insetsController.systemBarsBehavior = if (hideNavigationBar) BEHAVIOR_DEFAULT
+                else BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                // Default readers retain system Back; EPUB can explicitly opt into immersion.
+                if (hideNavigationBar) insetsController.hide(navigationBars())
+                else insetsController.show(navigationBars())
+                insetsController.hide(statusBars())
+                isFullscreen.value = true
+            } else {
+                insetsController.show(statusBars() or navigationBars())
+                insetsController.systemBarsBehavior = BEHAVIOR_DEFAULT
+                isFullscreen.value = false
+            }
+        }
+    }
+
+    override fun setStatusBarLightAppearance(isLightBackground: Boolean) {
+        val activity = this.activity.value ?: return
+        activity.runOnUiThread {
+            if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+            val insetsController = WindowInsetsControllerCompat(activity.window, activity.window.decorView)
+            insetsController.isAppearanceLightStatusBars = isLightBackground
+            insetsController.isAppearanceLightNavigationBars = isLightBackground
         }
     }
 

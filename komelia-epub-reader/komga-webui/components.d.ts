@@ -11,6 +11,7 @@ export {}
 /* prettier-ignore */
 declare module 'vue' {
   export interface GlobalComponents {
+    AnnotationNoteDialog: typeof import('./src/components/AnnotationNoteDialog.vue')['default']
     EpubReader: typeof import('./src/components/EpubReader.vue')['default']
     EpubReaderToolbar: typeof import('./src/components/EpubReaderToolbar.vue')['default']
     IconFormatLineSpacingDown: typeof import('./src/components/IconFormatLineSpacingDown.vue')['default']

@@ -85,6 +85,8 @@ export interface ExternalFunctionsWindow extends Window {
 
   getBookAnnotations?(): Promise<CallbackResponse<NativeReaderAnnotationDto[]>>
 
+  consumeInitialAnnotationId?(): Promise<CallbackResponse<string | null>>
+
   upsertBookAnnotation?(annotation: NativeReaderAnnotationDto): Promise<CallbackResponse<NativeReaderAnnotationDto[]>>
 
   deleteBookAnnotation?(request: {bookId?: string; id: string}): Promise<CallbackResponse<NativeReaderAnnotationDto[]>>
@@ -96,6 +98,10 @@ export interface ExternalFunctionsWindow extends Window {
   getEpubTypographySettings?(): Promise<CallbackResponse<EpubTypographyState>>
 
   updateEpubTypographySettings?(patch: EpubTypographyPatch): Promise<CallbackResponse<EpubTypographyState>>
+
+  shareReaderImage?(request: {dataUrl: string; fileName?: string}): Promise<CallbackResponse<boolean>>
+
+  saveReaderImage?(request: {dataUrl: string; fileName?: string}): Promise<CallbackResponse<boolean>>
 }
 
 export interface EpubImmersionState {
@@ -265,6 +271,13 @@ export class ExternalFunctions {
     return this.windowFunctions.getBookAnnotations().then((result) => result.result ?? []);
   }
 
+  async consumeInitialAnnotationId(): Promise<string | null> {
+    if (typeof this.windowFunctions.consumeInitialAnnotationId !== 'function') {
+      return null;
+    }
+    return this.windowFunctions.consumeInitialAnnotationId().then((result) => result.result || null);
+  }
+
   async upsertBookAnnotation(annotation: NativeReaderAnnotationDto): Promise<NativeReaderAnnotationDto[] | null> {
     if (typeof this.windowFunctions.upsertBookAnnotation !== 'function') {
       return null;
@@ -316,6 +329,49 @@ export class ExternalFunctions {
     }
     return this.windowFunctions.updateEpubTypographySettings(patch)
       .then((result) => normalizeTypographyState(result.result));
+  }
+
+  async saveReaderImage(dataUrl: string, fileName = 'komelia-quote-card.png'): Promise<boolean> {
+    if (!dataUrl) return false;
+    if (typeof this.windowFunctions.saveReaderImage === 'function') {
+      return this.windowFunctions.saveReaderImage({dataUrl, fileName}).then((result) => Boolean(result.result));
+    }
+    const link = document.createElement('a');
+    link.href = dataUrl;
+    link.download = fileName;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    return true;
+  }
+
+  async shareReaderImage(
+    dataUrl: string,
+    fileName = 'komelia-quote-card.png',
+  ): Promise<'shared' | 'saved' | 'cancelled' | 'failed'> {
+    if (!dataUrl) return 'failed';
+    if (typeof this.windowFunctions.shareReaderImage === 'function') {
+      const ok = await this.windowFunctions.shareReaderImage({dataUrl, fileName})
+        .then((result) => Boolean(result.result))
+        .catch(() => false);
+      if (ok) return 'shared';
+    }
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function' && typeof File !== 'undefined') {
+      try {
+        const blob = await fetch(dataUrl).then((res) => res.blob());
+        const file = new File([blob], fileName, {type: 'image/png'});
+        if (typeof navigator.canShare !== 'function' || navigator.canShare({files: [file]})) {
+          await navigator.share({files: [file], title: fileName.replace(/\.png$/i, '')});
+          return 'shared';
+        }
+      } catch (err) {
+        if (err instanceof Error && err.name === 'AbortError') {
+          return 'cancelled';
+        }
+      }
+    }
+    const saved = await this.saveReaderImage(dataUrl, fileName).catch(() => false);
+    return saved ? 'saved' : 'failed';
   }
 }
 

@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -63,11 +64,14 @@ import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.book_annotation
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.book_annotations_delete
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.book_annotations_edit_note
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.book_annotations_export_markdown
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.book_annotations_image_saved
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.book_annotations_note_hint
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.book_annotations_note_label
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.book_annotations_save
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.book_annotations_save_file
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.book_annotations_save_image
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.book_annotations_saved
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.book_annotations_share_image
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.book_annotations_style_highlight
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.book_annotations_style_underline
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.book_annotations_style_wavy
@@ -79,6 +83,8 @@ import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 import snd.komelia.AppNotification
 import snd.komelia.AppNotifications
+import snd.komelia.image.PageShareService
+import snd.komelia.image.SharedPageImage
 import snd.komelia.komga.api.model.KomeliaBook
 import snd.komelia.reader.DEFAULT_ANNOTATION_COLOR
 import snd.komelia.reader.READER_ANNOTATION_PALETTE
@@ -99,6 +105,7 @@ internal fun BookAnnotationsSection(
     readingContext: BookSiblingsContext,
     annotationRepository: ReaderAnnotationRepository,
     notifications: AppNotifications,
+    pageShareService: PageShareService? = null,
 ) {
     if (book.media.mediaType != "application/epub+zip") return
 
@@ -122,6 +129,7 @@ internal fun BookAnnotationsSection(
                 bookSiblingsContext = readingContext,
                 book = book,
                 initialChapterHref = annotation.chapterHref.ifBlank { null },
+                initialAnnotationId = annotation.id.ifBlank { null },
             )
         )
     }
@@ -149,6 +157,27 @@ internal fun BookAnnotationsSection(
             }
         }
     }
+
+    val exportQuoteCard: (ReaderAnnotation, String?, String?, Boolean) -> Unit =
+        { annotation, overrideNote, overrideColor, preferShare ->
+            val safeTitle = book.metadata.title.trim().replace(Regex("""[\\/:*?"<>|]+"""), "_").ifBlank { "quote" }
+            val bytes = renderBookQuoteCardPngBytes(
+                quote = annotation.quoteText,
+                note = overrideNote ?: annotation.noteText,
+                bookTitle = book.metadata.title,
+                chapterTitle = annotation.chapterTitle,
+                accentHex = overrideColor ?: annotation.color,
+            )
+            if (bytes != null) {
+                notifications.runCatchingToNotifications(scope) {
+                    if (preferShare && pageShareService != null) {
+                        pageShareService.share(SharedPageImage(encodedImage = bytes, pageNumber = 1))
+                    } else if (saveBookQuoteCardPngFile("$safeTitle-card", bytes)) {
+                        notifications.add(AppNotification.Success(getString(Res.string.book_annotations_image_saved)))
+                    }
+                }
+            }
+        }
 
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -279,6 +308,18 @@ internal fun BookAnnotationsSection(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.End,
                             ) {
+                                if (pageShareService != null) {
+                                    TextButton(onClick = { exportQuoteCard(annotation, null, null, false) }) {
+                                        Icon(Icons.Rounded.Download, null, Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(stringResource(Res.string.book_annotations_save_image))
+                                    }
+                                }
+                                TextButton(onClick = { exportQuoteCard(annotation, null, null, true) }) {
+                                    Icon(Icons.Rounded.Share, null, Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(stringResource(Res.string.book_annotations_share_image))
+                                }
                                 TextButton(onClick = { editingAnnotation = annotation }) {
                                     Icon(Icons.Rounded.Edit, null, Modifier.size(16.dp))
                                     Spacer(Modifier.width(4.dp))
@@ -307,6 +348,9 @@ internal fun BookAnnotationsSection(
         AnnotationNoteEditDialog(
             annotation = target,
             onDismiss = { editingAnnotation = null },
+            onShareImage = { noteText, color ->
+                exportQuoteCard(target, noteText.trim(), color, true)
+            },
             onSave = { noteText, color, style ->
                 editingAnnotation = null
                 scope.launch {
@@ -374,6 +418,7 @@ private fun AnnotationPreviewRow(
 private fun AnnotationNoteEditDialog(
     annotation: ReaderAnnotation,
     onDismiss: () -> Unit,
+    onShareImage: (noteText: String, color: String) -> Unit,
     onSave: (noteText: String, color: String, style: ReaderAnnotationStyle) -> Unit,
 ) {
     var noteText by remember(annotation.id) { mutableStateOf(annotation.noteText) }
@@ -385,13 +430,33 @@ private fun AnnotationNoteEditDialog(
         title = { Text(stringResource(Res.string.book_annotations_edit_note)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    text = annotation.quoteText,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Surface(
+                    tonalElevation = 2.dp,
+                    shape = MaterialTheme.shapes.small,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(4.dp)
+                                .height(40.dp)
+                                .clip(CircleShape)
+                                .background(parseAnnotationColor(selectedColor)),
+                        )
+                        Text(
+                            text = annotation.quoteText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 4,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     READER_ANNOTATION_PALETTE.forEach { hex ->
                         val active = hex.equals(selectedColor, ignoreCase = true)
@@ -439,8 +504,15 @@ private fun AnnotationNoteEditDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onSave(noteText, selectedColor, selectedStyle) }) {
-                Text(stringResource(Res.string.book_annotations_save))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                TextButton(onClick = { onShareImage(noteText, selectedColor) }) {
+                    Icon(Icons.Rounded.Share, null, Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(stringResource(Res.string.book_annotations_share_image))
+                }
+                TextButton(onClick = { onSave(noteText, selectedColor, selectedStyle) }) {
+                    Text(stringResource(Res.string.book_annotations_save))
+                }
             }
         },
         dismissButton = {

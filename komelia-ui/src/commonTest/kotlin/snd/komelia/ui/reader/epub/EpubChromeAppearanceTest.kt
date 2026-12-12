@@ -23,7 +23,10 @@ class EpubChromeAppearanceTest {
     }
 
     @Test fun androidAppearanceIncludesTheOptionalHostFlag() {
-        val json = Json.encodeToString(EpubChromeAppearance(isAndroid = true))
-        assertTrue(Json.parseToJsonElement(json).jsonObject.getValue("isAndroid").jsonPrimitive.boolean)
+        val json = Json.encodeToString(EpubChromeAppearance(isAndroid = true, safeTopDp = 32, safeBottomDp = 16))
+        val parsed = Json.parseToJsonElement(json).jsonObject
+        assertTrue(parsed.getValue("isAndroid").jsonPrimitive.boolean)
+        assertTrue(parsed.getValue("safeTopDp").jsonPrimitive.content == "32")
+        assertTrue(parsed.getValue("safeBottomDp").jsonPrimitive.content == "16")
     }
 }

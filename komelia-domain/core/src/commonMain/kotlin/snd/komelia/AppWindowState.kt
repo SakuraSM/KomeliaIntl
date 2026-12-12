@@ -8,6 +8,7 @@ interface AppWindowState {
     val supportsKeepScreenOn: Boolean get() = false
 
     fun setFullscreen(enabled: Boolean, hideNavigationBar: Boolean = false)
+    fun setStatusBarLightAppearance(isLightBackground: Boolean) {}
     fun setKeepScreenOn(enabled: Boolean) {}
     fun setScreenBrightness(brightness: Float?) {}
     fun setVolumeKeyHandler(handler: ((isVolumeUp: Boolean) -> Boolean)?) {}

@@ -1,12 +1,21 @@
 package snd.komelia.ui.reader
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalDensity
 import snd.komelia.ui.LocalKomeliaMotion
+import snd.komelia.ui.LocalTheme
+import snd.komelia.ui.Theme
 import snd.komelia.ui.common.components.LocalSurfaceAppearance
 import snd.komelia.ui.reader.epub.EpubChromeAppearance
+import kotlin.math.roundToInt
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.collectAsState
@@ -49,6 +58,7 @@ class EpubScreen(
     @Transient
     private val book: KomeliaBook? = null,
     private var initialChapterHref: String? = null,
+    private var initialAnnotationId: String? = null,
 ) : Screen {
 
     private var sessionId: String? = newReaderSessionId()
@@ -75,6 +85,17 @@ class EpubScreen(
         val reducedMotion = LocalKomeliaMotion.current.isReducedMotion
         val mac = LocalMacOS.current
         val android = snd.komelia.ui.LocalPlatform.current == snd.komelia.ui.platform.PlatformType.MOBILE
+        val density = LocalDensity.current
+        val displaySettings = vm.displaySettings.collectAsState().value
+        val statusBarTopPx = WindowInsets.statusBars.getTop(density)
+        val cutoutTopPx = WindowInsets.displayCutout.getTop(density)
+        val navBottomPx = WindowInsets.navigationBars.getBottom(density)
+        val safeTopDp = if (android) {
+            (maxOf(statusBarTopPx, cutoutTopPx) / density.density).roundToInt() + displaySettings.topSpacingDp
+        } else 0
+        val safeBottomDp = if (android) {
+            (navBottomPx / density.density).roundToInt()
+        } else 0
         SideEffect {
             vm.chromeAppearance.value = EpubChromeAppearance(
                 surfaceStyle = appearance.style,
@@ -84,11 +105,14 @@ class EpubScreen(
                 renderingSupported = appearance.renderingSupported,
                 isMacOS = mac,
                 isAndroid = android,
+                safeTopDp = safeTopDp,
+                safeBottomDp = safeBottomDp,
             )
         }
         LaunchedEffect(bookId) {
-            vm.initialize(navigator, initialChapterHref)
+            vm.initialize(navigator, initialChapterHref, initialAnnotationId)
             initialChapterHref = null
+            initialAnnotationId = null
             val state = vm.state.value
             if (state is LoadState.Success) {
                 val book = state.value.book.value
@@ -101,15 +125,37 @@ class EpubScreen(
         val state = vm.state.collectAsState().value
         val reader = (state as? LoadState.Success)?.value
         val readerState = reader?.state?.collectAsState()?.value
-        val displaySettings = vm.displaySettings.collectAsState().value
+        val readerBackgroundColor = reader?.backgroundColor?.collectAsState()?.value
         val keepScreenOn = vm.readerKeepScreenOn.collectAsState().value
         val screenBrightness = vm.readerScreenBrightness.collectAsState().value
         val windowState = LocalWindowState.current
+        val appTheme = LocalTheme.current
         ReaderDisplayEffect(
             windowState = windowState,
             keepScreenOn = keepScreenOn,
             screenBrightness = screenBrightness,
         )
+        DisposableEffect(windowState, android, displaySettings.immersiveMode) {
+            if (android) {
+                windowState.setFullscreen(
+                    enabled = displaySettings.immersiveMode,
+                    hideNavigationBar = displaySettings.immersiveMode,
+                )
+            }
+            onDispose {
+                if (android) windowState.setFullscreen(false)
+            }
+        }
+        DisposableEffect(windowState, readerBackgroundColor, appTheme, android) {
+            if (android && readerBackgroundColor != null) {
+                windowState.setStatusBarLightAppearance(readerBackgroundColor.luminance() > 0.5f)
+            }
+            onDispose {
+                if (android) {
+                    windowState.setStatusBarLightAppearance(appTheme.type == Theme.ThemeType.LIGHT)
+                }
+            }
+        }
         DisposableEffect(windowState, reader, displaySettings.volumeKeysNavigation) {
             if (reader != null && displaySettings.volumeKeysNavigation) {
                 windowState.setVolumeKeyHandler { isVolumeUp ->

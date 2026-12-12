@@ -221,11 +221,16 @@
       </div>
     </v-fade-transition>
 
-    <div id="D2Reader-Container" style="height: 100vh" :class="appearanceClass('bg')">
+    <div
+        id="D2Reader-Container"
+        class="komelia-d2-container"
+        :class="appearanceClass('bg')"
+        :style="{'--komelia-micro-header-gap': immersionState.statusBarEnabled ? '24px' : '0px'}"
+    >
       <main
           tabindex=-1
           id="iframe-wrapper"
-          style="height: 100vh"
+          class="komelia-iframe-wrapper"
           :style="readerContainerMotionStyle"
           @click="clickThrough"
           @touchstart="touchStart"
@@ -337,70 +342,19 @@
       </div>
     </div>
 
-    <v-dialog v-model="noteDialogOpen" max-width="520">
-      <v-card v-if="editingAnnotation" :theme="chromeTheme" data-komelia-chrome data-komelia-popup>
-        <v-card-title class="d-flex align-center justify-space-between">
-          <span>{{ t('epubreader.study.edit_note_title') }}</span>
-          <v-btn icon variant="text" :aria-label="t('common.close')" @click="noteDialogOpen = false">
-            <v-icon :icon="mdiClose"/>
-          </v-btn>
-        </v-card-title>
-        <v-card-text>
-          <blockquote class="komelia-dialog-quote" :style="{borderColor: noteDraftColor}">
-            {{ editingAnnotation.quoteText }}
-          </blockquote>
-          <div class="d-flex flex-wrap align-center justify-space-between ga-3 my-3">
-            <div class="komelia-color-row">
-              <button
-                  v-for="swatch in ANNOTATION_COLORS"
-                  :key="swatch.value"
-                  type="button"
-                  class="komelia-color-swatch"
-                  :class="{active: noteDraftColor === swatch.value}"
-                  :style="{backgroundColor: swatch.value}"
-                  :aria-label="swatch.label"
-                  @click="noteDraftColor = swatch.value"
-              />
-            </div>
-            <v-btn-toggle mandatory v-model="noteDraftStyle" density="compact" variant="tonal">
-              <v-btn v-for="styleOpt in ANNOTATION_STYLES" :key="styleOpt" :value="styleOpt" size="small">
-                {{ t(`epubreader.study.style_${styleOpt}`) }}
-              </v-btn>
-            </v-btn-toggle>
-          </div>
-          <v-textarea
-              v-model="noteDraftText"
-              :label="t('epubreader.study.note_label')"
-              :placeholder="t('epubreader.study.note_placeholder')"
-              rows="3"
-              variant="outlined"
-              hide-details
-          />
-          <div v-if="noteShowCard && noteQuoteCardUrl" class="mt-3 text-center">
-            <img :src="noteQuoteCardUrl" :alt="t('epubreader.study.quote_card')" style="max-width: 100%; max-height: 240px; height: auto; border-radius: 10px;"/>
-            <div class="mt-2">
-              <v-btn size="small" variant="tonal" :prepend-icon="mdiDownload" @click="downloadQuoteCardPng">
-                {{ t('epubreader.study.download_quote_card') }}
-              </v-btn>
-            </div>
-          </div>
-        </v-card-text>
-        <v-card-actions class="flex-wrap ga-1 px-4 pb-4">
-          <v-btn size="small" variant="text" :prepend-icon="mdiImage" @click="noteShowCard = !noteShowCard">
-            {{ t('epubreader.study.quote_card') }}
-          </v-btn>
-          <v-btn size="small" variant="text" :prepend-icon="mdiContentCopy" @click="copyTextWithToast(editingAnnotation.quoteText)">
-            {{ t('epubreader.study.copy') }}
-          </v-btn>
-          <v-btn v-if="!noteIsNew" size="small" variant="text" color="error" :prepend-icon="mdiDelete" @click="deleteEditingAnnotation">
-            {{ t('epubreader.study.delete') }}
-          </v-btn>
-          <v-spacer/>
-          <v-btn variant="text" @click="noteDialogOpen = false">{{ t('epubreader.study.cancel') }}</v-btn>
-          <v-btn color="primary" variant="flat" @click="saveNoteDialog">{{ t('epubreader.study.save') }}</v-btn>
-        </v-card-actions>
-      </v-card>
-    </v-dialog>
+    <annotation-note-dialog
+        v-model="noteDialogOpen"
+        :annotation="editingAnnotation"
+        :is-new="noteIsNew"
+        :book-title="book?.metadata?.title || ''"
+        :card-theme="noteCardTheme"
+        :initial-show-card="noteShowCard"
+        @save="saveNoteDialog"
+        @delete="deleteAnnotation"
+        @copy-quote="copyTextWithToast"
+        @share-image="shareQuoteCardImage"
+        @save-image="saveQuoteCardImage"
+    />
 
     <reader-settings-sheet
         v-model="showSettings"
@@ -425,10 +379,11 @@
 
     <v-snackbar
         v-model="notification.enabled"
-        centered
+        location="top"
+        :z-index="2600"
         :timeout="notification.timeout"
     >
-      <p class="text-h6 text-center ma-0">
+      <p class="text-body-1 text-center ma-0">
         {{ notification.message }}
       </p>
     </v-snackbar>
@@ -455,6 +410,7 @@ import EpubReaderToolbar from '@/components/EpubReaderToolbar.vue'
 import {flattenToc} from '@/functions/toc'
 import ShortcutHelpDialog from '@/components/ShortcutHelpDialog.vue'
 import ReaderSettingsSheet from '@/components/ReaderSettingsSheet.vue'
+import AnnotationNoteDialog from '@/components/AnnotationNoteDialog.vue'
 import {navigateChapterAtScrollBoundary, setupChapterScrollNavigation} from '@/functions/chapterScrollNavigation'
 import {BookSiblingState, BookSiblings, SiblingStatus} from '@/functions/bookSiblingState'
 import {createR2Progression, r2ProgressionToReadingPosition} from '@/functions/readium'
@@ -470,6 +426,7 @@ import {
   applyIframeTypography,
   listenForIframeStudyEvents,
   renderIframeAnnotations,
+  resolveIframeChapterHref,
   type IframeSelectionInfo,
 } from '@/functions/iframeStudy'
 import {
@@ -482,7 +439,6 @@ import {
   ANNOTATION_COLORS,
   ANNOTATION_STYLES,
   normalizeChapterHref,
-  renderQuoteCardDataUrl,
   type AnnotationStyle,
 } from '../../../shared/annotation-utils.mjs'
 import {
@@ -497,7 +453,6 @@ import {
   mdiClose,
   mdiContentCopy,
   mdiDelete,
-  mdiDownload,
   mdiEiffelTower,
   mdiExport,
   mdiFormatColorHighlight,
@@ -549,9 +504,6 @@ const activeHighlightStyle = ref<AnnotationStyle>('highlight')
 const noteDialogOpen = ref(false)
 const editingAnnotation = ref<KomgaReaderAnnotationDto | null>(null)
 const noteIsNew = ref(false)
-const noteDraftText = ref('')
-const noteDraftColor = ref('#facc15')
-const noteDraftStyle = ref<AnnotationStyle>('highlight')
 const noteShowCard = ref(false)
 const searchQuery = ref('')
 const searchIndexing = ref(false)
@@ -560,6 +512,9 @@ const publicationOrderHrefs = ref<string[]>([])
 const activeSearchHighlight = ref<string | undefined>()
 let cachedServerUrl = ''
 let indexedBookId = ''
+let pendingFocusAnnotationId: string | undefined
+let lastRenderedStudyDoc: Document | undefined
+let lastRenderedStudyHref = ''
 let removeStudyListeners: (() => void)[] = []
 const dragPreviewX = ref(0)
 const isDraggingHorizontal = ref(false)
@@ -617,24 +572,26 @@ const selectionToolbarStyle = computed(() => {
   return {left: `${left}px`, top: `${top}px`}
 })
 
-const noteQuoteCardUrl = computed(() => {
-  if (!noteShowCard.value || !editingAnnotation.value) return ''
-  const theme = appearance.value.includes('night') ? 'dark' : appearance.value.includes('sepia') ? 'sepia' : 'light'
-  return renderQuoteCardDataUrl({
-    quote: editingAnnotation.value.quoteText,
-    note: noteDraftText.value,
-    bookTitle: book.value?.metadata?.title || '',
-    chapterTitle: editingAnnotation.value.chapterTitle || progressionTitle.value || '',
-    theme,
-  })
-})
+const noteCardTheme = computed<'light' | 'sepia' | 'dark'>(() =>
+  appearance.value.includes('night') ? 'dark' : appearance.value.includes('sepia') ? 'sepia' : 'light',
+)
 
 function applyIframeStudyState(): void {
   const doc = getReaderContentDocument()
   if (!doc) return
   applyIframeTypography(doc, typographyState)
-  const href = currentLocation.value?.href || requestedChapterHref || ''
-  renderIframeAnnotations(doc, bookAnnotations.value, href, activeSearchHighlight.value)
+  const href = resolveIframeChapterHref({
+    d2LocatorHref: d2Reader.value?.currentLocator?.href,
+    documentBaseUri: doc.baseURI,
+    currentLocationHref: currentLocation.value?.href,
+    requestedChapterHref,
+  })
+  const focused = renderIframeAnnotations(doc, bookAnnotations.value, href, activeSearchHighlight.value, pendingFocusAnnotationId)
+  lastRenderedStudyDoc = doc
+  lastRenderedStudyHref = href
+  if (focused) {
+    pendingFocusAnnotationId = undefined
+  }
 }
 
 function attachIframeStudyListeners(): void {
@@ -710,9 +667,6 @@ function openSelectionNoteDialog(showCard: boolean): void {
   clearIframeSelection()
   editingAnnotation.value = draft
   noteIsNew.value = true
-  noteDraftText.value = ''
-  noteDraftColor.value = draft.color
-  noteDraftStyle.value = draft.style
   noteShowCard.value = showCard
   noteDialogOpen.value = true
 }
@@ -721,22 +675,19 @@ function openEditNoteDialog(annotation: KomgaReaderAnnotationDto): void {
   clearIframeSelection()
   editingAnnotation.value = annotation
   noteIsNew.value = false
-  noteDraftText.value = annotation.noteText || ''
-  noteDraftColor.value = annotation.color || '#facc15'
-  noteDraftStyle.value = annotation.style || 'highlight'
   noteShowCard.value = false
   noteDialogOpen.value = true
 }
 
-async function saveNoteDialog(): Promise<void> {
+async function saveNoteDialog(payload: {noteText: string, color: string, style: AnnotationStyle}): Promise<void> {
   if (!editingAnnotation.value) return
-  activeHighlightColor.value = noteDraftColor.value
-  activeHighlightStyle.value = noteDraftStyle.value
+  activeHighlightColor.value = payload.color
+  activeHighlightStyle.value = payload.style
   const updated = await externalFunctions.upsertBookAnnotation({
     ...editingAnnotation.value,
-    noteText: noteDraftText.value.trim(),
-    color: noteDraftColor.value,
-    style: noteDraftStyle.value,
+    noteText: payload.noteText,
+    color: payload.color,
+    style: payload.style,
     updatedAt: Date.now(),
   })
   bookAnnotations.value = updated
@@ -757,11 +708,6 @@ async function deleteAnnotation(annotation: KomgaReaderAnnotationDto): Promise<v
   sendNotification(t('epubreader.study.highlight_deleted'), 1800)
 }
 
-async function deleteEditingAnnotation(): Promise<void> {
-  if (!editingAnnotation.value) return
-  await deleteAnnotation(editingAnnotation.value)
-}
-
 async function copyTextWithToast(text: string): Promise<void> {
   const ok = await externalFunctions.copyReaderText(text).catch(() => false)
   if (ok) sendNotification(t('epubreader.study.copied'), 1500)
@@ -773,14 +719,30 @@ async function copyCurrentSelection(): Promise<void> {
   if (text) await copyTextWithToast(text)
 }
 
-function downloadQuoteCardPng(): void {
-  if (!noteQuoteCardUrl.value) return
-  const link = document.createElement('a')
-  link.href = noteQuoteCardUrl.value
-  link.download = `${(book.value?.metadata?.title || 'quote').slice(0, 24)}-card.png`
-  document.body.appendChild(link)
-  link.click()
-  document.body.removeChild(link)
+async function shareQuoteCardImage(payload: {dataUrl: string, fileName: string}): Promise<void> {
+  const result = await externalFunctions.shareReaderImage(payload.dataUrl, payload.fileName)
+  if (result === 'shared') sendNotification(t('epubreader.study.share_opened'), 1800)
+  else if (result === 'saved') sendNotification(t('epubreader.study.image_saved'), 1800)
+  else if (result === 'failed') sendNotification(t('epubreader.study.share_failed'), 1800)
+}
+
+let savingQuoteCard = false
+
+async function saveQuoteCardImage(payload: {dataUrl: string, fileName: string}): Promise<void> {
+  if (savingQuoteCard) return
+  if (!payload.dataUrl) {
+    sendNotification(t('epubreader.study.save_failed'), 1800)
+    return
+  }
+  savingQuoteCard = true
+  try {
+    const saved = await externalFunctions.saveReaderImage(payload.dataUrl, payload.fileName)
+    if (saved) sendNotification(t('epubreader.study.image_saved'), 1800)
+  } catch {
+    sendNotification(t('epubreader.study.save_failed'), 1800)
+  } finally {
+    savingQuoteCard = false
+  }
 }
 
 async function exportBookMarkdown(): Promise<void> {
@@ -806,10 +768,14 @@ function goToAnnotation(annotation: KomgaReaderAnnotationDto): void {
   showToc.value = false
   showToolbars.value = false
   activeSearchHighlight.value = annotation.quoteText
+  pendingFocusAnnotationId = annotation.id
   const targetHref = resolveReaderResourceHref(annotation.chapterHref)
   if (!targetHref) return
   jumpReturnTarget.value = jumpHistory.recordJump(currentLocation.value, targetHref)
   requestedChapterHref = targetHref
+  if (normalizeChapterHref(currentLocation.value?.href || '') === normalizeChapterHref(targetHref)) {
+    applyIframeStudyState()
+  }
   void Promise.resolve(d2Reader.value.goTo({
     href: targetHref,
     locations: {progression: 0} as Locations,
@@ -1328,8 +1294,13 @@ const navigationClick = computed({
 })
 
 
+function handleViewportResize(): void {
+  void refreshChromeAppearance().catch(() => {})
+}
+
 onBeforeUnmount(() => {
   window.removeEventListener('pagehide', disposeReaderNavigation)
+  window.removeEventListener('resize', handleViewportResize)
   disposeReaderNavigation()
   d2Reader.value.stop?.()
 })
@@ -1354,12 +1325,16 @@ function disposeReaderNavigation(): void {
 
 onMounted(async () => {
   window.addEventListener('pagehide', disposeReaderNavigation)
+  window.addEventListener('resize', handleViewportResize)
   stopNativeExit = watchNativeExit({
     waitForRequest: async () => (await window.waitForReaderExit()).result,
     leave: async () => { if (footnoteTrigger.value) closeFootnote(); else await closeBook() },
     onError: error => console.warn('EPUB Back listener ended', error),
   })
-  void externalFunctions.getReaderImmersionState().then(state => Object.assign(immersionState, state)).catch(() => {})
+  await Promise.all([
+    refreshChromeAppearance().catch(() => {}),
+    externalFunctions.getReaderImmersionState().then(state => Object.assign(immersionState, state)).catch(() => {}),
+  ])
   void externalFunctions.getEpubTypographySettings().then(state => {
     Object.assign(typographyState, state)
     applyIframeStudyState()
@@ -1635,6 +1610,9 @@ async function setupState(currentBookId: string): Promise<void> {
   jumpHistory.reset()
   jumpReturnTarget.value = null
   activeSearchHighlight.value = undefined
+  pendingFocusAnnotationId = undefined
+  lastRenderedStudyDoc = undefined
+  lastRenderedStudyHref = ''
   indexedBookId = ''
   indexedChapterSources.value = []
   searchQuery.value = ''
@@ -1653,7 +1631,12 @@ async function setupState(currentBookId: string): Promise<void> {
 async function loadPublication(currentBookId: string, loadGeneration: number) {
   siblingState.reset(currentBookId)
   bookId.value = currentBookId
-  bookAnnotations.value = await externalFunctions.getBookAnnotations().catch(() => [])
+  const [loadedAnnotations, initialFocusId] = await Promise.all([
+    externalFunctions.getBookAnnotations().catch(() => []),
+    externalFunctions.consumeInitialAnnotationId().catch(() => null),
+  ])
+  bookAnnotations.value = loadedAnnotations
+  pendingFocusAnnotationId = initialFocusId || undefined
   book.value = await externalFunctions.bookGet(currentBookId)
   series.value = await externalFunctions.getOneSeries(book.value.seriesId)
 
@@ -1667,6 +1650,7 @@ async function loadPublication(currentBookId: string, loadGeneration: number) {
   let initialLocation: ReadingPosition | undefined = undefined
   if (progression != undefined) {
     initialLocation = r2ProgressionToReadingPosition(currentBookId, progression)
+    requestedChapterHref = initialLocation?.href
   }
 
 // parse query params to get context and contextId
@@ -1770,6 +1754,7 @@ async function loadPublication(currentBookId: string, loadGeneration: number) {
   tocs.toc = d2Reader.value.tableOfContents
   tocs.landmarks = d2Reader.value.landmarks
   tocs.pageList = d2Reader.value.pageList
+  applyIframeStudyState()
 
 }
 
@@ -1875,6 +1860,11 @@ function updateCurrentLocation(location: Locator): Promise<Locator> {
   markProgress(location)
   currentLocation.value = location
   jumpReturnTarget.value = jumpHistory.onLocationObserved(location)
+  const doc = getReaderContentDocument()
+  const nextHref = normalizeChapterHref(location.href || '')
+  if (doc && (lastRenderedStudyDoc !== doc || lastRenderedStudyHref !== nextHref || !!pendingFocusAnnotationId)) {
+    applyIframeStudyState()
+  }
   return new Promise(function (resolve, _) {
     resolve(location)
   })
@@ -2092,6 +2082,18 @@ async function markProgress(location: Locator) {
   }
 }
 
+.komelia-d2-container {
+  height: 100vh;
+  height: 100dvh;
+  box-sizing: border-box;
+  padding-top: calc(var(--komelia-safe-top, env(safe-area-inset-top, 0px)) + var(--komelia-micro-header-gap, 0px));
+  padding-bottom: var(--komelia-safe-bottom, env(safe-area-inset-bottom, 0px));
+}
+
+.komelia-iframe-wrapper {
+  height: 100%;
+}
+
 .komelia-micro-status {
   position: fixed;
   inset: 0;
@@ -2101,7 +2103,7 @@ async function markProgress(location: Locator) {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding: calc(env(safe-area-inset-top, 0px) + 6px) 14px calc(env(safe-area-inset-bottom, 0px) + 6px);
+  padding: calc(var(--komelia-safe-top, env(safe-area-inset-top, 0px)) + 4px) 14px calc(var(--komelia-safe-bottom, env(safe-area-inset-bottom, 0px)) + 6px);
   font-size: 11px;
   line-height: 1.25;
   font-variant-numeric: tabular-nums;
@@ -2277,17 +2279,6 @@ async function markProgress(location: Locator) {
 
 .komelia-sel-btn:hover {
   background: rgba(255, 255, 255, 0.16);
-}
-
-.komelia-dialog-quote {
-  border-left: 4px solid #facc15;
-  padding: 8px 12px;
-  border-radius: 8px;
-  background: rgba(148, 163, 184, 0.12);
-  font-size: 0.9rem;
-  line-height: 1.5;
-  max-height: 120px;
-  overflow-y: auto;
 }
 
 .komelia-note-item {

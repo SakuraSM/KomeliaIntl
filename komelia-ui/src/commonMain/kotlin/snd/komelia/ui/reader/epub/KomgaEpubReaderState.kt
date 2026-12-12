@@ -20,6 +20,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import org.jetbrains.compose.resources.ExperimentalResourceApi
 import snd.komelia.AppWindowState
+import snd.komelia.image.PageShareService
 import snd.komelia.komga.api.KomgaBookApi
 import snd.komelia.komga.api.KomgaReadListApi
 import snd.komelia.komga.api.KomgaSeriesApi
@@ -64,6 +65,8 @@ class KomgaEpubReaderState(
     private val bookSiblingsContext: BookSiblingsContext,
     private val chromeAppearance: StateFlow<EpubChromeAppearance> = MutableStateFlow(EpubChromeAppearance()),
     private val consumeInitialChapter: () -> String? = { null },
+    private val consumeInitialAnnotationId: () -> String? = { null },
+    private val consumeFocusAnnotationId: () -> String? = { null },
     private val readImmersionState: () -> EpubImmersionState = {
         EpubImmersionState(
             keepScreenOn = false,
@@ -88,6 +91,7 @@ class KomgaEpubReaderState(
         )
     },
     private val applyTypographyPatch: suspend (EpubTypographyPatch) -> EpubTypographyState = { readTypographyState() },
+    private val pageShareService: PageShareService? = null,
 ) : EpubReaderState {
     override val state = MutableStateFlow<LoadState<Unit>>(Uninitialized)
     override val book = MutableStateFlow(book)
@@ -108,11 +112,17 @@ class KomgaEpubReaderState(
     override suspend fun initialize(navigator: Navigator) {
         isClosed.value = false
         this.navigator.value = navigator
-        if (platformType == PlatformType.MOBILE) windowState.setFullscreen(true, hideNavigationBar = displaySettings.value.immersiveMode)
+        if (platformType == PlatformType.MOBILE) {
+            val immersive = displaySettings.value.immersiveMode
+            windowState.setFullscreen(immersive, hideNavigationBar = immersive)
+        }
         if (state.value !is Uninitialized) return
 
         state.value = LoadState.Loading
         try {
+            runCatching { epubSettingsRepository.getKomgaReaderSettings() }.getOrNull()?.let {
+                backgroundColor.value = komgaReaderBackground(it)
+            }
             Res.getUri("files/komga.html")
             if (book.value == null) book.value = bookApi.getOne(bookId.value)
             state.value = LoadState.Success(Unit)
@@ -226,6 +236,8 @@ class KomgaEpubReaderState(
             windowState = windowState,
             readTypographyState = readTypographyState,
             applyTypographyPatch = applyTypographyPatch,
+            pageShareService = pageShareService,
+            consumeInitialAnnotationId = consumeFocusAnnotationId,
         )
         bindActive<Unit, String>(webview, session, "bookId") {
             bookId.value.value
@@ -242,8 +254,15 @@ class KomgaEpubReaderState(
         bindActive(webview, session, "bookGetProgression") { bookId: KomgaBookId ->
             val saved = bookApi.getReadiumProgression(bookId)
             val chapter = consumeInitialChapter()
-            (if (chapter == null) saved else chapterStartProgression(chapter, saved))
-                ?.let { progressionToWebview(it) }
+            val annotationId = consumeInitialAnnotationId()
+            val targetAnnotation = annotationId?.let { id ->
+                annotationRepository.getByBook(bookId.value).firstOrNull { it.id == id }
+            }
+            when {
+                targetAnnotation != null -> annotationStartProgression(targetAnnotation, saved)
+                chapter != null -> chapterStartProgression(chapter, saved)
+                else -> saved
+            }?.let { progressionToWebview(it) }
         }
 
         @Serializable

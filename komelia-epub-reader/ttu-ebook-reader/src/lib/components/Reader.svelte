@@ -195,10 +195,13 @@
   let activeHighlightColor = $state(DEFAULT_READER_HIGHLIGHT_COLOR);
   let activeHighlightStyle: ReaderAnnotationStyle = $state(DEFAULT_READER_ANNOTATION_STYLE);
   let noteEditorState: {annotation: ReaderAnnotation; isNew: boolean; showCard: boolean} | undefined = $state();
+  let pendingInitialAnnotationId = $state<string | null>(null);
+  let preloadedAnnotationsBookId = '';
   let rawSearchQuery = $state('');
   let searchQuery = $state('');
   let activeSearchResultId: string | undefined = $state();
   let readerToastMessage = $state('');
+  let savingQuoteCard = false;
   const jumpHistory = new TtuJumpHistory();
   let jumpReturnTarget: number | null = $state(null);
   let skipNextJumpObservation = false;
@@ -214,7 +217,21 @@
     let bookData: BookData | undefined;
     try {
       bookData = await externalFunctions.getBookData();
-      fullscreenAvailable = await externalFunctions.isFullscreenAvailable()
+      const [, initialFocusId, fsAvailable] = await Promise.all([
+        bookData?.id
+          ? loadStudyAnnotations(bookData.id).then((items) => {
+              preloadedAnnotationsBookId = bookData!.id;
+              return items;
+            }).catch((error) => {
+              logger.warn(error);
+              return [];
+            })
+          : Promise.resolve([]),
+        externalFunctions.consumeInitialAnnotationId().catch(() => null),
+        externalFunctions.isFullscreenAvailable(),
+      ]);
+      pendingInitialAnnotationId = initialFocusId;
+      fullscreenAvailable = fsAvailable;
 
     } catch (error: any) {
       const message = t('Error loading book: {message}', {message: error.message});
@@ -340,6 +357,9 @@
   const textSelector$ = fromEvent(document, 'selectionchange').pipe(
     debounceTime(200),
     tap(() => {
+      if (noteEditorState) {
+        return;
+      }
       const currentSelected = window.getSelection()?.toString() || '';
 
       if (!currentSelected && lastSelectedRangeWasEmpty) {
@@ -414,9 +434,17 @@
   let activeSearchResult = $derived(searchResults.find((result) => result.id === activeSearchResultId));
 
   $effect(() => {
-    if (currentBookId) {
+    if (currentBookId && currentBookId !== preloadedAnnotationsBookId) {
+      preloadedAnnotationsBookId = currentBookId;
       void loadStudyAnnotations(currentBookId).catch((error) => logger.warn(error));
     }
+  });
+
+  $effect(() => {
+    void refreshChromeAppearance().catch(() => {});
+    const onResize = () => { void refreshChromeAppearance().catch(() => {}); };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
   });
 
   $effect(() => {
@@ -814,6 +842,13 @@
   }
 
   function onKeydown(ev: KeyboardEvent) {
+    if (noteEditorState) {
+      if (ev.key === 'Escape') {
+        ev.preventDefault();
+        noteEditorState = undefined;
+      }
+      return;
+    }
     if (ev.defaultPrevented || dialogManager.dialogs$.getValue()[0]?.component === FootnoteDialog) return;
     if (ev.key === 'Escape') {
       showHeader = false;
@@ -1056,6 +1091,30 @@
       showReaderToast(t('Copied'));
     } catch {
       showReaderToast(t('Copy failed'));
+    }
+  }
+
+  async function handleShareQuoteCard(dataUrl: string, fileName: string) {
+    const result = await externalFunctions.shareReaderImage(dataUrl, fileName);
+    if (result === 'shared') showReaderToast(t('Share opened'));
+    else if (result === 'saved') showReaderToast(t('Image saved'));
+    else if (result === 'failed') showReaderToast(t('Share failed'));
+  }
+
+  async function handleSaveQuoteCard(dataUrl: string, fileName: string) {
+    if (savingQuoteCard) return;
+    if (!dataUrl) {
+      showReaderToast(t('Save failed'));
+      return;
+    }
+    savingQuoteCard = true;
+    try {
+      const saved = await externalFunctions.saveReaderImage(dataUrl, fileName);
+      if (saved) showReaderToast(t('Image saved'));
+    } catch {
+      showReaderToast(t('Save failed'));
+    } finally {
+      savingQuoteCard = false;
     }
   }
 
@@ -1502,10 +1561,29 @@
         htmlContent={$bookData$.htmlContent}
         {exploredCharCount}
         chineseConversion={$typographyState$.chineseConversion}
+        focusAnnotationId={pendingInitialAnnotationId}
+        onFocusAnnotationHandled={() => {
+          pendingInitialAnnotationId = null;
+        }}
     />
     {$initBookmarkData$ ?? ''}
     {$setWritingMode$ ?? ''}
     {$textSelector$ ?? ''}
+  {/if}
+
+  {#if $viewMode$ === ViewMode.Continuous && $backgroundColor$}
+    <div
+        class="komelia-safe-veil komelia-safe-veil-top writing-horizontal-tb pointer-events-none fixed inset-x-0 top-0 z-[4]"
+        class:has-micro={$immersionState$.statusBarEnabled && !showHeader && !$tocIsOpen$ && bookCharCount > 0}
+        style:--komelia-reader-paper={$backgroundColor$}
+        aria-hidden="true"
+    ></div>
+    <div
+        class="komelia-safe-veil komelia-safe-veil-bottom writing-horizontal-tb pointer-events-none fixed inset-x-0 bottom-0 z-[4]"
+        class:has-micro={$immersionState$.statusBarEnabled && !showFooter && !$tocIsOpen$ && bookCharCount > 0}
+        style:--komelia-reader-paper={$backgroundColor$}
+        aria-hidden="true"
+    ></div>
   {/if}
 
   {#if $immersionState$.statusBarEnabled && !showHeader && !showFooter && !$tocIsOpen$ && bookCharCount > 0}
@@ -1591,13 +1669,15 @@
         onSave={handleSaveNoteModal}
         onDelete={noteEditorState.isNew ? undefined : () => noteEditorState && handleAnnotationDelete(noteEditorState.annotation)}
         onCopyQuote={(text) => void copyTextFeedback(text)}
+        onShareImage={(dataUrl, fileName) => void handleShareQuoteCard(dataUrl, fileName)}
+        onSaveImage={(dataUrl, fileName) => void handleSaveQuoteCard(dataUrl, fileName)}
         onClose={() => (noteEditorState = undefined)}
     />
   {/if}
 
   {#if readerToastMessage}
     <div
-        class="writing-horizontal-tb fixed left-1/2 top-16 z-[75] -translate-x-1/2 rounded-full bg-slate-950/88 px-4 py-2 text-sm font-medium text-white shadow-xl shadow-black/25 backdrop-blur-md"
+        class="komelia-reader-toast rounded-full px-4 py-2 text-sm font-medium shadow-xl shadow-black/25 backdrop-blur-md"
         role="status"
         aria-live="polite"
     >
@@ -1665,11 +1745,35 @@
 />
 
 <style>
+  .komelia-safe-veil-top {
+    height: var(--komelia-safe-top, env(safe-area-inset-top, 0px));
+    background: var(--komelia-reader-paper, transparent);
+  }
+  .komelia-safe-veil-top.has-micro {
+    height: calc(var(--komelia-safe-top, env(safe-area-inset-top, 0px)) + 28px);
+    background: linear-gradient(
+      to bottom,
+      var(--komelia-reader-paper, transparent) calc(100% - 8px),
+      transparent
+    );
+  }
+  .komelia-safe-veil-bottom {
+    height: var(--komelia-safe-bottom, env(safe-area-inset-bottom, 0px));
+    background: var(--komelia-reader-paper, transparent);
+  }
+  .komelia-safe-veil-bottom.has-micro {
+    height: calc(var(--komelia-safe-bottom, env(safe-area-inset-bottom, 0px)) + 28px);
+    background: linear-gradient(
+      to top,
+      var(--komelia-reader-paper, transparent) calc(100% - 8px),
+      transparent
+    );
+  }
   .komelia-micro-status {
     display: flex;
     flex-direction: column;
     justify-content: space-between;
-    padding: calc(env(safe-area-inset-top, 0px) + 6px) 14px calc(env(safe-area-inset-bottom, 0px) + 26px);
+    padding: calc(var(--komelia-safe-top, env(safe-area-inset-top, 0px)) + 4px) 14px calc(var(--komelia-safe-bottom, env(safe-area-inset-bottom, 0px)) + 6px);
     font-size: 11px;
     line-height: 1.25;
     font-variant-numeric: tabular-nums;
@@ -1729,5 +1833,18 @@
     color: rgba(244, 247, 251, 0.72);
     cursor: pointer;
     border-radius: 999px;
+  }
+  .komelia-reader-toast {
+    position: fixed;
+    left: 50%;
+    transform: translateX(-50%);
+    top: calc(var(--komelia-safe-top, env(safe-area-inset-top, 0px)) + 16px);
+    z-index: 2600;
+    background: rgba(15, 23, 42, 0.92);
+    color: #f8fafc;
+    max-width: calc(100vw - 32px);
+    text-align: center;
+    writing-mode: horizontal-tb;
+    pointer-events: none;
   }
 </style>

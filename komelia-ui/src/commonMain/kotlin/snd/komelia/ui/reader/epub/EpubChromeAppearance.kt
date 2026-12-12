@@ -14,4 +14,6 @@ data class EpubChromeAppearance(
     val renderingSupported: Boolean = true,
     val isMacOS: Boolean = false,
     val isAndroid: Boolean = false,
+    val safeTopDp: Int = 0,
+    val safeBottomDp: Int = 0,
 )

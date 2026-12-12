@@ -2,7 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { convertChineseText, applyChineseConversionToRoot } from '../chinese-convert.mjs';
 import { buildTypographyCss, normalizeTypographyState } from '../typography.mjs';
-import { normalizeChapterHref, ANNOTATION_COLORS, ANNOTATION_STYLES } from '../annotation-utils.mjs';
+import {
+  normalizeChapterHref,
+  ANNOTATION_COLORS,
+  ANNOTATION_STYLES,
+  QUOTE_CARD_THEMES,
+  renderQuoteCardToCanvas,
+} from '../annotation-utils.mjs';
 
 test('convertChineseText handles literary CJK and contextual phrases while preserving codepoint length', () => {
   const simplified = '清晨我发现她梳理着长发，在台湾的窗台边翻开旧日历与笔记，觉得世界安静极了。';
@@ -102,4 +108,45 @@ test('annotation-utils normalizes Komga and TTU chapter hrefs consistently', () 
   );
   assert.equal(ANNOTATION_COLORS.length, 5);
   assert.deepEqual(ANNOTATION_STYLES, ['highlight', 'underline', 'wavy']);
+  assert.deepEqual(QUOTE_CARD_THEMES, ['light', 'sepia', 'dark']);
+});
+
+test('renderQuoteCardToCanvas draws onto an existing canvas with accent color and zero base64 roundtrip', () => {
+  const calls = [];
+  const ctx = {
+    font: '',
+    fillStyle: '',
+    strokeStyle: '',
+    lineWidth: 1,
+    textAlign: 'left',
+    measureText: (txt) => ({ width: String(txt).length * 14 }),
+    setTransform: (...args) => calls.push(['setTransform', ...args]),
+    fillRect: (...args) => calls.push(['fillRect', ...args]),
+    fillText: (txt, x, y) => calls.push(['fillText', txt, x, y]),
+    beginPath: () => {},
+    roundRect: () => {},
+    rect: () => {},
+    moveTo: () => {},
+    lineTo: () => {},
+    fill: () => calls.push(['fill', ctx.fillStyle]),
+    stroke: () => {},
+  };
+  const canvas = { width: 0, height: 0, getContext: () => ctx };
+
+  const dims = renderQuoteCardToCanvas(canvas, {
+    quote: '沿着通往崖顶的石阶往上走，风声会先于海浪抵达耳边。',
+    note: '很克制的开篇意象。',
+    bookTitle: '雾港诗选',
+    chapterTitle: '其二 石阶与风信旗',
+    theme: 'sepia',
+    accentColor: '#60a5fa',
+  });
+
+  assert.equal(dims.width, 720);
+  assert.ok(dims.height >= 460);
+  assert.equal(canvas.width, 1440);
+  assert.equal(canvas.height, dims.height * 2);
+  assert.ok(calls.some((entry) => entry[0] === 'fill' && entry[1] === '#60a5fa'));
+  assert.ok(calls.some((entry) => entry[0] === 'fillText' && String(entry[1]).includes('很克制的开篇意象')));
+  assert.ok(calls.some((entry) => entry[0] === 'fillText' && entry[1] === 'Komelia Reader'));
 });

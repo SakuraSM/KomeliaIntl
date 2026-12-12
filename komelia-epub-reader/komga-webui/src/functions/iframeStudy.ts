@@ -113,14 +113,34 @@ function findRangeByNormalizedText(body: Element, needle: string): Range | undef
   return range
 }
 
+export function resolveIframeChapterHref(sources: {
+  d2LocatorHref?: string
+  documentBaseUri?: string
+  currentLocationHref?: string
+  requestedChapterHref?: string
+}): string {
+  const candidates = [
+    sources.d2LocatorHref,
+    sources.documentBaseUri && sources.documentBaseUri.includes('/resource/') ? sources.documentBaseUri : undefined,
+    sources.currentLocationHref,
+    sources.requestedChapterHref,
+  ]
+  for (const candidate of candidates) {
+    const normalized = normalizeChapterHref(candidate || '')
+    if (normalized) return normalized
+  }
+  return ''
+}
+
 export function renderIframeAnnotations(
   frameDoc: Document | undefined,
   annotations: KomgaReaderAnnotationDto[],
   currentChapterHref: string,
   activeSearchText?: string,
-): void {
+  focusAnnotationId?: string,
+): boolean {
   const body = frameDoc?.body
-  if (!frameDoc || !body) return
+  if (!frameDoc || !body) return false
   clearIframeAnnotations(body)
 
   const targetHref = normalizeChapterHref(currentChapterHref)
@@ -128,6 +148,7 @@ export function renderIframeAnnotations(
     .filter(item => normalizeChapterHref(item.chapterHref) === targetHref)
     .sort((a, b) => (b.startCharacter ?? 0) - (a.startCharacter ?? 0))
 
+  let focused = false
   for (const annotation of chapterMarks) {
     try {
       let range: Range | undefined
@@ -150,7 +171,7 @@ export function renderIframeAnnotations(
       }
       if (!range) continue
 
-      wrapRangeTextNodes(frameDoc, range, isLast => {
+      const created = wrapRangeTextNodes(frameDoc, range, isLast => {
         const mark = frameDoc.createElement('mark')
         mark.dataset.readerMarkId = annotation.id
         mark.dataset.readerMarkStyle = annotation.style || 'highlight'
@@ -163,6 +184,10 @@ export function renderIframeAnnotations(
         mark.style.setProperty('--reader-mark-color', annotation.color || '#facc15')
         return mark
       })
+      if (focusAnnotationId && annotation.id === focusAnnotationId && created.length > 0 && !activeSearchText?.trim()) {
+        created[0]?.scrollIntoView?.({block: 'center', inline: 'center'})
+        focused = true
+      }
     } catch {
       // Best-effort annotation overlay inside Readium iframe.
     }
@@ -183,6 +208,7 @@ export function renderIframeAnnotations(
       // Ignore non-extractable search span
     }
   }
+  return focused
 }
 
 export function computeIframeSelection(

@@ -2,13 +2,20 @@ package snd.komelia.ui.reader.epub
 
 import kotlinx.coroutines.test.runTest
 import snd.komelia.AppWindowState
+import snd.komelia.image.PageShareService
+import snd.komelia.image.SharedPageImage
 import snd.komelia.reader.InMemoryReaderAnnotationRepository
 import snd.komelia.reader.ReaderAnnotation
 import snd.komelia.reader.ReaderAnnotationStyle
 import snd.komelia.settings.model.ChineseConversionMode
 import snd.komelia.settings.model.EpubTextAlign
+import kotlin.io.encoding.Base64
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 private class RecordingClipboardWindowState : AppWindowState {
@@ -133,5 +140,114 @@ class EpubStudyBridgeTest {
 
         val afterDelete = controller.deleteBookAnnotation(EpubAnnotationDeleteRequest(id = "legacy-1"))
         assertEquals(listOf("new-1"), afterDelete.map { it.id })
+    }
+
+    @Test
+    fun shareAndSaveReaderImageDecodePngAndInvokeNativeHandlers() = runTest {
+        val samplePng = byteArrayOf(
+            0x89.toByte(),
+            0x50,
+            0x4E,
+            0x47,
+            0x0D,
+            0x0A,
+            0x1A,
+            0x0A,
+            0x00,
+            0x01,
+            0x02,
+            0x03,
+        )
+        val validDataUrl = "data:image/png;base64,${Base64.encode(samplePng)}"
+        val sharedImages = mutableListOf<SharedPageImage>()
+        val savedFiles = mutableListOf<Pair<String, ByteArray>>()
+        val controller = EpubStudyController(
+            bookIdProvider = { "book-1" },
+            bookTitleProvider = { "雾港诗选" },
+            annotationRepository = InMemoryReaderAnnotationRepository(),
+            windowState = RecordingClipboardWindowState(),
+            readTypographyState = {
+                EpubTypographyState(0.6f, false, 0f, EpubTextAlign.START, ChineseConversionMode.NONE)
+            },
+            applyTypographyPatch = {
+                EpubTypographyState(0.6f, false, 0f, EpubTextAlign.START, ChineseConversionMode.NONE)
+            },
+            pageShareService = PageShareService { sharedImages += it },
+            saveQuoteCardPng = { baseName, bytes ->
+                savedFiles += baseName to bytes
+                true
+            },
+        )
+
+        assertContentEquals(samplePng, decodePngDataUrl(validDataUrl))
+        assertNull(decodePngDataUrl("data:image/jpeg;base64,AAAA"))
+        assertNull(decodePngDataUrl("data:image/png;base64,not-a-png"))
+
+        assertTrue(
+            controller.shareReaderImage(
+                EpubShareImageRequest(dataUrl = validDataUrl, fileName = "雾港/诗选.png")
+            )
+        )
+        assertEquals(1, sharedImages.size)
+        assertEquals(1, sharedImages.single().pageNumber)
+        assertContentEquals(samplePng, sharedImages.single().encodedImage)
+
+        assertTrue(
+            controller.saveReaderImage(
+                EpubShareImageRequest(dataUrl = validDataUrl, fileName = "雾港:诗选.png")
+            )
+        )
+        assertEquals("雾港_诗选", savedFiles.single().first)
+        assertContentEquals(samplePng, savedFiles.single().second)
+
+        assertFalse(controller.shareReaderImage(EpubShareImageRequest(dataUrl = "data:image/jpeg;base64,AAAA")))
+        assertFalse(controller.saveReaderImage(EpubShareImageRequest(dataUrl = "")))
+
+        assertTrue(
+            controller.saveReaderImage(
+                EpubShareImageRequest(dataUrl = validDataUrl, fileName = "   .PNG ")
+            )
+        )
+        assertEquals("komelia-quote-card", savedFiles.last().first)
+
+        val failingController = EpubStudyController(
+            bookIdProvider = { "book-1" },
+            bookTitleProvider = { "雾港诗选" },
+            annotationRepository = InMemoryReaderAnnotationRepository(),
+            windowState = RecordingClipboardWindowState(),
+            readTypographyState = {
+                EpubTypographyState(0.6f, false, 0f, EpubTextAlign.START, ChineseConversionMode.NONE)
+            },
+            applyTypographyPatch = {
+                EpubTypographyState(0.6f, false, 0f, EpubTextAlign.START, ChineseConversionMode.NONE)
+            },
+            saveQuoteCardPng = { _, _ -> throw IllegalStateException("MediaStore unavailable") },
+        )
+        assertFailsWith<IllegalStateException> {
+            failingController.saveReaderImage(
+                EpubShareImageRequest(dataUrl = validDataUrl, fileName = "quote.png")
+            )
+        }
+    }
+
+    @Test
+    fun consumeInitialAnnotationIdYieldsOnceWithoutBreakingAnnotationQueries() = runTest {
+        var pending: String? = "note-42"
+        val controller = EpubStudyController(
+            bookIdProvider = { "book-1" },
+            bookTitleProvider = { "雾港诗选" },
+            annotationRepository = InMemoryReaderAnnotationRepository(),
+            windowState = RecordingClipboardWindowState(),
+            readTypographyState = {
+                EpubTypographyState(0.6f, false, 0f, EpubTextAlign.START, ChineseConversionMode.NONE)
+            },
+            applyTypographyPatch = {
+                EpubTypographyState(0.6f, false, 0f, EpubTextAlign.START, ChineseConversionMode.NONE)
+            },
+            consumeInitialAnnotationId = { pending.also { pending = null } },
+        )
+
+        assertEquals("note-42", controller.consumeInitialAnnotationId())
+        assertNull(controller.consumeInitialAnnotationId())
     }
 }

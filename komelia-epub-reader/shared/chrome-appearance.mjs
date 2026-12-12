@@ -32,6 +32,14 @@ export async function refreshChromeAppearance(host = window, root = document.doc
   if (appearance?.isMacOS === true) root.dataset.komeliaPlatform = 'macos';
   else if (appearance?.isAndroid === true) root.dataset.komeliaPlatform = 'android';
   else delete root.dataset.komeliaPlatform;
+  if (root?.style && typeof root.style.setProperty === 'function') {
+    const safeTopDp = Number.isFinite(appearance?.safeTopDp) && appearance.safeTopDp > 0 ? Math.round(appearance.safeTopDp) : 0;
+    const safeBottomDp = Number.isFinite(appearance?.safeBottomDp) && appearance.safeBottomDp > 0 ? Math.round(appearance.safeBottomDp) : 0;
+    if (safeTopDp > 0) root.style.setProperty('--komelia-safe-top', `${safeTopDp}px`);
+    else root.style.removeProperty?.('--komelia-safe-top');
+    if (safeBottomDp > 0) root.style.setProperty('--komelia-safe-bottom', `${safeBottomDp}px`);
+    else root.style.removeProperty?.('--komelia-safe-bottom');
+  }
   return settings;
 }
 

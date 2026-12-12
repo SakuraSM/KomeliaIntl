@@ -26,6 +26,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import org.jetbrains.compose.resources.ExperimentalResourceApi
 import org.jetbrains.compose.resources.getString
@@ -43,6 +45,7 @@ import snd.komelia.resolve
 import snd.komelia.settings.EpubReaderSettingsRepository
 import snd.komelia.settings.model.TtsuReaderSettings
 import snd.komelia.settings.model.TtsuUserFont
+import snd.komelia.image.PageShareService
 import snd.komelia.ui.BookSiblingsContext
 import snd.komelia.ui.LoadState
 import snd.komelia.ui.MainScreen
@@ -83,6 +86,8 @@ class TtsuReaderState(
     private val bookSiblingsContext: BookSiblingsContext,
     private val chromeAppearance: StateFlow<EpubChromeAppearance> = MutableStateFlow(EpubChromeAppearance()),
     private val consumeInitialChapter: () -> String? = { null },
+    private val consumeInitialAnnotationId: () -> String? = { null },
+    private val consumeFocusAnnotationId: () -> String? = { null },
     private val readImmersionState: () -> EpubImmersionState = {
         EpubImmersionState(
             keepScreenOn = false,
@@ -107,6 +112,7 @@ class TtsuReaderState(
         )
     },
     private val applyTypographyPatch: suspend (EpubTypographyPatch) -> EpubTypographyState = { readTypographyState() },
+    private val pageShareService: PageShareService? = null,
 ) : EpubReaderState {
     override val state = MutableStateFlow<LoadState<Unit>>(LoadState.Uninitialized)
     override val book = MutableStateFlow(book)
@@ -123,15 +129,22 @@ class TtsuReaderState(
     private val availableSystemFonts = MutableStateFlow<List<String>>(emptyList())
     private val selectedFontFile = MutableStateFlow<PlatformFile?>(null)
     private val navigator = MutableStateFlow<Navigator?>(null)
+    private val legacySettingsMutex = Mutex()
 
     @OptIn(ExperimentalResourceApi::class)
     override suspend fun initialize(navigator: Navigator) {
         this.navigator.value = navigator
-        if (platformType == PlatformType.MOBILE) windowState.setFullscreen(true, hideNavigationBar = displaySettings.value.immersiveMode)
+        if (platformType == PlatformType.MOBILE) {
+            val immersive = displaySettings.value.immersiveMode
+            windowState.setFullscreen(immersive, hideNavigationBar = immersive)
+        }
         if (state.value !is LoadState.Uninitialized) return
 
         state.value = LoadState.Loading
         try {
+            runCatching { epubSettingsRepository.getTtsuReaderSettings() }.getOrNull()?.let {
+                backgroundColor.value = ttsuReaderBackground(it)
+            }
             Res.getUri("files/ttsu.html")
             if (book.value == null) book.value = bookApi.getOne(bookId.value)
             availableSystemFonts.value = getSystemFontNames()
@@ -244,6 +257,8 @@ class TtsuReaderState(
             readTypographyState = readTypographyState,
             applyTypographyPatch = applyTypographyPatch,
             migrateLegacyAnnotations = ::migrateLegacyTtsuBookAnnotations,
+            pageShareService = pageShareService,
+            consumeInitialAnnotationId = consumeFocusAnnotationId,
         )
         webview.bind<Unit, String>("getCurrentBookId") { bookId.value.value }
         webview.bind<Unit, String?>("getLocale") { localeTag }
@@ -365,31 +380,63 @@ class TtsuReaderState(
     }
 
     internal suspend fun getReaderSettings(): TtsuReaderSettings {
+        val currentBookId = bookId.value.value
+        if (currentBookId.isNotBlank()) {
+            migrateLegacyTtsuBookAnnotations(currentBookId)
+        }
         val settings = epubSettingsRepository.getTtsuReaderSettings()
         backgroundColor.value = ttsuReaderBackground(settings)
         return settings
     }
 
     internal suspend fun putReaderSettings(settings: TtsuReaderSettings) {
-        backgroundColor.value = ttsuReaderBackground(settings)
-        epubSettingsRepository.putTtsuReaderSettings(settings)
+        legacySettingsMutex.withLock {
+            val stored = epubSettingsRepository.getTtsuReaderSettings()
+            val currentBookId = bookId.value.value
+            val sanitized = settings.copy(
+                annotationsByBook = if (currentBookId.isNotBlank()) {
+                    stored.annotationsByBook - currentBookId
+                } else {
+                    stored.annotationsByBook
+                }
+            )
+            backgroundColor.value = ttsuReaderBackground(sanitized)
+            epubSettingsRepository.putTtsuReaderSettings(sanitized)
+        }
     }
 
-    private suspend fun migrateLegacyTtsuBookAnnotations(targetBookId: String) {
-        val existingIds = annotationRepository.getByBook(targetBookId).mapTo(mutableSetOf()) { it.id }
-        val legacy = epubSettingsRepository.getTtsuReaderSettings().annotationsByBook[targetBookId].orEmpty()
-        if (legacy.isEmpty()) return
-        val converted = convertLegacyTtsuAnnotations(targetBookId, legacy, existingIds)
-        for (annotation in converted) {
-            annotationRepository.upsert(annotation)
+    internal suspend fun migrateLegacyTtsuBookAnnotations(targetBookId: String) {
+        if (targetBookId.isBlank()) return
+        legacySettingsMutex.withLock {
+            val currentSettings = epubSettingsRepository.getTtsuReaderSettings()
+            val hasEntry = targetBookId in currentSettings.annotationsByBook
+            val legacy = currentSettings.annotationsByBook[targetBookId].orEmpty()
+            if (legacy.isNotEmpty()) {
+                val existingIds = annotationRepository.getByBook(targetBookId).mapTo(mutableSetOf()) { it.id }
+                val converted = convertLegacyTtsuAnnotations(targetBookId, legacy, existingIds)
+                for (annotation in converted) {
+                    annotationRepository.upsert(annotation)
+                }
+            }
+            if (hasEntry) {
+                epubSettingsRepository.putTtsuReaderSettings(
+                    currentSettings.copy(annotationsByBook = currentSettings.annotationsByBook - targetBookId)
+                )
+            }
         }
     }
 
     private suspend fun getBookmark(): TtuBookmarkData {
         val data = epubLoadTask.await()
         val initialChapter = consumeInitialChapter()
-        if (initialChapter != null) {
-            val resource = epubResourceName(initialChapter).substringBefore('#')
+        val initialAnnotationId = consumeInitialAnnotationId()
+        val targetAnnotation = initialAnnotationId?.let { id ->
+            migrateLegacyTtsuBookAnnotations(bookId.value.value)
+            annotationRepository.getByBook(bookId.value.value).firstOrNull { it.id == id }
+        }
+        val targetHref = targetAnnotation?.chapterHref?.ifBlank { null } ?: initialChapter
+        if (targetHref != null) {
+            val resource = epubResourceName(targetHref).substringBefore('#')
             val index = data.manifest.readingOrder.indexOfFirst { link ->
                 link.href?.let { epubResourceName(it).substringBefore('#') } == resource
             }
@@ -400,16 +447,43 @@ class TtsuReaderState(
                 val precedingCharacters = data.manifest.readingOrder.take(index).sumOf { entry ->
                     entry.href?.let { data.element.getElementById(it) }?.let(::charCountForElement) ?: 0L
                 }
-                val fragment = initialChapter.substringAfter('#', "")
-                val anchor = if (fragment.isBlank()) null else chapter?.getElementById(fragment)
-                val inChapter = if (chapter != null && anchor != null) charCountForElement(epubPrefixBeforeElement(chapter, anchor)) else 0L
-                val explored = precedingCharacters + inChapter
-                return TtuBookmarkData(bookId = bookId.value.value, scrollX = null, scrollY = null,
+                val chapterChars = chapter?.let(::charCountForElement) ?: 0L
+                val explored = if (targetAnnotation != null) {
+                    val startChar = targetAnnotation.startCharacter
+                    when {
+                        startChar in precedingCharacters..(precedingCharacters + chapterChars) &&
+                            (startChar > precedingCharacters || precedingCharacters == 0L) -> startChar
+                        startChar > 0L && startChar < chapterChars -> precedingCharacters + startChar
+                        targetAnnotation.quoteText.isNotBlank() && chapter != null -> {
+                            val needle = targetAnnotation.quoteText.trim().lineSequence().firstOrNull().orEmpty().take(16)
+                            val before = if (needle.isNotEmpty()) charCountForElementBeforeText(chapter, needle) else 0L
+                            if (before < chapterChars) precedingCharacters + before else precedingCharacters
+                        }
+                        else -> precedingCharacters
+                    }
+                } else {
+                    val fragment = targetHref.substringAfter('#', "")
+                    val anchor = if (fragment.isBlank()) null else chapter?.getElementById(fragment)
+                    val inChapter = if (chapter != null && anchor != null) charCountForElement(epubPrefixBeforeElement(chapter, anchor)) else 0L
+                    precedingCharacters + inChapter
+                }
+                val fragment = if (targetAnnotation == null) targetHref.substringAfter('#', "") else ""
+                val resolvedInitialHref = when {
+                    explored > precedingCharacters -> null
+                    fragment.isNotBlank() -> "$chapterHref#$fragment"
+                    else -> chapterHref
+                }
+                return TtuBookmarkData(
+                    bookId = bookId.value.value,
+                    scrollX = null,
+                    scrollY = null,
                     exploredCharCount = explored,
                     progress = if (data.characterCount > 0) explored.toDouble() / data.characterCount else 0.0,
-                    lastBookmarkModified = Clock.System.now().toEpochMilliseconds(), chapterIndex = index,
+                    lastBookmarkModified = Clock.System.now().toEpochMilliseconds(),
+                    chapterIndex = index,
                     chapterReference = chapterHref,
-                    initialChapterHref = chapterHref + if (fragment.isNotBlank()) "#$fragment" else "")
+                    initialChapterHref = resolvedInitialHref,
+                )
             }
         }
         val progress = bookApi.getReadiumProgression(bookId.value)

@@ -713,6 +713,8 @@ class ViewModelFactory(
 
     fun getAppNotifications() = dependencies.appNotifications
 
+    fun getPageShareService() = dependencies.pageShareService
+
     fun getEpubReaderViewModel(
         bookId: KomgaBookId,
         bookSiblingsContext: BookSiblingsContext,
@@ -735,6 +737,7 @@ class ViewModelFactory(
             platformType = platformType,
             bookSiblingsContext = bookSiblingsContext,
             readerAnnotationRepository = appRepositories.readerAnnotationRepository,
+            pageShareService = dependencies.pageShareService,
         )
     }
 

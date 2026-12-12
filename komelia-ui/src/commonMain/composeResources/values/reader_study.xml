@@ -17,4 +17,7 @@
     <string name="book_annotations_save">Save</string>
     <string name="book_annotations_cancel">Cancel</string>
     <string name="book_annotations_delete">Delete</string>
+    <string name="book_annotations_share_image">Share image</string>
+    <string name="book_annotations_save_image">Save image</string>
+    <string name="book_annotations_image_saved">Quote card image saved</string>
 </resources>

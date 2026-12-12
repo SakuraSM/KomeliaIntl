@@ -16,6 +16,8 @@
     htmlContent: string;
     exploredCharCount: number;
     chineseConversion?: ChineseConversionMode;
+    focusAnnotationId?: string | null;
+    onFocusAnnotationHandled?: () => void;
   }
 
   let {
@@ -25,28 +27,87 @@
     htmlContent,
     exploredCharCount,
     chineseConversion = 'none',
+    focusAnnotationId = null,
+    onFocusAnnotationHandled,
   }: Props = $props();
 
   $effect(() => {
+    const currentAnnotations = annotations;
+    const currentSearch = activeSearchResult;
+    const currentSections = sectionData;
     htmlContent;
     exploredCharCount;
-    annotations;
-    activeSearchResult;
-    sectionData;
-    chineseConversion;
+    const currentConversion = chineseConversion;
+    const currentFocusId = focusAnnotationId;
 
-    tick().then(() => {
+    let disposed = false;
+    let applying = false;
+    let rafId: number | undefined;
+    let observer: MutationObserver | undefined;
+
+    const applyMarks = () => {
+      if (disposed || applying) return;
       const container = document.querySelector('.book-content');
-      if (container) {
+      if (!container) return;
+
+      applying = true;
+      observer?.disconnect();
+      try {
         clearReaderMarks(container);
-        applyChineseConversionToRoot(container, chineseConversion);
+        applyChineseConversionToRoot(container, currentConversion);
+        renderReaderMarks(
+          container,
+          currentAnnotations,
+          currentSearch,
+          currentSections
+        );
+        if (currentFocusId) {
+          const mark = Array.from(container.querySelectorAll<HTMLElement>('[data-reader-mark-id]'))
+            .find((el) => el.dataset.readerMarkId === currentFocusId);
+          if (mark) {
+            if (!container.querySelector('.book-content-container')) {
+              const rect = mark.getBoundingClientRect();
+              if (
+                rect.top < 80 ||
+                rect.bottom > window.innerHeight - 60 ||
+                rect.left < 0 ||
+                rect.right > window.innerWidth
+              ) {
+                mark.scrollIntoView?.({block: 'center', inline: 'center'});
+              }
+            }
+            onFocusAnnotationHandled?.();
+          }
+        }
+      } finally {
+        applying = false;
+        if (!disposed && observer) {
+          observer.observe(container, {childList: true, subtree: true});
+        }
       }
-      renderReaderMarks(
-        container,
-        annotations,
-        activeSearchResult,
-        sectionData
-      );
-    });
+    };
+
+    const attachAndApply = () => {
+      if (disposed) return;
+      const container = document.querySelector('.book-content');
+      if (!container) {
+        rafId = window.requestAnimationFrame(attachAndApply);
+        return;
+      }
+      if (!observer) {
+        observer = new MutationObserver(() => {
+          applyMarks();
+        });
+      }
+      applyMarks();
+    };
+
+    void tick().then(attachAndApply);
+
+    return () => {
+      disposed = true;
+      if (rafId !== undefined) window.cancelAnimationFrame(rafId);
+      observer?.disconnect();
+    };
   });
 </script>

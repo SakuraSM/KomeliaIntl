@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import snd.komelia.AppWindowState
 import snd.komelia.fonts.UserFontsRepository
+import snd.komelia.image.PageShareService
 import snd.komelia.komga.api.KomgaBookApi
 import snd.komelia.komga.api.KomgaReadListApi
 import snd.komelia.komga.api.KomgaSeriesApi
@@ -48,6 +49,7 @@ class EpubReaderViewModel(
     private val platformType: PlatformType,
     private val bookSiblingsContext: BookSiblingsContext,
     private val readerAnnotationRepository: ReaderAnnotationRepository = InMemoryReaderAnnotationRepository(),
+    private val pageShareService: PageShareService? = null,
 ) : StateScreenModel<LoadState<EpubReaderState>>(LoadState.Uninitialized) {
 
     val displaySettings = MutableStateFlow(EpubDisplaySettings())
@@ -59,15 +61,21 @@ class EpubReaderViewModel(
     private val retainedReader = RetainedEpubReader()
     private var openingBookId = bookId
     private var openingChapter: String? = null
+    private var openingAnnotationId: String? = null
 
     override fun onDispose() {
         retainedReader.dispose()
         super.onDispose()
     }
 
-    suspend fun initialize(navigator: Navigator, initialChapterHref: String? = null) {
+    suspend fun initialize(
+        navigator: Navigator,
+        initialChapterHref: String? = null,
+        initialAnnotationId: String? = null,
+    ) {
         if (state.value is LoadState.Loading) return
-        openReader(navigator, bookId, initialChapterHref, replaceExisting = initialChapterHref != null)
+        val replace = initialChapterHref != null || initialAnnotationId != null
+        openReader(navigator, bookId, initialChapterHref, initialAnnotationId, replaceExisting = replace)
     }
 
     suspend fun retry(navigator: Navigator) {
@@ -75,18 +83,21 @@ class EpubReaderViewModel(
         val previous = (state.value as? LoadState.Success)?.value as? KomgaEpubReaderState
         val retryBookId = previous?.bookId?.value ?: openingBookId
         val retryChapter = previous?.failedChapter ?: openingChapter.takeIf { retryBookId == openingBookId }
-        openReader(navigator, retryBookId, retryChapter, replaceExisting = true)
+        val retryAnnotationId = openingAnnotationId.takeIf { retryBookId == openingBookId }
+        openReader(navigator, retryBookId, retryChapter, retryAnnotationId, replaceExisting = true)
     }
 
     private suspend fun openReader(
         navigator: Navigator,
         targetBookId: KomgaBookId,
         chapterHref: String?,
+        annotationId: String?,
         replaceExisting: Boolean,
     ) {
         if (replaceExisting || state.value !is LoadState.Success) {
             openingBookId = targetBookId
             openingChapter = chapterHref
+            openingAnnotationId = annotationId
             mutableState.value = LoadState.Loading
         }
         try {
@@ -96,7 +107,7 @@ class EpubReaderViewModel(
             readerStatusBarEnabled.value = settingsRepository.getReaderStatusBarEnabled().first()
             val selectedType = epubSettingsRepository.getReaderType().first()
             val reader = retainedReader.select(selectedType, replaceExisting) {
-                createReader(selectedType, targetBookId, chapterHref)
+                createReader(selectedType, targetBookId, chapterHref, annotationId)
             }
             reader.initialize(navigator)
             mutableState.value = when (val result = reader.state.value) {
@@ -113,9 +124,18 @@ class EpubReaderViewModel(
         }
     }
 
-    private suspend fun createReader(type: EpubReaderType, targetBookId: KomgaBookId, initialChapterHref: String?): EpubReaderState {
+    private suspend fun createReader(
+        type: EpubReaderType,
+        targetBookId: KomgaBookId,
+        initialChapterHref: String?,
+        initialAnnotationId: String?,
+    ): EpubReaderState {
         var pendingChapter = initialChapterHref
+        var pendingNativeAnnotationId = initialAnnotationId
+        var pendingFocusAnnotationId = initialAnnotationId
         val consumeInitialChapter = { pendingChapter.also { pendingChapter = null } }
+        val consumeInitialAnnotationId = { pendingNativeAnnotationId.also { pendingNativeAnnotationId = null } }
+        val consumeFocusAnnotationId = { pendingFocusAnnotationId.also { pendingFocusAnnotationId = null } }
         return when (type) {
         KOMGA_EPUB -> KomgaEpubReaderState(
             bookId = targetBookId,
@@ -133,11 +153,14 @@ class EpubReaderViewModel(
             coroutineScope = screenModelScope,
             bookSiblingsContext = bookSiblingsContext,
             consumeInitialChapter = consumeInitialChapter,
+            consumeInitialAnnotationId = consumeInitialAnnotationId,
+            consumeFocusAnnotationId = consumeFocusAnnotationId,
             readImmersionState = ::readImmersionState,
             applyImmersionPatch = ::applyImmersionPatch,
             annotationRepository = readerAnnotationRepository,
             readTypographyState = ::readTypographyState,
             applyTypographyPatch = ::applyTypographyPatch,
+            pageShareService = pageShareService,
         )
         TTSU_EPUB -> TtsuReaderState(
             bookId = targetBookId,
@@ -155,11 +178,14 @@ class EpubReaderViewModel(
             coroutineScope = screenModelScope,
             bookSiblingsContext = bookSiblingsContext,
             consumeInitialChapter = consumeInitialChapter,
+            consumeInitialAnnotationId = consumeInitialAnnotationId,
+            consumeFocusAnnotationId = consumeFocusAnnotationId,
             readImmersionState = ::readImmersionState,
             applyImmersionPatch = ::applyImmersionPatch,
             annotationRepository = readerAnnotationRepository,
             readTypographyState = ::readTypographyState,
             applyTypographyPatch = ::applyTypographyPatch,
+            pageShareService = pageShareService,
         )
     }
     }

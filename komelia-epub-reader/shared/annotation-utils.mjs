@@ -8,6 +8,14 @@ export const ANNOTATION_COLORS = [
 
 export const ANNOTATION_STYLES = ['highlight', 'underline', 'wavy'];
 
+export const QUOTE_CARD_THEMES = ['light', 'sepia', 'dark'];
+
+const QUOTE_CARD_PALETTES = {
+  light: { bg: '#f1f5f9', card: '#ffffff', ink: '#13283e', muted: '#52657a', accent: '#00638d', border: '#d8e1eb' },
+  sepia: { bg: '#f3ebd8', card: '#faf4e6', ink: '#3b2f23', muted: '#7a6855', accent: '#b45309', border: '#e2d4b7' },
+  dark: { bg: '#151921', card: '#1d2430', ink: '#edf2f7', muted: '#94a3b8', accent: '#60a5fa', border: '#2e384a' },
+};
+
 export function normalizeChapterHref(href) {
   if (!href) return '';
   const withoutFragment = String(href).split('#', 1)[0].trim();
@@ -158,45 +166,52 @@ function wrapCanvasLines(ctx, text, maxWidth) {
   return lines;
 }
 
-export function renderQuoteCardDataUrl({
+function drawRoundedCardRect(ctx, x, y, width, height, radius) {
+  if (typeof ctx.roundRect === 'function') {
+    ctx.beginPath();
+    ctx.roundRect(x, y, width, height, radius);
+    return;
+  }
+  ctx.beginPath();
+  ctx.rect(x, y, width, height);
+}
+
+export function renderQuoteCardToCanvas(canvas, {
   quote,
   note = '',
   bookTitle = '',
   chapterTitle = '',
   theme = 'light',
+  accentColor = '',
 }) {
-  if (typeof document === 'undefined') return '';
-  const palette = theme === 'dark'
-    ? { bg: '#151921', card: '#1d2430', ink: '#edf2f7', muted: '#94a3b8', accent: '#60a5fa', border: '#2e384a' }
-    : theme === 'sepia'
-      ? { bg: '#f3ebd8', card: '#faf4e6', ink: '#3b2f23', muted: '#7a6855', accent: '#b45309', border: '#e2d4b7' }
-      : { bg: '#f1f5f9', card: '#ffffff', ink: '#13283e', muted: '#52657a', accent: '#00638d', border: '#d8e1eb' };
+  if (!canvas || typeof canvas.getContext !== 'function') return null;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  const palette = QUOTE_CARD_PALETTES[theme] || QUOTE_CARD_PALETTES.light;
+  const resolvedAccent = typeof accentColor === 'string' && accentColor.trim() ? accentColor.trim() : palette.accent;
 
   const width = 720;
   const paddingX = 64;
   const contentWidth = width - paddingX * 2;
-  const probeCanvas = document.createElement('canvas');
-  probeCanvas.width = width;
-  const probeCtx = probeCanvas.getContext('2d');
-  if (!probeCtx) return '';
+  ctx.font = '400 28px "Noto Serif CJK SC", "Songti SC", Georgia, serif';
+  const quoteLines = wrapCanvasLines(ctx, quote, contentWidth - 16).slice(0, 18);
 
-  probeCtx.font = '400 28px "Noto Serif CJK SC", "Songti SC", Georgia, serif';
-  const quoteLines = wrapCanvasLines(probeCtx, quote, contentWidth - 16).slice(0, 18);
-
-  probeCtx.font = '400 22px "Noto Sans CJK SC", system-ui, sans-serif';
-  const noteLines = note && note.trim() ? wrapCanvasLines(probeCtx, note.trim(), contentWidth - 20).slice(0, 8) : [];
+  ctx.font = '400 22px "Noto Sans CJK SC", system-ui, sans-serif';
+  const noteLines = note && note.trim() ? wrapCanvasLines(ctx, note.trim(), contentWidth - 20).slice(0, 8) : [];
 
   const quoteHeight = quoteLines.length * 46;
   const noteHeight = noteLines.length > 0 ? 52 + noteLines.length * 34 : 0;
   const height = Math.max(460, 210 + quoteHeight + noteHeight + 130);
 
   const scale = 2;
-  const canvas = document.createElement('canvas');
-  canvas.width = width * scale;
-  canvas.height = height * scale;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return '';
-  ctx.scale(scale, scale);
+  if (canvas.width !== width * scale) canvas.width = width * scale;
+  if (canvas.height !== height * scale) canvas.height = height * scale;
+  if (typeof ctx.setTransform === 'function') {
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
+  } else {
+    ctx.scale(scale, scale);
+  }
 
   ctx.fillStyle = palette.bg;
   ctx.fillRect(0, 0, width, height);
@@ -205,18 +220,21 @@ export function renderQuoteCardDataUrl({
   ctx.strokeStyle = palette.border;
   ctx.lineWidth = 2;
   const inset = 28;
-  ctx.beginPath();
-  ctx.roundRect(inset, inset, width - inset * 2, height - inset * 2, 24);
+  drawRoundedCardRect(ctx, inset, inset, width - inset * 2, height - inset * 2, 24);
   ctx.fill();
   ctx.stroke();
 
-  ctx.fillStyle = palette.accent;
-  ctx.font = '700 56px Georgia, serif';
-  ctx.fillText('“', paddingX - 4, 118);
+  ctx.fillStyle = resolvedAccent;
+  drawRoundedCardRect(ctx, paddingX, 56, 36, 4, 2);
+  ctx.fill();
+
+  ctx.font = '700 54px Georgia, serif';
+  ctx.textAlign = 'left';
+  ctx.fillText('“', paddingX - 4, 124);
 
   ctx.fillStyle = palette.ink;
   ctx.font = '400 28px "Noto Serif CJK SC", "Songti SC", Georgia, serif';
-  let y = 166;
+  let y = 170;
   for (const line of quoteLines) {
     ctx.fillText(line, paddingX, y);
     y += 46;
@@ -232,7 +250,7 @@ export function renderQuoteCardDataUrl({
     ctx.stroke();
     y += 38;
 
-    ctx.fillStyle = palette.accent;
+    ctx.fillStyle = resolvedAccent;
     ctx.fillRect(paddingX, y - 20, 4, noteLines.length * 34 - 8);
 
     ctx.fillStyle = palette.muted;
@@ -251,6 +269,7 @@ export function renderQuoteCardDataUrl({
   ctx.stroke();
 
   ctx.fillStyle = palette.ink;
+  ctx.textAlign = 'left';
   ctx.font = '600 22px "Noto Sans CJK SC", system-ui, sans-serif';
   ctx.fillText((bookTitle || 'Komelia').slice(0, 28), paddingX, height - 68);
 
@@ -265,5 +284,13 @@ export function renderQuoteCardDataUrl({
   ctx.textAlign = 'right';
   ctx.fillText('Komelia Reader', width - paddingX, height - 68);
 
+  return { width, height };
+}
+
+export function renderQuoteCardDataUrl(options) {
+  if (typeof document === 'undefined') return '';
+  const canvas = document.createElement('canvas');
+  const rendered = renderQuoteCardToCanvas(canvas, options);
+  if (!rendered) return '';
   return canvas.toDataURL('image/png');
 }

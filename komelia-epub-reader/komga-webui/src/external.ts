@@ -98,12 +98,15 @@ declare global {
         updateReaderImmersionState?: (patch: EpubImmersionPatch) => Promise<CallbackResponse<EpubImmersionState>>
         getDeviceStatus?: () => Promise<CallbackResponse<EpubDeviceStatus>>
         getBookAnnotations?: () => Promise<CallbackResponse<KomgaReaderAnnotationDto[]>>
+        consumeInitialAnnotationId?: () => Promise<CallbackResponse<string | null>>
         upsertBookAnnotation?: (annotation: KomgaAnnotationUpsertPayload) => Promise<CallbackResponse<KomgaReaderAnnotationDto[]>>
         deleteBookAnnotation?: (request: {bookId?: string, id: string}) => Promise<CallbackResponse<KomgaReaderAnnotationDto[]>>
         exportBookAnnotationsMarkdown?: () => Promise<CallbackResponse<KomgaAnnotationsMarkdownExport>>
         copyReaderText?: (text: string) => Promise<CallbackResponse<boolean>>
         getEpubTypographySettings?: () => Promise<CallbackResponse<EpubTypographyState>>
         updateEpubTypographySettings?: (patch: EpubTypographyPatch) => Promise<CallbackResponse<EpubTypographyState>>
+        shareReaderImage?: (request: {dataUrl: string, fileName?: string}) => Promise<CallbackResponse<boolean>>
+        saveReaderImage?: (request: {dataUrl: string, fileName?: string}) => Promise<CallbackResponse<boolean>>
     }
 }
 
@@ -278,6 +281,11 @@ export default class ExternalFunctions {
         return this.callbackResult(window.getBookAnnotations()).then(list => list ?? [])
     }
 
+    async consumeInitialAnnotationId(): Promise<string | null> {
+        if (typeof window.consumeInitialAnnotationId !== 'function') return null
+        return this.callbackResult(window.consumeInitialAnnotationId()).then(value => value || null)
+    }
+
     async upsertBookAnnotation(annotation: KomgaAnnotationUpsertPayload): Promise<KomgaReaderAnnotationDto[]> {
         if (typeof window.upsertBookAnnotation !== 'function') return []
         return this.callbackResult(window.upsertBookAnnotation(annotation)).then(list => list ?? [])
@@ -323,6 +331,49 @@ export default class ExternalFunctions {
         }
         return this.callbackResult(window.updateEpubTypographySettings(patch))
             .then(state => normalizeTypographyState(state))
+    }
+
+    async saveReaderImage(dataUrl: string, fileName = 'komelia-quote-card.png'): Promise<boolean> {
+        if (!dataUrl) return false
+        if (typeof window.saveReaderImage === 'function') {
+            return this.callbackResult(window.saveReaderImage({dataUrl, fileName})).then(Boolean)
+        }
+        const link = document.createElement('a')
+        link.href = dataUrl
+        link.download = fileName
+        document.body.appendChild(link)
+        link.click()
+        document.body.removeChild(link)
+        return true
+    }
+
+    async shareReaderImage(
+        dataUrl: string,
+        fileName = 'komelia-quote-card.png',
+    ): Promise<'shared' | 'saved' | 'cancelled' | 'failed'> {
+        if (!dataUrl) return 'failed'
+        if (typeof window.shareReaderImage === 'function') {
+            const ok = await this.callbackResult(window.shareReaderImage({dataUrl, fileName}))
+                .then(Boolean)
+                .catch(() => false)
+            if (ok) return 'shared'
+        }
+        if (typeof navigator !== 'undefined' && typeof navigator.share === 'function' && typeof File !== 'undefined') {
+            try {
+                const blob = await fetch(dataUrl).then(res => res.blob())
+                const file = new File([blob], fileName, {type: 'image/png'})
+                if (typeof navigator.canShare !== 'function' || navigator.canShare({files: [file]})) {
+                    await navigator.share({files: [file], title: fileName.replace(/\.png$/i, '')})
+                    return 'shared'
+                }
+            } catch (err) {
+                if (err instanceof Error && err.name === 'AbortError') {
+                    return 'cancelled'
+                }
+            }
+        }
+        const saved = await this.saveReaderImage(dataUrl, fileName).catch(() => false)
+        return saved ? 'saved' : 'failed'
     }
 
     async callbackResult<T>(promise: Promise<CallbackResponse<T>>): Promise<T> {

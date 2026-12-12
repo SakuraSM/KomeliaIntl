@@ -105,7 +105,7 @@ android {
         applicationId = "io.github.zhengningning.komelia"
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
-        versionCode = 64
+        versionCode = 65
         versionName = libs.versions.app.version.get()
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

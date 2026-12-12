@@ -28,4 +28,8 @@ data class AppSettings(
     val updateLastCheckedTimestamp: Instant? = null,
     val updateLastCheckedReleaseVersion: AppVersion? = null,
     val updateDismissedVersion: AppVersion? = null,
+
+    val readerKeepScreenOn: Boolean = false,
+    val readerScreenBrightness: Float? = null,
+    val readerStatusBarEnabled: Boolean = true,
 )

@@ -9,11 +9,15 @@ import type {BookmarkData, Section} from '$lib/data/books-db';
 import {t} from '$lib/i18n';
 import {markSearchSpan, projectSearchText, searchSpans, type SearchText} from './epub-search-text';
 import {
+  DEFAULT_READER_ANNOTATION_STYLE,
   DEFAULT_READER_HIGHLIGHT_COLOR,
   READER_ANNOTATION_TYPE_HIGHLIGHT,
   type ReaderAnnotation,
+  type ReaderAnnotationStyle,
   type ReaderAnnotationsByBook
 } from '$lib/data/reader-annotation';
+import {normalizeChapterHref, wrapRangeTextNodes} from '../../../../shared/annotation-utils.mjs';
+import {convertChineseText} from '../../../../shared/chinese-convert.mjs';
 
 const SEARCH_SNIPPET_RADIUS = 36;
 const MAX_SEARCH_RESULTS = 200;
@@ -168,7 +172,10 @@ export function createAnnotationFromRange(
   range: Range | undefined,
   sections: SectionWithProgress[] | undefined,
   bookId: string,
-  color = DEFAULT_READER_HIGHLIGHT_COLOR
+  color = DEFAULT_READER_HIGHLIGHT_COLOR,
+  style: ReaderAnnotationStyle = DEFAULT_READER_ANNOTATION_STYLE,
+  noteText = '',
+  chapterTitle = ''
 ) {
   const selectionText = windowRef.getSelection()?.toString().trim();
 
@@ -199,17 +206,21 @@ export function createAnnotationFromRange(
   const startOffset = Math.min(localStart, localEnd);
   const endOffset = Math.max(localStart, localEnd);
   const now = Date.now();
+  const normalizedHref = normalizeChapterHref(startSection.section.reference) || startSection.section.reference;
 
   return {
-    id: `${bookId}:${startSection.section.reference}:${startOffset}:${endOffset}:${now}`,
+    id: `${bookId}:${normalizedHref}:${startOffset}:${endOffset}:${now}`,
     type: READER_ANNOTATION_TYPE_HIGHLIGHT,
     bookId,
-    chapterReference: startSection.section.reference,
+    chapterReference: normalizedHref,
+    chapterTitle: chapterTitle || startSection.section.label || '',
     chapterIndex: startSection.index,
     startCharacter: (startSection.section.startCharacter || 0) + startOffset,
     endCharacter: (startSection.section.startCharacter || 0) + endOffset,
     text: selectionText,
+    noteText,
     color,
+    style,
     createdAt: now,
     updatedAt: now
   } satisfies ReaderAnnotation;
@@ -295,7 +306,12 @@ function renderSingleMark(
   annotation: ReaderAnnotation,
   sections: SectionWithProgress[]
 ) {
-  const section = sections.find((item) => item.reference === annotation.chapterReference);
+  const normalizedTarget = normalizeChapterHref(annotation.chapterReference);
+  const section = sections.find(
+    (item) =>
+      item.reference === annotation.chapterReference ||
+      (normalizedTarget && normalizeChapterHref(item.reference) === normalizedTarget)
+  );
   const sectionRoot = section ? container.querySelector<HTMLElement>(`#${cssEscape(section.reference)}`) ??
     container.querySelector<HTMLElement>(`[id="${escapeAttributeValue(section.reference)}"]`) : undefined;
 
@@ -303,36 +319,90 @@ function renderSingleMark(
     return;
   }
 
+  let range: Range | undefined;
   const startOffset = annotation.startCharacter - (section.startCharacter || 0);
   const endOffset = annotation.endCharacter - (section.startCharacter || 0);
 
-  if (startOffset < 0 || endOffset <= startOffset) {
+  if (startOffset >= 0 && endOffset > startOffset) {
+    const start = findTextPosition(sectionRoot, startOffset);
+    const end = findTextPosition(sectionRoot, endOffset);
+    if (start && end && !doesRangeCrossBlockElements(start.node, end.node)) {
+      const candidate = document.createRange();
+      candidate.setStart(start.node, start.offset);
+      candidate.setEnd(end.node, end.offset);
+      if (isWeakTextMatch(candidate.toString(), annotation.text)) {
+        range = candidate;
+      }
+    }
+  }
+
+  if (!range) {
+    range = findQuoteFallbackRange(sectionRoot, annotation.text);
+  }
+
+  if (!range) {
     return;
   }
 
-  const start = findTextPosition(sectionRoot, startOffset);
-  const end = findTextPosition(sectionRoot, endOffset);
+  wrapRangeTextNodes(document, range, (isLast) => {
+    const span = document.createElement('mark');
+    span.dataset.readerMarkId = annotation.id;
+    span.dataset.readerMarkStyle = annotation.style || DEFAULT_READER_ANNOTATION_STYLE;
+    if (isLast) {
+      span.dataset.readerMarkEnd = 'true';
+    }
+    if (annotation.noteText?.trim()) {
+      span.dataset.hasNote = 'true';
+    }
+    span.className = 'reader-highlight';
+    span.style.setProperty('--reader-mark-color', annotation.color || DEFAULT_READER_HIGHLIGHT_COLOR);
+    return span;
+  });
+}
 
-  if (!start || !end) {
-    return;
+function doesRangeCrossBlockElements(startNode: Node, endNode: Node): boolean {
+  const blockTag = (node: Node): Element | null => {
+    const el = node.nodeType === Node.ELEMENT_NODE ? node as Element : node.parentElement;
+    return el?.closest('p, div, h1, h2, h3, h4, h5, h6, li, blockquote, section') ?? null;
+  };
+  return blockTag(startNode) !== blockTag(endNode);
+}
+
+function findQuoteFallbackRange(sectionRoot: Element, quoteText: string): Range | undefined {
+  const target = convertChineseText(normalizeReaderText(quoteText), 'to_simplified');
+  if (!target) return undefined;
+  const walker = document.createTreeWalker(sectionRoot, NodeFilter.SHOW_TEXT);
+  const entries: {node: Text; simplified: string; rawStart: number}[] = [];
+  let combined = '';
+  let node = walker.nextNode();
+  while (node) {
+    if (node instanceof Text && node.textContent) {
+      const simp = convertChineseText(node.textContent, 'to_simplified');
+      entries.push({node, simplified: simp, rawStart: combined.length});
+      combined += simp;
+    }
+    node = walker.nextNode();
   }
-
+  const idx = combined.indexOf(target);
+  if (idx < 0) return undefined;
+  const endIdx = idx + target.length;
+  let startEntry: {node: Text; offset: number} | undefined;
+  let endEntry: {node: Text; offset: number} | undefined;
+  for (const entry of entries) {
+    const entryEnd = entry.rawStart + entry.simplified.length;
+    if (!startEntry && idx >= entry.rawStart && idx <= entryEnd) {
+      startEntry = {node: entry.node, offset: idx - entry.rawStart};
+    }
+    if (!endEntry && endIdx >= entry.rawStart && endIdx <= entryEnd) {
+      endEntry = {node: entry.node, offset: endIdx - entry.rawStart};
+      break;
+    }
+  }
+  if (!startEntry || !endEntry) return undefined;
   const range = document.createRange();
-  range.setStart(start.node, start.offset);
-  range.setEnd(end.node, end.offset);
-
-  if (!isWeakTextMatch(range.toString(), annotation.text)) {
-    return;
-  }
-
-  const span = document.createElement('mark');
-  span.dataset.readerMarkId = annotation.id;
-  span.className = 'reader-highlight';
-  span.style.setProperty('--reader-mark-color', annotation.color || DEFAULT_READER_HIGHLIGHT_COLOR);
-
-  const content = range.extractContents();
-  span.appendChild(content);
-  range.insertNode(span);
+  range.setStart(startEntry.node, startEntry.offset);
+  range.setEnd(endEntry.node, endEntry.offset);
+  return range;
 }
 
 function findSectionIndexByCharacter(sections: SectionWithProgress[], character: number) {
@@ -352,8 +422,8 @@ function findSectionIndexByCharacter(sections: SectionWithProgress[], character:
 }
 
 function isWeakTextMatch(renderedText: string, savedText: string) {
-  const normalizedRendered = normalizeReaderText(renderedText);
-  const normalizedSaved = normalizeReaderText(savedText);
+  const normalizedRendered = convertChineseText(normalizeReaderText(renderedText), 'to_simplified');
+  const normalizedSaved = convertChineseText(normalizeReaderText(savedText), 'to_simplified');
 
   if (normalizedSaved.length < WEAK_MATCH_MIN_LENGTH) {
     return normalizedRendered === normalizedSaved;

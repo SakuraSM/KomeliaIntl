@@ -1,5 +1,5 @@
 <script lang="ts">
-  import {faChevronDown, faChevronRight, faTrashCan, faXmark} from '@fortawesome/free-solid-svg-icons';
+  import {faChevronDown, faChevronRight, faFileExport, faPen, faTrashCan, faXmark} from '@fortawesome/free-solid-svg-icons';
   import Fa from 'svelte-fa';
   import {fly} from 'svelte/transition';
   import {quintInOut} from 'svelte/easing';
@@ -37,7 +37,9 @@
     onNextSearchResult: () => void;
     onSearchResultClick: (result: ReaderSearchResult) => void;
     onAnnotationClick: (annotation: ReaderAnnotation) => void;
+    onAnnotationEdit?: (annotation: ReaderAnnotation) => void;
     onAnnotationDelete: (annotation: ReaderAnnotation) => void;
+    onExportMarkdown?: () => void;
     bookTitle?: string;
   }
 
@@ -57,7 +59,9 @@
     onNextSearchResult,
     onSearchResultClick,
     onAnnotationClick,
+    onAnnotationEdit,
     onAnnotationDelete,
+    onExportMarkdown,
     bookTitle = ''
   }: Props = $props();
 
@@ -173,19 +177,49 @@
       />
     {:else}
       <section class="flex h-full flex-col gap-3" aria-label={t('Marks')}>
-        <div class="text-sm text-current">{annotations.length ? t('{count} highlights', {count: annotations.length}) : t('No highlights yet')}</div>
+        <div class="flex items-center justify-between gap-2 text-sm text-current">
+          <span>{annotations.length ? t('{count} highlights', {count: annotations.length}) : t('No highlights yet')}</span>
+          {#if annotations.length && onExportMarkdown}
+            <button
+                type="button"
+                class="flex h-8 items-center gap-1.5 rounded-xl border border-current/20 px-3 text-xs font-medium transition hover:bg-current/10"
+                onclick={onExportMarkdown}
+            >
+              <Fa icon={faFileExport}/>
+              <span>{t('Export Markdown')}</span>
+            </button>
+          {/if}
+        </div>
         <ol class="min-h-0 flex-1 space-y-2 overflow-auto pb-8">
           {#each annotations as annotation (annotation.id)}
             <li class="rounded-lg border border-current/10 p-2">
               <button
                   type="button"
-                  class="w-full rounded-lg px-2 py-2 text-left transition hover:bg-current/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#70d9ff]/70"
+                  class="flex w-full items-start gap-2.5 rounded-lg px-2 py-2 text-left transition hover:bg-current/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#70d9ff]/70"
                   onclick={() => onAnnotationClick(annotation)}
               >
-                <span class="block max-h-[4.5rem] overflow-hidden text-sm leading-6">{annotation.text}</span>
-                <span class="mt-1 block text-xs text-current">{t('Position {position}', {position: annotation.startCharacter})}</span>
+                <span class="mt-1 h-9 w-1 shrink-0 rounded-full" style:background-color={annotation.color || '#facc15'}></span>
+                <span class="min-w-0 flex-1">
+                  <span class="block max-h-[4.5rem] overflow-hidden text-sm leading-6">{annotation.text}</span>
+                  {#if annotation.noteText?.trim()}
+                    <span class="mt-1 block rounded bg-current/5 px-2 py-1 text-xs leading-5 opacity-90">{annotation.noteText}</span>
+                  {/if}
+                  <span class="mt-1 block text-xs opacity-70">
+                    {annotation.chapterTitle || t('Position {position}', {position: annotation.startCharacter})} · {t(`style_${annotation.style || 'highlight'}`)}
+                  </span>
+                </span>
               </button>
-              <div class="mt-1 flex justify-end">
+              <div class="mt-1 flex justify-end gap-1">
+                {#if onAnnotationEdit}
+                  <button
+                      type="button"
+                      class="flex h-8 items-center gap-1.5 rounded-xl px-3 text-xs text-current/80 transition hover:bg-current/10"
+                      onclick={() => onAnnotationEdit?.(annotation)}
+                  >
+                    <Fa icon={faPen}/>
+                    {t('Edit')}
+                  </button>
+                {/if}
                 <button
                     type="button"
                     class="flex h-8 items-center gap-2 rounded-xl px-3 text-xs text-current/70 transition hover:bg-red-500/15 hover:text-red-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400/70"
@@ -240,7 +274,7 @@
 
 <style>
   .komelia-navigation-scrim { position: fixed; inset: 0; z-index: 55; background: rgb(3 9 17 / 40%); border: 0; touch-action: none; }
-  .komelia-navigation-sheet { position: fixed; inset-inline: 0; bottom: 0; z-index: 60; height: min(75dvh, 570px); width: 100%; max-width: 600px; margin-inline: auto; overscroll-behavior: contain; padding-bottom: env(safe-area-inset-bottom, 0px); }
+  .komelia-navigation-sheet { position: fixed; inset-inline: 0; bottom: 0; z-index: 60; height: min(75dvh, 570px); width: 100%; max-width: 600px; margin-inline: auto; overscroll-behavior: contain; padding-bottom: var(--komelia-safe-bottom, env(safe-area-inset-bottom, 0px)); }
   @media (min-width: 840px) { .komelia-navigation-sheet { inset-inline: auto 16px; top: 16px; bottom: 16px; height: calc(100dvh - 32px); width: 380px; } }
   .navigation-header { display: flex; align-items: center; justify-content: space-between; min-height: 48px; padding-inline: 26px 8px; }
   .navigation-header h2 { font-size: 22px; font-weight: 600; }

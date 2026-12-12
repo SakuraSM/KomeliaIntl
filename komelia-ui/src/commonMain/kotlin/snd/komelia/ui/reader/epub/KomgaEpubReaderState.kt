@@ -20,11 +20,14 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import org.jetbrains.compose.resources.ExperimentalResourceApi
 import snd.komelia.AppWindowState
+import snd.komelia.image.PageShareService
 import snd.komelia.komga.api.KomgaBookApi
 import snd.komelia.komga.api.KomgaReadListApi
 import snd.komelia.komga.api.KomgaSeriesApi
 import snd.komelia.komga.api.model.KomeliaBook
 import snd.komelia.offline.local.isLocalLibrary
+import snd.komelia.reader.InMemoryReaderAnnotationRepository
+import snd.komelia.reader.ReaderAnnotationRepository
 import snd.komelia.settings.EpubReaderSettingsRepository
 import snd.komelia.ui.BookSiblingsContext
 import snd.komelia.ui.LoadState
@@ -62,6 +65,33 @@ class KomgaEpubReaderState(
     private val bookSiblingsContext: BookSiblingsContext,
     private val chromeAppearance: StateFlow<EpubChromeAppearance> = MutableStateFlow(EpubChromeAppearance()),
     private val consumeInitialChapter: () -> String? = { null },
+    private val consumeInitialAnnotationId: () -> String? = { null },
+    private val consumeFocusAnnotationId: () -> String? = { null },
+    private val readImmersionState: () -> EpubImmersionState = {
+        EpubImmersionState(
+            keepScreenOn = false,
+            screenBrightness = null,
+            statusBarEnabled = true,
+            volumeKeysNavigation = displaySettings.value.volumeKeysNavigation,
+            pageTurnAnimation = displaySettings.value.pageTurnAnimation,
+            supportsBrightnessControl = windowState.supportsBrightnessControl,
+            supportsKeepScreenOn = windowState.supportsKeepScreenOn,
+            isMobile = platformType == PlatformType.MOBILE,
+        )
+    },
+    private val applyImmersionPatch: suspend (EpubImmersionPatch) -> EpubImmersionState = { readImmersionState() },
+    private val annotationRepository: ReaderAnnotationRepository = InMemoryReaderAnnotationRepository(),
+    private val readTypographyState: () -> EpubTypographyState = {
+        EpubTypographyState(
+            paragraphSpacingEm = displaySettings.value.clampedParagraphSpacingEm,
+            firstLineIndent = displaySettings.value.firstLineIndent,
+            letterSpacingEm = displaySettings.value.clampedLetterSpacingEm,
+            textAlign = displaySettings.value.textAlign,
+            chineseConversion = displaySettings.value.chineseConversion,
+        )
+    },
+    private val applyTypographyPatch: suspend (EpubTypographyPatch) -> EpubTypographyState = { readTypographyState() },
+    private val pageShareService: PageShareService? = null,
 ) : EpubReaderState {
     override val state = MutableStateFlow<LoadState<Unit>>(Uninitialized)
     override val book = MutableStateFlow(book)
@@ -73,6 +103,7 @@ class KomgaEpubReaderState(
     private val navigator = MutableStateFlow<Navigator?>(null)
     private val isClosed = MutableStateFlow(false)
     private var activeSession: EpubReaderSession? = null
+    private var activeCommandChannel: EpubCommandChannel? = null
     private var contentLoadTimeout: Job? = null
     private var webviewLoadJob: Job? = null
     internal var failedChapter: String? = null
@@ -81,11 +112,17 @@ class KomgaEpubReaderState(
     override suspend fun initialize(navigator: Navigator) {
         isClosed.value = false
         this.navigator.value = navigator
-        if (platformType == PlatformType.MOBILE) windowState.setFullscreen(true, hideNavigationBar = displaySettings.value.immersiveMode)
+        if (platformType == PlatformType.MOBILE) {
+            val immersive = displaySettings.value.immersiveMode
+            windowState.setFullscreen(immersive, hideNavigationBar = immersive)
+        }
         if (state.value !is Uninitialized) return
 
         state.value = LoadState.Loading
         try {
+            runCatching { epubSettingsRepository.getKomgaReaderSettings() }.getOrNull()?.let {
+                backgroundColor.value = komgaReaderBackground(it)
+            }
             Res.getUri("files/komga.html")
             if (book.value == null) book.value = bookApi.getOne(bookId.value)
             state.value = LoadState.Success(Unit)
@@ -100,20 +137,26 @@ class KomgaEpubReaderState(
         // A retained screen can create its native view before initialize() runs again.
         isClosed.value = false
         activeSession?.close()
+        activeCommandChannel?.close()
         webviewLoadJob?.cancel()
         val session = EpubReaderSession().also { activeSession = it }
+        val commandChannel = EpubCommandChannel().also { activeCommandChannel = it }
         contentReady.value = false
         this.webview.value = webview
         startContentLoadTimeout(session, generation = null)
         webviewLoadJob = coroutineScope.launch {
             try {
-                loadEpub(webview, session)
+                loadEpub(webview, session, commandChannel)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
                 if (activeSession === session) failLoad(error)
             }
         }
+    }
+
+    override fun sendReaderCommand(command: String) {
+        activeCommandChannel?.enqueue(command)
     }
 
     override fun onBackButtonPress() {
@@ -143,6 +186,8 @@ class KomgaEpubReaderState(
     private fun retireWebview() {
         activeSession?.close()
         activeSession = null
+        activeCommandChannel?.close()
+        activeCommandChannel = null
         webviewLoadJob?.cancel()
         webviewLoadJob = null
         contentLoadTimeout?.cancel()
@@ -173,8 +218,27 @@ class KomgaEpubReaderState(
     }
 
     @OptIn(ExperimentalResourceApi::class)
-    private suspend fun loadEpub(webview: KomeliaWebview, session: EpubReaderSession) {
+    private suspend fun loadEpub(webview: KomeliaWebview, session: EpubReaderSession, commandChannel: EpubCommandChannel) {
         session.requireOpen()
+        bindEpubImmersionBridge(
+            webview = webview,
+            commandChannel = commandChannel,
+            windowState = windowState,
+            platformType = platformType,
+            readState = readImmersionState,
+            applyPatch = applyImmersionPatch,
+        )
+        bindEpubStudyBridge(
+            webview = webview,
+            bookIdProvider = { bookId.value.value },
+            bookTitleProvider = { book.value?.metadata?.title.orEmpty() },
+            annotationRepository = annotationRepository,
+            windowState = windowState,
+            readTypographyState = readTypographyState,
+            applyTypographyPatch = applyTypographyPatch,
+            pageShareService = pageShareService,
+            consumeInitialAnnotationId = consumeFocusAnnotationId,
+        )
         bindActive<Unit, String>(webview, session, "bookId") {
             bookId.value.value
         }
@@ -190,8 +254,15 @@ class KomgaEpubReaderState(
         bindActive(webview, session, "bookGetProgression") { bookId: KomgaBookId ->
             val saved = bookApi.getReadiumProgression(bookId)
             val chapter = consumeInitialChapter()
-            (if (chapter == null) saved else chapterStartProgression(chapter, saved))
-                ?.let { progressionToWebview(it) }
+            val annotationId = consumeInitialAnnotationId()
+            val targetAnnotation = annotationId?.let { id ->
+                annotationRepository.getByBook(bookId.value).firstOrNull { it.id == id }
+            }
+            when {
+                targetAnnotation != null -> annotationStartProgression(targetAnnotation, saved)
+                chapter != null -> chapterStartProgression(chapter, saved)
+                else -> saved
+            }?.let { progressionToWebview(it) }
         }
 
         @Serializable

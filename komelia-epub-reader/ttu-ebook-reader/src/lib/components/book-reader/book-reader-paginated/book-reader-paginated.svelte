@@ -41,6 +41,7 @@
   import {SectionCharacterStatsCalculator} from './section-character-stats-calculator';
   import {createEventDispatcher, onDestroy, onMount} from 'svelte';
   import type {Font} from "$lib/data/fonts";
+  import {immersionState$} from '$lib/data/immersion';
 
   export let htmlContent: string;
 
@@ -139,6 +140,25 @@
   let fontLoadingAdded = false;
 
   let currentSectionId = '';
+  let dragOffsetX = 0;
+  let isDraggingHorizontally = false;
+  let flipOffsetX = 0;
+  let flipOpacity = 1;
+  let flipAnimateTransition = false;
+  let touchStartX = 0;
+  let touchStartY = 0;
+  let touchAxisLock: 'h' | 'v' | null = null;
+  let activeTouchId: number | null = null;
+  let lastAnimatedDirection: 1 | -1 = 1;
+  let prevScrollPositionForAnim = 0;
+  let flipRafId: number | undefined;
+  let flipClearTimer: number | undefined;
+
+  function prefersReducedMotion(): boolean {
+    return typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  }
 
   const width$ = new Subject<number>();
 
@@ -245,7 +265,19 @@
   $: updateAfterCustomReadingPointUpdate(customReadingPointRange);
 
   /** Experimental Code - May be removed any time without warning */
-  onMount(() => document.addEventListener('ttu-action', handleAction, false));
+  onMount(() => {
+    document.addEventListener('ttu-action', handleAction, false);
+    pageChange$.pipe(takeUntil(destroy$)).subscribe((isUser) => {
+      const currentPos = virtualScrollPos$.getValue();
+      if (currentPos !== prevScrollPositionForAnim) {
+        lastAnimatedDirection = currentPos > prevScrollPositionForAnim ? 1 : -1;
+        prevScrollPositionForAnim = currentPos;
+      }
+      if (isUser && $immersionState$.pageTurnAnimation && !prefersReducedMotion()) {
+        triggerPageTurnAnimation(lastAnimatedDirection);
+      }
+    });
+  });
 
   async function handleAction({detail}: any) {
     if (!detail.type || !calculator || !concretePageManager) {
@@ -322,7 +354,64 @@
 
   /** Experimental Code - May be removed any time without warning */
 
+  function onTouchStart(ev: TouchEvent) {
+    if (!$immersionState$.pageTurnAnimation || prefersReducedMotion() || $skipKeyDownListener$) return;
+    if (ev.touches.length !== 1) return;
+    const touch = ev.touches[0];
+    activeTouchId = touch.identifier;
+    touchStartX = touch.clientX;
+    touchStartY = touch.clientY;
+    touchAxisLock = null;
+    isDraggingHorizontally = false;
+    dragOffsetX = 0;
+  }
+
+  function onTouchMove(ev: TouchEvent) {
+    if (activeTouchId === null) return;
+    const touch = Array.from(ev.touches).find((t) => t.identifier === activeTouchId);
+    if (!touch) return;
+    const dx = touch.clientX - touchStartX;
+    const dy = touch.clientY - touchStartY;
+    if (!touchAxisLock) {
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      touchAxisLock = Math.abs(dx) > Math.abs(dy) * 1.15 ? 'h' : 'v';
+    }
+    if (touchAxisLock === 'h') {
+      isDraggingHorizontally = true;
+      const damped = dx * 0.28;
+      dragOffsetX = Math.max(-42, Math.min(42, damped));
+    }
+  }
+
+  function resetTouchDrag() {
+    activeTouchId = null;
+    touchAxisLock = null;
+    isDraggingHorizontally = false;
+    dragOffsetX = 0;
+  }
+
+  function triggerPageTurnAnimation(direction: 1 | -1) {
+    if (flipRafId !== undefined) cancelAnimationFrame(flipRafId);
+    if (flipClearTimer !== undefined) window.clearTimeout(flipClearTimer);
+    const signedOffset = (verticalMode ? -direction : direction) * 18;
+    flipAnimateTransition = false;
+    flipOffsetX = signedOffset;
+    flipOpacity = 0.9;
+    flipRafId = requestAnimationFrame(() => {
+      flipRafId = requestAnimationFrame(() => {
+        flipAnimateTransition = true;
+        flipOffsetX = 0;
+        flipOpacity = 1;
+        flipClearTimer = window.setTimeout(() => {
+          flipAnimateTransition = false;
+        }, 220);
+      });
+    });
+  }
+
   onDestroy(() => {
+    if (flipRafId !== undefined) cancelAnimationFrame(flipRafId);
+    if (flipClearTimer !== undefined) window.clearTimeout(flipClearTimer);
     document.removeEventListener('ttu-action', handleAction, false);
 
     document.body.classList.remove(cssClassOverflowHidden);
@@ -592,6 +681,7 @@
     if (ev.detail.direction !== 'left' && ev.detail.direction !== 'right') return;
     const swipeLeft = ev.detail.direction === 'left';
     const nextPage = verticalMode ? !swipeLeft : swipeLeft;
+    lastAnimatedDirection = nextPage ? 1 : -1;
     concretePageManager.flipPage(nextPage ? 1 : -1);
   }
 
@@ -722,6 +812,13 @@
     class:book-content--furigana-style-toggle={furiganaStyle === FuriganaStyle.Toggle}
     class:book-content--furigana-style-full={furiganaStyle === FuriganaStyle.Full}
     class="book-content m-auto"
+    style:transform={isDraggingHorizontally ? `translate3d(${dragOffsetX}px, 0, 0)` : flipOffsetX !== 0 ? `translate3d(${flipOffsetX}px, 0, 0)` : 'translate3d(0, 0, 0)'}
+    style:opacity={flipOpacity}
+    style:transition={isDraggingHorizontally ? 'none' : flipAnimateTransition ? 'transform 190ms cubic-bezier(0.22, 1, 0.36, 1), opacity 190ms ease-out' : 'transform 160ms ease-out'}
+    on:touchstart|passive={onTouchStart}
+    on:touchmove|passive={onTouchMove}
+    on:touchend|passive={resetTouchDrag}
+    on:touchcancel|passive={resetTouchDrag}
     use:swipe={{ timeframe: 500, minSwipeDistance: $swipeThreshold$, touchAction: 'pan-y' }}
     on:swipe={onSwipe}
 >

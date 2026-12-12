@@ -13,6 +13,7 @@ import snd.komelia.db.color.IDBBookColorCorrectionRepository
 import snd.komelia.db.color.IDBColorCurvesPresetRepository
 import snd.komelia.db.color.IDBColorLevelsPresetRepository
 import snd.komelia.db.homescreen.LocalStorageHomeScreenFilterRepository
+import snd.komelia.db.reader.LocalStorageReaderAnnotationRepository
 import snd.komelia.db.repository.EpubReaderSettingsRepositoryWrapper
 import snd.komelia.db.repository.HomeScreenFilterRepositoryWrapper
 import snd.komelia.db.repository.KomfSettingsRepositoryWrapper
@@ -89,7 +90,8 @@ class WasmAppModule(
                     settings = homeFiltersRepository.getFilters() ?: getDefaultFilters(),
                     saveSettings = homeFiltersRepository::putFilters
                 )
-            )
+            ),
+            readerAnnotationRepository = LocalStorageReaderAnnotationRepository(),
         )
     }
 

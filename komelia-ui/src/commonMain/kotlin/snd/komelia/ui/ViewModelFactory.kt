@@ -316,6 +316,7 @@ class ViewModelFactory(
             upscaler = dependencies.upscaler,
             bookSiblingsContext = bookSiblingsContext,
             markReadProgress = markReadProgress,
+            commonSettingsRepository = appRepositories.settingsRepository,
         )
     }
 
@@ -708,6 +709,12 @@ class ViewModelFactory(
     fun getBookReadingNavigationState(book: KomeliaBook, scope: kotlinx.coroutines.CoroutineScope) =
         snd.komelia.ui.book.BookReadingNavigationState(komgaApiFor(book).bookApi, book, scope)
 
+    fun getReaderAnnotationRepository() = appRepositories.readerAnnotationRepository
+
+    fun getAppNotifications() = dependencies.appNotifications
+
+    fun getPageShareService() = dependencies.pageShareService
+
     fun getEpubReaderViewModel(
         bookId: KomgaBookId,
         bookSiblingsContext: BookSiblingsContext,
@@ -729,11 +736,16 @@ class ViewModelFactory(
             windowState = dependencies.windowState,
             platformType = platformType,
             bookSiblingsContext = bookSiblingsContext,
+            readerAnnotationRepository = appRepositories.readerAnnotationRepository,
+            pageShareService = dependencies.pageShareService,
         )
     }
 
     fun getEpubReaderSettingsViewModel(): EpubReaderSettingsViewModel {
-        return EpubReaderSettingsViewModel(appRepositories.epubReaderSettingsRepository)
+        return EpubReaderSettingsViewModel(
+            settingsRepository = appRepositories.epubReaderSettingsRepository,
+            commonSettingsRepository = appRepositories.settingsRepository,
+        )
     }
 
     fun getCurvesViewModel(
@@ -778,6 +790,7 @@ class ViewModelFactory(
     fun getImageReaderSettingsViewModel(): ImageReaderSettingsViewModel {
         return ImageReaderSettingsViewModel(
             settingsRepository = appRepositories.imageReaderSettingsRepository,
+            commonSettingsRepository = appRepositories.settingsRepository,
             appNotifications = dependencies.appNotifications,
 
             onnxRuntime = dependencies.onnxRuntime,

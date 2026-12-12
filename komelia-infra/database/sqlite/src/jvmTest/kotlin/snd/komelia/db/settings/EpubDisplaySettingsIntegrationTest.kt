@@ -7,8 +7,10 @@ import kotlinx.serialization.json.JsonPrimitive
 import snd.komelia.db.EpubReaderSettings
 import snd.komelia.db.KomeliaDatabase
 import snd.komelia.db.migrations.AppMigrations
+import snd.komelia.settings.model.ChineseConversionMode
 import snd.komelia.settings.model.EpubDisplaySettings
 import snd.komelia.settings.model.EpubReaderType
+import snd.komelia.settings.model.EpubTextAlign
 import java.sql.DriverManager
 import kotlin.io.path.createTempDirectory
 import kotlin.test.Test
@@ -36,7 +38,17 @@ class EpubDisplaySettingsIntegrationTest {
         val directory = createTempDirectory("komelia-display-test").toString()
         val settings = EpubReaderSettings(
             readerType = EpubReaderType.KOMGA_EPUB,
-            displaySettings = EpubDisplaySettings(immersiveMode = true, extraTopSpacingDp = 24),
+            displaySettings = EpubDisplaySettings(
+                immersiveMode = true,
+                extraTopSpacingDp = 24,
+                volumeKeysNavigation = true,
+                pageTurnAnimation = false,
+                paragraphSpacingEm = 1.2f,
+                firstLineIndent = true,
+                letterSpacingEm = 0.08f,
+                textAlign = EpubTextAlign.JUSTIFY,
+                chineseConversion = ChineseConversionMode.TO_TRADITIONAL,
+            ),
             komgaReaderSettings = JsonObject(mapOf("appearance" to JsonPrimitive("readium-sepia-on"))),
         )
         ExposedEpubReaderSettingsRepository(KomeliaDatabase(directory).app).save(settings)

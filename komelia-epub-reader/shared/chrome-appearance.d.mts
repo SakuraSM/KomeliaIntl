@@ -6,6 +6,8 @@ export interface ChromeAppearance {
   renderingSupported?: boolean;
   isMacOS?: boolean;
   isAndroid?: boolean;
+  safeTopDp?: number;
+  safeBottomDp?: number;
 }
 export interface NormalizedChromeAppearance {
   surface: 'classic' | 'glass' | 'solid';

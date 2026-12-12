@@ -109,20 +109,40 @@
   import ReaderChrome from '$lib/components/reader/ReaderChrome.svelte';
   import ReaderNavigationDrawer from '$lib/components/reader/ReaderNavigationDrawer.svelte';
   import SelectionActionToolbar from '$lib/components/reader/SelectionActionToolbar.svelte';
+  import AnnotationNoteModal from '$lib/components/reader/AnnotationNoteModal.svelte';
   import ReaderAnnotationLayer from '$lib/components/reader/ReaderAnnotationLayer.svelte';
   import {
     buildReaderSearchIndex,
     createAnnotationFromRange,
     createBookmarkDataFromCharacter,
-    getBookAnnotations,
     getSelectionToolbarState,
-    removeBookAnnotation,
     searchReaderIndex,
-    upsertBookAnnotation,
     type ReaderSearchResult,
     type SelectionToolbarState
   } from '$lib/functions/reader-interactions';
-  import type {ReaderAnnotation} from '$lib/data/reader-annotation';
+  import {
+    DEFAULT_READER_ANNOTATION_STYLE,
+    DEFAULT_READER_HIGHLIGHT_COLOR,
+    type ReaderAnnotation,
+    type ReaderAnnotationStyle,
+  } from '$lib/data/reader-annotation';
+  import {
+    deleteStudyAnnotation,
+    exportStudyAnnotationsMarkdown,
+    loadStudyAnnotations,
+    saveStudyAnnotation,
+    studyAnnotations$,
+  } from '$lib/data/study-annotations';
+  import {refreshTypographyState, typographyState$} from '$lib/data/typography';
+  import {ANNOTATION_MARK_CSS} from '../../../../shared/annotation-utils.mjs';
+  import {buildTypographyCss} from '../../../../shared/typography.mjs';
+  import {TtuJumpHistory} from '$lib/functions/jump-history';
+  import {
+    deviceStatus$,
+    immersionState$,
+    refreshDeviceStatus,
+    refreshImmersionState,
+  } from '$lib/data/immersion';
   import {t} from '$lib/i18n';
 
   interface Props {
@@ -172,10 +192,19 @@
   let fullscreenAvailable = $state(false)
   let isAutoScrollerEnabled = $state(false);
   let selectionToolbarState: SelectionToolbarState | undefined = $state();
+  let activeHighlightColor = $state(DEFAULT_READER_HIGHLIGHT_COLOR);
+  let activeHighlightStyle: ReaderAnnotationStyle = $state(DEFAULT_READER_ANNOTATION_STYLE);
+  let noteEditorState: {annotation: ReaderAnnotation; isNew: boolean; showCard: boolean} | undefined = $state();
+  let pendingInitialAnnotationId = $state<string | null>(null);
+  let preloadedAnnotationsBookId = '';
   let rawSearchQuery = $state('');
   let searchQuery = $state('');
   let activeSearchResultId: string | undefined = $state();
   let readerToastMessage = $state('');
+  let savingQuoteCard = false;
+  const jumpHistory = new TtuJumpHistory();
+  let jumpReturnTarget: number | null = $state(null);
+  let skipNextJumpObservation = false;
 
   let initPromise = initialize();
 
@@ -188,7 +217,21 @@
     let bookData: BookData | undefined;
     try {
       bookData = await externalFunctions.getBookData();
-      fullscreenAvailable = await externalFunctions.isFullscreenAvailable()
+      const [, initialFocusId, fsAvailable] = await Promise.all([
+        bookData?.id
+          ? loadStudyAnnotations(bookData.id).then((items) => {
+              preloadedAnnotationsBookId = bookData!.id;
+              return items;
+            }).catch((error) => {
+              logger.warn(error);
+              return [];
+            })
+          : Promise.resolve([]),
+        externalFunctions.consumeInitialAnnotationId().catch(() => null),
+        externalFunctions.isFullscreenAvailable(),
+      ]);
+      pendingInitialAnnotationId = initialFocusId;
+      fullscreenAvailable = fsAvailable;
 
     } catch (error: any) {
       const message = t('Error loading book: {message}', {message: error.message});
@@ -314,6 +357,9 @@
   const textSelector$ = fromEvent(document, 'selectionchange').pipe(
     debounceTime(200),
     tap(() => {
+      if (noteEditorState) {
+        return;
+      }
       const currentSelected = window.getSelection()?.toString() || '';
 
       if (!currentSelected && lastSelectedRangeWasEmpty) {
@@ -341,6 +387,11 @@
   $effect(() => {
     if (bookCharCount) {
       document.dispatchEvent(new CustomEvent(PAGE_CHANGE, {detail: {exploredCharCount}}));
+    }
+    if (skipNextJumpObservation) {
+      skipNextJumpObservation = false;
+    } else {
+      jumpReturnTarget = jumpHistory.onProgressObserved(exploredCharCount);
     }
   });
 
@@ -377,12 +428,36 @@
   let readingProgressLabel = $derived(formatReadingProgress(exploredCharCount, bookCharCount));
   let activeChapterLabel = $derived(getActiveChapterLabel($sectionData$));
   let currentBookId = $derived($rawBookData$?.id || '');
-  let currentBookAnnotations = $derived(currentBookId
-    ? getBookAnnotations($annotationsByBook$, currentBookId)
-    : []);
+  let currentBookAnnotations = $derived($studyAnnotations$);
   let readerSearchIndex = $derived(buildReaderSearchIndex($bookData$?.htmlContent || '', $sectionData$));
   let searchResults = $derived(searchReaderIndex(readerSearchIndex, searchQuery));
   let activeSearchResult = $derived(searchResults.find((result) => result.id === activeSearchResultId));
+
+  $effect(() => {
+    if (currentBookId && currentBookId !== preloadedAnnotationsBookId) {
+      preloadedAnnotationsBookId = currentBookId;
+      void loadStudyAnnotations(currentBookId).catch((error) => logger.warn(error));
+    }
+  });
+
+  $effect(() => {
+    void refreshChromeAppearance().catch(() => {});
+    const onResize = () => { void refreshChromeAppearance().catch(() => {}); };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  });
+
+  $effect(() => {
+    const typographyCss = buildTypographyCss($typographyState$, '.book-content');
+    const fullCss = `${ANNOTATION_MARK_CSS}\n${typographyCss}`;
+    let styleEl = document.getElementById('komelia-ttu-typography') as HTMLStyleElement | null;
+    if (!styleEl) {
+      styleEl = document.createElement('style');
+      styleEl.id = 'komelia-ttu-typography';
+      document.head.appendChild(styleEl);
+    }
+    styleEl.textContent = fullCss;
+  });
 
   $effect(() => {
     bookmarkData.then((data) => {
@@ -441,11 +516,53 @@
     document.addEventListener('click', openFootnote, true);
     document.addEventListener('ttu-action', handleAction, false)
     document.addEventListener('pointerdown', handleDocumentPointerDown, true);
-    return watchNativeExit({
+
+    let stopped = false;
+    void refreshImmersionState().catch((error) => logger.warn(error));
+    void refreshTypographyState().catch((error) => logger.warn(error));
+    void refreshDeviceStatus().catch((error) => logger.warn(error));
+    const deviceStatusTimer = window.setInterval(() => {
+      if ($immersionState$.statusBarEnabled) {
+        void refreshDeviceStatus().catch(() => {});
+      }
+    }, 30_000);
+
+    void (async () => {
+      while (!stopped) {
+        try {
+          const command = await externalFunctions.waitForReaderCommand();
+          if (stopped || !command) break;
+          if (command === 'page_next') {
+            goToNextPage();
+          } else if (command === 'page_prev') {
+            goToPreviousPage();
+          }
+        } catch (error) {
+          logger.warn(error);
+          break;
+        }
+      }
+    })();
+
+    const nextChapterSub = nextChapter$.subscribe((chapterId) => {
+      if (!chapterId) return;
+      const targetSection = $sectionData$?.find((section) => section.reference === chapterId);
+      const toChar = targetSection?.startCharacter ?? exploredCharCount;
+      jumpReturnTarget = jumpHistory.recordJump(exploredCharCount, toChar, true);
+    });
+
+    const stopExit = watchNativeExit({
       waitForRequest: () => externalFunctions.waitForReaderExit(),
       leave: leaveReader,
       onError: error => logger.error(error),
     });
+
+    return () => {
+      stopped = true;
+      window.clearInterval(deviceStatusTimer);
+      nextChapterSub.unsubscribe();
+      stopExit();
+    };
   });
 
   function openFootnote(event: MouseEvent) {
@@ -621,15 +738,27 @@
   }
 
   function handleReaderChromeClick(event: MouseEvent) {
-    if (showReaderImageGallery || $tocIsOpen$ || selectionToolbarState) {
-      return;
-    }
-
-    if (!isReaderCenterClick(event) || isInteractiveReaderTarget(event.target)) {
+    if (showReaderImageGallery || $tocIsOpen$ || selectionToolbarState || noteEditorState) {
       return;
     }
 
     if (window.getSelection()?.toString().trim()) {
+      return;
+    }
+
+    if (event.target instanceof Element) {
+      const markEl = event.target.closest<HTMLElement>('[data-reader-mark-id]');
+      if (markEl?.dataset.readerMarkId) {
+        const hit = currentBookAnnotations.find((item) => item.id === markEl.dataset.readerMarkId);
+        if (hit) {
+          event.stopPropagation();
+          noteEditorState = {annotation: hit, isNew: false, showCard: false};
+          return;
+        }
+      }
+    }
+
+    if (!isReaderCenterClick(event) || isInteractiveReaderTarget(event.target)) {
       return;
     }
 
@@ -713,6 +842,13 @@
   }
 
   function onKeydown(ev: KeyboardEvent) {
+    if (noteEditorState) {
+      if (ev.key === 'Escape') {
+        ev.preventDefault();
+        noteEditorState = undefined;
+      }
+      return;
+    }
     if (ev.defaultPrevented || dialogManager.dialogs$.getValue()[0]?.component === FootnoteDialog) return;
     if (ev.key === 'Escape') {
       showHeader = false;
@@ -813,7 +949,22 @@
     const data = await bookmarkData;
     if (!data || !bookmarkManager) return;
 
+    const targetChar = data.exploredCharCount ?? 0;
+    jumpReturnTarget = jumpHistory.recordJump(exploredCharCount, targetChar, true);
     bookmarkManager.scrollToBookmark(data, customReadingPointScrollOffset);
+  }
+
+  function returnToJumpOrigin() {
+    const target = jumpHistory.consumeReturn();
+    jumpReturnTarget = null;
+    if (target === null) return;
+    skipNextJumpObservation = true;
+    scrollToCharacter(target);
+  }
+
+  function dismissJumpReturn() {
+    jumpHistory.dismiss();
+    jumpReturnTarget = null;
   }
 
   function scrollToCharacter(startCharacter: number) {
@@ -834,7 +985,11 @@
     showHeader = false;
     tocIsOpen$.next(false);
     const chapter = readerSearchIndex.find(item => item.chapterReference === result.chapterReference);
-    if (chapter) scrollToCharacter(chapter.startCharacter + readingOffset(chapter, result.startCharacter - chapter.startCharacter));
+    if (chapter) {
+      const targetChar = chapter.startCharacter + readingOffset(chapter, result.startCharacter - chapter.startCharacter);
+      jumpReturnTarget = jumpHistory.recordJump(exploredCharCount, targetChar, true);
+      scrollToCharacter(targetChar);
+    }
   }
 
   function activateRelativeSearchResult(offset: number) {
@@ -854,11 +1009,15 @@
   function handleAnnotationClick(annotation: ReaderAnnotation) {
     showHeader = false;
     tocIsOpen$.next(false);
+    jumpReturnTarget = jumpHistory.recordJump(exploredCharCount, annotation.startCharacter, true);
     scrollToCharacter(annotation.startCharacter);
   }
 
   function handleAnnotationDelete(annotation: ReaderAnnotation) {
-    annotationsByBook$.next(removeBookAnnotation($annotationsByBook$, annotation.bookId, annotation.id));
+    void deleteStudyAnnotation(annotation.bookId || currentBookId, annotation.id);
+    if (noteEditorState?.annotation.id === annotation.id) {
+      noteEditorState = undefined;
+    }
     showReaderToast(t('Highlight deleted'));
   }
 
@@ -867,7 +1026,11 @@
       window,
       lastSelectedRange,
       $sectionData$,
-      currentBookId
+      currentBookId,
+      activeHighlightColor,
+      activeHighlightStyle,
+      '',
+      activeChapterLabel
     );
 
     if (!annotation) {
@@ -876,9 +1039,83 @@
       return;
     }
 
-    annotationsByBook$.next(upsertBookAnnotation($annotationsByBook$, annotation));
+    void saveStudyAnnotation(annotation);
     closeSelectionToolbar();
     showReaderToast(t('Highlighted'));
+  }
+
+  function openSelectionNoteModal(showCard = false) {
+    const annotation = createAnnotationFromRange(
+      window,
+      lastSelectedRange,
+      $sectionData$,
+      currentBookId,
+      activeHighlightColor,
+      activeHighlightStyle,
+      '',
+      activeChapterLabel
+    );
+    if (!annotation) {
+      showReaderToast(t('Current selection cannot be highlighted'));
+      closeSelectionToolbar();
+      return;
+    }
+    closeSelectionToolbar();
+    noteEditorState = {annotation, isNew: true, showCard};
+  }
+
+  function handleSaveNoteModal(patch: {noteText: string; color: string; style: ReaderAnnotationStyle}) {
+    if (!noteEditorState) return;
+    const updated: ReaderAnnotation = {
+      ...noteEditorState.annotation,
+      noteText: patch.noteText,
+      color: patch.color,
+      style: patch.style,
+      updatedAt: Date.now(),
+    };
+    activeHighlightColor = patch.color;
+    activeHighlightStyle = patch.style;
+    noteEditorState = undefined;
+    void saveStudyAnnotation(updated);
+    showReaderToast(t('Note saved'));
+  }
+
+  async function handleExportMarkdown() {
+    const result = await exportStudyAnnotationsMarkdown($rawBookData$?.title || '');
+    showReaderToast(t('Exported {count} notes', {count: result.count}));
+  }
+
+  async function copyTextFeedback(text: string) {
+    try {
+      await externalFunctions.copyReaderText(text);
+      showReaderToast(t('Copied'));
+    } catch {
+      showReaderToast(t('Copy failed'));
+    }
+  }
+
+  async function handleShareQuoteCard(dataUrl: string, fileName: string) {
+    const result = await externalFunctions.shareReaderImage(dataUrl, fileName);
+    if (result === 'shared') showReaderToast(t('Share opened'));
+    else if (result === 'saved') showReaderToast(t('Image saved'));
+    else if (result === 'failed') showReaderToast(t('Share failed'));
+  }
+
+  async function handleSaveQuoteCard(dataUrl: string, fileName: string) {
+    if (savingQuoteCard) return;
+    if (!dataUrl) {
+      showReaderToast(t('Save failed'));
+      return;
+    }
+    savingQuoteCard = true;
+    try {
+      const saved = await externalFunctions.saveReaderImage(dataUrl, fileName);
+      if (saved) showReaderToast(t('Image saved'));
+    } catch {
+      showReaderToast(t('Save failed'));
+    } finally {
+      savingQuoteCard = false;
+    }
   }
 
   async function bookmarkSelection() {
@@ -1323,26 +1560,124 @@
         sectionData={$sectionData$}
         htmlContent={$bookData$.htmlContent}
         {exploredCharCount}
+        chineseConversion={$typographyState$.chineseConversion}
+        focusAnnotationId={pendingInitialAnnotationId}
+        onFocusAnnotationHandled={() => {
+          pendingInitialAnnotationId = null;
+        }}
     />
     {$initBookmarkData$ ?? ''}
     {$setWritingMode$ ?? ''}
     {$textSelector$ ?? ''}
   {/if}
 
+  {#if $viewMode$ === ViewMode.Continuous && $backgroundColor$}
+    <div
+        class="komelia-safe-veil komelia-safe-veil-top writing-horizontal-tb pointer-events-none fixed inset-x-0 top-0 z-[4]"
+        class:has-micro={$immersionState$.statusBarEnabled && !showHeader && !$tocIsOpen$ && bookCharCount > 0}
+        style:--komelia-reader-paper={$backgroundColor$}
+        aria-hidden="true"
+    ></div>
+    <div
+        class="komelia-safe-veil komelia-safe-veil-bottom writing-horizontal-tb pointer-events-none fixed inset-x-0 bottom-0 z-[4]"
+        class:has-micro={$immersionState$.statusBarEnabled && !showFooter && !$tocIsOpen$ && bookCharCount > 0}
+        style:--komelia-reader-paper={$backgroundColor$}
+        aria-hidden="true"
+    ></div>
+  {/if}
+
+  {#if $immersionState$.statusBarEnabled && !showHeader && !showFooter && !$tocIsOpen$ && bookCharCount > 0}
+    {@const microTitle = activeChapterLabel || $rawBookData$?.title || ''}
+    {@const microBattery = $deviceStatus$.batteryPercent !== null
+      ? `${$deviceStatus$.isCharging ? '⚡' : ''}${$deviceStatus$.batteryPercent}%`
+      : ''}
+    {@const microMeta = [$deviceStatus$.timeText, microBattery].filter(Boolean).join(' · ')}
+    <div
+        class="komelia-micro-status writing-horizontal-tb pointer-events-none fixed inset-x-0 inset-y-0 z-[5] select-none"
+        style:--komelia-reader-paper={$backgroundColor$}
+        style:--komelia-reader-ink={$themeOption$?.fontColor}
+        aria-hidden="true"
+    >
+      {#if microTitle}
+        <div class="komelia-micro-top">
+          <span class="komelia-micro-pill truncate">{microTitle}</span>
+        </div>
+      {/if}
+      <div class="komelia-micro-bottom">
+        <span class="komelia-micro-pill">{readingProgressPercent.toFixed(1)}% · {exploredCharCount} / {bookCharCount}</span>
+        {#if microMeta}
+          <span class="komelia-micro-pill">{microMeta}</span>
+        {/if}
+      </div>
+    </div>
+  {/if}
+
+  {#if jumpReturnTarget !== null && !$tocIsOpen$}
+    <div
+        class="komelia-jump-return-wrap writing-horizontal-tb fixed left-1/2 z-[45] -translate-x-1/2"
+        style:bottom={showFooter ? '82px' : '38px'}
+    >
+      <div class="komelia-jump-return-pill">
+        <button
+            type="button"
+            class="komelia-jump-return-btn"
+            onclick={returnToJumpOrigin}
+        >
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>
+          </svg>
+          <span>{t('Return to previous position')}</span>
+        </button>
+        <button
+            type="button"
+            class="komelia-jump-dismiss-btn"
+            aria-label={t('Dismiss return pill')}
+            onclick={dismissJumpReturn}
+        >
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+            <path d="M18 6L6 18M6 6l12 12"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+  {/if}
+
   {#if selectionToolbarState}
     <SelectionActionToolbar
         selection={selectionToolbarState}
+        selectedColor={activeHighlightColor}
+        selectedStyle={activeHighlightStyle}
+        onSelectColor={(color) => (activeHighlightColor = color)}
+        onSelectStyle={(style) => (activeHighlightStyle = style)}
         onHighlight={highlightSelection}
+        onWriteNote={() => openSelectionNoteModal(false)}
+        onQuoteCard={() => openSelectionNoteModal(true)}
         onBookmark={bookmarkSelection}
         onCopy={copySelectionText}
-        onWebSearch={searchSelectionOnWeb}
         onCancel={closeSelectionToolbar}
+    />
+  {/if}
+
+  {#if noteEditorState}
+    {@const cardTheme = $theme$.includes('dark') || $theme$.includes('black') || $theme$.includes('gray') ? 'dark' : $theme$.includes('ecru') ? 'sepia' : 'light'}
+    <AnnotationNoteModal
+        annotation={noteEditorState.annotation}
+        isNew={noteEditorState.isNew}
+        bookTitle={$rawBookData$?.title ?? ''}
+        {cardTheme}
+        initialShowCard={noteEditorState.showCard}
+        onSave={handleSaveNoteModal}
+        onDelete={noteEditorState.isNew ? undefined : () => noteEditorState && handleAnnotationDelete(noteEditorState.annotation)}
+        onCopyQuote={(text) => void copyTextFeedback(text)}
+        onShareImage={(dataUrl, fileName) => void handleShareQuoteCard(dataUrl, fileName)}
+        onSaveImage={(dataUrl, fileName) => void handleSaveQuoteCard(dataUrl, fileName)}
+        onClose={() => (noteEditorState = undefined)}
     />
   {/if}
 
   {#if readerToastMessage}
     <div
-        class="writing-horizontal-tb fixed left-1/2 top-16 z-[75] -translate-x-1/2 rounded-full bg-slate-950/88 px-4 py-2 text-sm font-medium text-white shadow-xl shadow-black/25 backdrop-blur-md"
+        class="komelia-reader-toast rounded-full px-4 py-2 text-sm font-medium shadow-xl shadow-black/25 backdrop-blur-md"
         role="status"
         aria-live="polite"
     >
@@ -1370,7 +1705,12 @@
           onNextSearchResult={() => activateRelativeSearchResult(1)}
           onSearchResultClick={handleSearchResultClick}
           onAnnotationClick={handleAnnotationClick}
+          onAnnotationEdit={(annotation) => {
+            tocIsOpen$.next(false);
+            noteEditorState = {annotation, isNew: false, showCard: false};
+          }}
           onAnnotationDelete={handleAnnotationDelete}
+          onExportMarkdown={() => void handleExportMarkdown()}
       />
     </div>
   {/if}
@@ -1403,3 +1743,108 @@
     on:resize={() => {
   }}
 />
+
+<style>
+  .komelia-safe-veil-top {
+    height: var(--komelia-safe-top, env(safe-area-inset-top, 0px));
+    background: var(--komelia-reader-paper, transparent);
+  }
+  .komelia-safe-veil-top.has-micro {
+    height: calc(var(--komelia-safe-top, env(safe-area-inset-top, 0px)) + 28px);
+    background: linear-gradient(
+      to bottom,
+      var(--komelia-reader-paper, transparent) calc(100% - 8px),
+      transparent
+    );
+  }
+  .komelia-safe-veil-bottom {
+    height: var(--komelia-safe-bottom, env(safe-area-inset-bottom, 0px));
+    background: var(--komelia-reader-paper, transparent);
+  }
+  .komelia-safe-veil-bottom.has-micro {
+    height: calc(var(--komelia-safe-bottom, env(safe-area-inset-bottom, 0px)) + 28px);
+    background: linear-gradient(
+      to top,
+      var(--komelia-reader-paper, transparent) calc(100% - 8px),
+      transparent
+    );
+  }
+  .komelia-micro-status {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: calc(var(--komelia-safe-top, env(safe-area-inset-top, 0px)) + 4px) 14px calc(var(--komelia-safe-bottom, env(safe-area-inset-bottom, 0px)) + 6px);
+    font-size: 11px;
+    line-height: 1.25;
+    font-variant-numeric: tabular-nums;
+    color: var(--komelia-reader-ink, inherit);
+  }
+  .komelia-micro-top {
+    display: flex;
+    justify-content: flex-start;
+    max-width: 78vw;
+  }
+  .komelia-micro-bottom {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .komelia-micro-pill {
+    display: inline-block;
+    max-width: 100%;
+    padding: 2px 8px;
+    border-radius: 999px;
+    opacity: 0.86;
+    background: color-mix(in srgb, var(--komelia-reader-paper, #141920) 88%, transparent);
+    backdrop-filter: blur(6px);
+  }
+  .komelia-jump-return-pill {
+    display: inline-flex;
+    align-items: center;
+    border-radius: 999px;
+    background: rgba(18, 22, 29, 0.86);
+    color: #f4f7fb;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.28);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+  }
+  .komelia-jump-return-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 8px 8px 14px;
+    font-size: 13px;
+    font-weight: 500;
+    background: transparent;
+    border: 0;
+    color: inherit;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .komelia-jump-dismiss-btn {
+    display: inline-grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border: 0;
+    background: transparent;
+    color: rgba(244, 247, 251, 0.72);
+    cursor: pointer;
+    border-radius: 999px;
+  }
+  .komelia-reader-toast {
+    position: fixed;
+    left: 50%;
+    transform: translateX(-50%);
+    top: calc(var(--komelia-safe-top, env(safe-area-inset-top, 0px)) + 16px);
+    z-index: 2600;
+    background: rgba(15, 23, 42, 0.92);
+    color: #f8fafc;
+    max-width: calc(100vw - 32px);
+    text-align: center;
+    writing-mode: horizontal-tb;
+    pointer-events: none;
+  }
+</style>

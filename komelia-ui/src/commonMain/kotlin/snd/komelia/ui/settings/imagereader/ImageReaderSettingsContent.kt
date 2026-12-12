@@ -42,6 +42,7 @@ fun ImageReaderSettingsContent(
     onCacheClear: () -> Unit,
     onnxRuntimeSettingsState: OnnxRuntimeSettingsState,
     advancedContent: @Composable () -> Unit = {},
+    immersionContent: @Composable () -> Unit = {},
 ) {
     Column(
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -75,6 +76,7 @@ fun ImageReaderSettingsContent(
             ) { Text(stringResource(Res.string.settings_image_clear_cache)) }
 
         }
+        immersionContent()
         var advanced by rememberSaveable { mutableStateOf(false) }
         TextButton(onClick = { advanced = !advanced }) { Text(stringResource(Res.string.reading_image_advanced)) }
         if (advanced) {

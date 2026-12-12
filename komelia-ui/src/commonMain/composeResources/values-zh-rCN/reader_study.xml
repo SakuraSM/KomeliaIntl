@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="book_annotations_title">划线与笔记</string>
+    <string name="book_annotations_count">共 %1$d 条</string>
+    <string name="book_annotations_view_all">查看全部</string>
+    <string name="book_annotations_export_markdown">导出 Markdown</string>
+    <string name="book_annotations_copy_markdown">复制 Markdown</string>
+    <string name="book_annotations_save_file">保存 .md 文件</string>
+    <string name="book_annotations_copied">已复制 Markdown 笔记到剪贴板</string>
+    <string name="book_annotations_saved">Markdown 笔记已导出</string>
+    <string name="book_annotations_edit_note">编辑笔记</string>
+    <string name="book_annotations_note_label">想法与批注</string>
+    <string name="book_annotations_note_hint">写下你的想法…</string>
+    <string name="book_annotations_style_highlight">底色高亮</string>
+    <string name="book_annotations_style_underline">直线标注</string>
+    <string name="book_annotations_style_wavy">波浪线</string>
+    <string name="book_annotations_save">保存</string>
+    <string name="book_annotations_cancel">取消</string>
+    <string name="book_annotations_delete">删除</string>
+    <string name="book_annotations_share_image">分享图片</string>
+    <string name="book_annotations_save_image">保存图片</string>
+    <string name="book_annotations_image_saved">书摘图已保存</string>
+</resources>

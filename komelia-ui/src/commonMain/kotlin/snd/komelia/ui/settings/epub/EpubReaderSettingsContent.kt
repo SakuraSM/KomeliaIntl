@@ -17,6 +17,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.Res
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.reader_epub_page_turn_animation
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.reader_epub_volume_keys
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.settings_epub_immersive
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.settings_epub_immersive_desc
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.settings_epub_reader_type
@@ -46,6 +48,7 @@ fun EpubReaderSettingsContent(
     onReaderChange: (EpubReaderType) -> Unit,
     displaySettings: EpubDisplaySettings,
     onDisplaySettingsChange: (EpubDisplaySettings) -> Unit,
+    immersionContent: @Composable () -> Unit = {},
 ) {
     SettingsSection {
         Text(stringResource(Res.string.reading_text_settings_help))
@@ -56,8 +59,18 @@ fun EpubReaderSettingsContent(
                 label = { Text(stringResource(Res.string.settings_epub_immersive)) },
                 supportingText = { Text(stringResource(Res.string.settings_epub_immersive_desc)) },
             )
-
+            SwitchWithLabel(
+                checked = displaySettings.volumeKeysNavigation,
+                onCheckedChange = { onDisplaySettingsChange(displaySettings.copy(volumeKeysNavigation = it)) },
+                label = { Text(stringResource(Res.string.reader_epub_volume_keys)) },
+            )
         }
+        SwitchWithLabel(
+            checked = displaySettings.pageTurnAnimation,
+            onCheckedChange = { onDisplaySettingsChange(displaySettings.copy(pageTurnAnimation = it)) },
+            label = { Text(stringResource(Res.string.reader_epub_page_turn_animation)) },
+        )
+        immersionContent()
 
         var advanced by rememberSaveable { mutableStateOf(false) }
         TextButton(onClick = { advanced = !advanced }) { Text(stringResource(Res.string.reading_advanced)) }

@@ -1,6 +1,7 @@
 package snd.komelia.settings
 
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import snd.komelia.settings.model.AppLanguage
 import snd.komelia.settings.model.AppTheme
 import snd.komelia.settings.model.AppSurfaceStyle
@@ -56,4 +57,13 @@ interface CommonSettingsRepository {
 
     fun getAppLanguage(): Flow<AppLanguage>
     suspend fun putAppLanguage(language: AppLanguage)
+
+    fun getReaderKeepScreenOn(): Flow<Boolean> = flowOf(false)
+    suspend fun putReaderKeepScreenOn(enabled: Boolean) {}
+
+    fun getReaderScreenBrightness(): Flow<Float?> = flowOf(null)
+    suspend fun putReaderScreenBrightness(brightness: Float?) {}
+
+    fun getReaderStatusBarEnabled(): Flow<Boolean> = flowOf(true)
+    suspend fun putReaderStatusBarEnabled(enabled: Boolean) {}
 }

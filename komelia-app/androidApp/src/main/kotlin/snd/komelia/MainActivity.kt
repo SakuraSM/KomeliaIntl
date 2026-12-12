@@ -6,6 +6,7 @@ import android.content.Intent
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
+import android.view.KeyEvent as AndroidKeyEvent
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -104,6 +105,23 @@ class MainActivity : AppCompatActivity() {
                 if (showLaunch) LaunchMotion(firstScreenReady) { showLaunch = false }
             }
         }
+    }
+
+    override fun dispatchKeyEvent(event: AndroidKeyEvent): Boolean {
+        val windowState = dependencies.value?.windowState as? AndroidWindowState
+        if (windowState != null &&
+            (event.keyCode == AndroidKeyEvent.KEYCODE_VOLUME_UP || event.keyCode == AndroidKeyEvent.KEYCODE_VOLUME_DOWN)
+        ) {
+            val handled = when (event.action) {
+                AndroidKeyEvent.ACTION_DOWN ->
+                    event.repeatCount == 0 && windowState.dispatchVolumeKey(event.keyCode, isDown = true)
+                AndroidKeyEvent.ACTION_UP ->
+                    windowState.dispatchVolumeKey(event.keyCode, isDown = false)
+                else -> false
+            }
+            if (handled) return true
+        }
+        return super.dispatchKeyEvent(event)
     }
 }
 

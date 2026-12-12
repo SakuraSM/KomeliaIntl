@@ -28,6 +28,8 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
+import java.awt.Toolkit
+import java.awt.datatransfer.StringSelection
 
 
 class AwtWindowState(private val composeWindow: Flow<ComposeWindow>) : AppWindowState, WindowState {
@@ -60,6 +62,13 @@ class AwtWindowState(private val composeWindow: Flow<ComposeWindow>) : AppWindow
 
     override fun setFullscreen(enabled: Boolean, hideNavigationBar: Boolean) {
         fullscreenStrategy.value.setFullscreen(enabled)
+    }
+
+    override fun copyTextToClipboard(text: String): Boolean {
+        return runCatching {
+            Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(text), null)
+            true
+        }.getOrDefault(false)
     }
 }
 

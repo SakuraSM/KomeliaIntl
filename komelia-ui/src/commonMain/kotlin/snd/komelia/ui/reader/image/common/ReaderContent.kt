@@ -52,9 +52,13 @@ import snd.komelia.ui.common.components.glassBackdrop
 import snd.komelia.ui.common.components.LoadingMaxSizeIndicator
 import snd.komelia.ui.platform.BackPressHandler
 import snd.komelia.ui.platform.PlatformType.MOBILE
+import snd.komelia.ui.reader.ReaderDisplayEffect
+import snd.komelia.ui.reader.ReaderJumpUndoPill
+import snd.komelia.ui.reader.ReaderMicroStatusBar
 import snd.komelia.ui.reader.image.ReaderState
 import snd.komelia.ui.reader.image.PageShareAction
 import snd.komelia.ui.reader.image.ScreenScaleState
+import snd.komelia.ui.reader.rememberReaderDeviceStatus
 import snd.komelia.ui.reader.image.continuous.ContinuousReaderContent
 import snd.komelia.ui.reader.image.continuous.ContinuousReaderState
 import snd.komelia.ui.reader.image.paged.PagedReaderContent
@@ -100,8 +104,30 @@ fun ReaderContent(
             showSettingsMenu = false
         }
     }
+    val windowState = LocalWindowState.current
+    val keepScreenOn = commonReaderState.readerKeepScreenOn.collectAsState().value
+    val screenBrightness = commonReaderState.readerScreenBrightness.collectAsState().value
+    val statusBarEnabled = commonReaderState.readerStatusBarEnabled.collectAsState().value
+    val jumpReturnPage = commonReaderState.jumpReturnPage.collectAsState().value
+    val booksState = commonReaderState.booksState.collectAsState().value
+    val currentPage = commonReaderState.readProgressPage.collectAsState().value
+    val totalPages = booksState?.currentBook?.media?.pagesCount ?: 0
+
+    ReaderDisplayEffect(
+        windowState = windowState,
+        keepScreenOn = keepScreenOn,
+        screenBrightness = screenBrightness,
+    )
+    LaunchedEffect(currentPage) {
+        commonReaderState.onPageObservedForJumpHistory(currentPage)
+    }
+    val deviceStatus = rememberReaderDeviceStatus(
+        windowState = windowState,
+        enabled = statusBarEnabled && !showSettingsMenu,
+    )
+
     if (LocalPlatform.current == MOBILE) {
-        ReaderSystemBarsEffect(LocalWindowState.current, showSettingsMenu)
+        ReaderSystemBarsEffect(windowState, showSettingsMenu)
     }
     val coroutineScope = rememberCoroutineScope()
     LaunchedEffect(Unit) {
@@ -195,6 +221,15 @@ fun ReaderContent(
                 }
 
             }
+            ReaderMicroStatusBar(
+                enabled = statusBarEnabled,
+                controlsVisible = showSettingsMenu,
+                bookTitle = booksState?.currentBook?.metadata?.title,
+                currentPage = currentPage,
+                totalPages = totalPages,
+                deviceStatus = deviceStatus,
+            )
+
             if (areaSize.value != IntSize.Zero) SettingsOverlay(
                 show = showSettingsMenu,
                 commonReaderState = commonReaderState,
@@ -213,6 +248,34 @@ fun ReaderContent(
                 modeHintPreference = modeHintPreference,
                 modeActions = modeActions,
             )
+
+            if (!settingsDialogOpen) {
+                ReaderJumpUndoPill(
+                    returnPage = jumpReturnPage,
+                    onReturn = {
+                        val targetPage = commonReaderState.consumeJumpReturnPage() ?: return@ReaderJumpUndoPill
+                        when (commonReaderState.readerType.value) {
+                            PAGED -> {
+                                val spreads = pagedReaderState.pageSpreads.value
+                                val spreadIndex = spreads.indexOfFirst { spread ->
+                                    spread.any { it.pageNumber == targetPage }
+                                }.takeIf { it >= 0 } ?: (targetPage - 1).coerceIn(0, (spreads.size - 1).coerceAtLeast(0))
+                                pagedReaderState.onPageChange(spreadIndex)
+                            }
+                            PANELS -> {
+                                val pages = panelsReaderState?.pageMetadata?.value.orEmpty()
+                                val pageIndex = (targetPage - 1).coerceIn(0, (pages.size - 1).coerceAtLeast(0))
+                                panelsReaderState?.onPageChange(pageIndex)
+                            }
+                            CONTINUOUS -> {
+                                coroutineScope.launch { continuousReaderState.scrollToBookPage(targetPage) }
+                            }
+                        }
+                    },
+                    onDismiss = commonReaderState::dismissJumpReturn,
+                    modifier = Modifier.padding(bottom = if (showSettingsMenu) 84.dp else 40.dp),
+                )
+            }
 
             EInkFlashOverlay(
                 enabled = commonReaderState.flashOnPageChange.collectAsState().value,

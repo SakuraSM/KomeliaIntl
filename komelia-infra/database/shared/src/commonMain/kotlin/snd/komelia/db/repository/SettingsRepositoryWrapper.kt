@@ -141,4 +141,29 @@ class SettingsRepositoryWrapper(
         wrapper.transform { it.copy(appLanguage = language) }
     }
 
+    override fun getReaderKeepScreenOn(): Flow<Boolean> {
+        return wrapper.state.map { it.readerKeepScreenOn }.distinctUntilChanged()
+    }
+
+    override suspend fun putReaderKeepScreenOn(enabled: Boolean) {
+        wrapper.transform { it.copy(readerKeepScreenOn = enabled) }
+    }
+
+    override fun getReaderScreenBrightness(): Flow<Float?> {
+        return wrapper.state.map { it.readerScreenBrightness }.distinctUntilChanged()
+    }
+
+    override suspend fun putReaderScreenBrightness(brightness: Float?) {
+        val clamped = brightness?.coerceIn(0.02f, 1.0f)
+        wrapper.transform { it.copy(readerScreenBrightness = clamped) }
+    }
+
+    override fun getReaderStatusBarEnabled(): Flow<Boolean> {
+        return wrapper.state.map { it.readerStatusBarEnabled }.distinctUntilChanged()
+    }
+
+    override suspend fun putReaderStatusBarEnabled(enabled: Boolean) {
+        wrapper.transform { it.copy(readerStatusBarEnabled = enabled) }
+    }
+
 }

@@ -12,6 +12,8 @@ import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.Res
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.settings_image_title
 import org.jetbrains.compose.resources.stringResource
 import snd.komelia.ui.LocalViewModelFactory
+import snd.komelia.ui.LocalWindowState
+import snd.komelia.ui.reader.ReaderImmersionControls
 import snd.komelia.ui.settings.SettingsScreenContainer
 
 class ImageReaderSettingsScreen : Screen {
@@ -19,6 +21,7 @@ class ImageReaderSettingsScreen : Screen {
     @Composable
     override fun Content() {
         val viewModelFactory = LocalViewModelFactory.current
+        val windowState = LocalWindowState.current
         val vm = rememberScreenModel { viewModelFactory.getImageReaderSettingsViewModel() }
         LaunchedEffect(Unit) { vm.initialize() }
         val scope = rememberCoroutineScope()
@@ -38,6 +41,19 @@ class ImageReaderSettingsScreen : Screen {
                 advancedContent = { SettingsSection { DefaultColorCorrectionSettings(vm.defaultColorCorrection) {
                     scope.launch { vm.defaultColorCorrection.initialize() }
                 } } },
+                immersionContent = {
+                    SettingsSection {
+                        ReaderImmersionControls(
+                            windowState = windowState,
+                            keepScreenOn = vm.readerKeepScreenOn.collectAsState().value,
+                            onKeepScreenOnChange = vm::onReaderKeepScreenOnChange,
+                            screenBrightness = vm.readerScreenBrightness.collectAsState().value,
+                            onScreenBrightnessChange = vm::onReaderScreenBrightnessChange,
+                            statusBarEnabled = vm.readerStatusBarEnabled.collectAsState().value,
+                            onStatusBarEnabledChange = vm::onReaderStatusBarEnabledChange,
+                        )
+                    }
+                },
             )
         }
     }

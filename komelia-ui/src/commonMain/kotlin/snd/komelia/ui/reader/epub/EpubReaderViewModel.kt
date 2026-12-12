@@ -11,12 +11,16 @@ import io.github.oshai.kotlinlogging.KotlinLogging
 import snd.komelia.settings.model.EpubDisplaySettings
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import snd.komelia.AppWindowState
 import snd.komelia.fonts.UserFontsRepository
+import snd.komelia.image.PageShareService
 import snd.komelia.komga.api.KomgaBookApi
 import snd.komelia.komga.api.KomgaReadListApi
 import snd.komelia.komga.api.KomgaSeriesApi
 import snd.komelia.komga.api.model.KomeliaBook
+import snd.komelia.reader.InMemoryReaderAnnotationRepository
+import snd.komelia.reader.ReaderAnnotationRepository
 import snd.komelia.settings.EpubReaderSettingsRepository
 import snd.komelia.settings.CommonSettingsRepository
 import snd.komelia.settings.model.EpubReaderType.KOMGA_EPUB
@@ -44,23 +48,34 @@ class EpubReaderViewModel(
     private val windowState: AppWindowState,
     private val platformType: PlatformType,
     private val bookSiblingsContext: BookSiblingsContext,
+    private val readerAnnotationRepository: ReaderAnnotationRepository = InMemoryReaderAnnotationRepository(),
+    private val pageShareService: PageShareService? = null,
 ) : StateScreenModel<LoadState<EpubReaderState>>(LoadState.Uninitialized) {
 
     val displaySettings = MutableStateFlow(EpubDisplaySettings())
     val chromeAppearance = MutableStateFlow(EpubChromeAppearance())
+    val readerKeepScreenOn = MutableStateFlow(false)
+    val readerScreenBrightness = MutableStateFlow<Float?>(null)
+    val readerStatusBarEnabled = MutableStateFlow(true)
 
     private val retainedReader = RetainedEpubReader()
     private var openingBookId = bookId
     private var openingChapter: String? = null
+    private var openingAnnotationId: String? = null
 
     override fun onDispose() {
         retainedReader.dispose()
         super.onDispose()
     }
 
-    suspend fun initialize(navigator: Navigator, initialChapterHref: String? = null) {
+    suspend fun initialize(
+        navigator: Navigator,
+        initialChapterHref: String? = null,
+        initialAnnotationId: String? = null,
+    ) {
         if (state.value is LoadState.Loading) return
-        openReader(navigator, bookId, initialChapterHref, replaceExisting = initialChapterHref != null)
+        val replace = initialChapterHref != null || initialAnnotationId != null
+        openReader(navigator, bookId, initialChapterHref, initialAnnotationId, replaceExisting = replace)
     }
 
     suspend fun retry(navigator: Navigator) {
@@ -68,25 +83,31 @@ class EpubReaderViewModel(
         val previous = (state.value as? LoadState.Success)?.value as? KomgaEpubReaderState
         val retryBookId = previous?.bookId?.value ?: openingBookId
         val retryChapter = previous?.failedChapter ?: openingChapter.takeIf { retryBookId == openingBookId }
-        openReader(navigator, retryBookId, retryChapter, replaceExisting = true)
+        val retryAnnotationId = openingAnnotationId.takeIf { retryBookId == openingBookId }
+        openReader(navigator, retryBookId, retryChapter, retryAnnotationId, replaceExisting = true)
     }
 
     private suspend fun openReader(
         navigator: Navigator,
         targetBookId: KomgaBookId,
         chapterHref: String?,
+        annotationId: String?,
         replaceExisting: Boolean,
     ) {
         if (replaceExisting || state.value !is LoadState.Success) {
             openingBookId = targetBookId
             openingChapter = chapterHref
+            openingAnnotationId = annotationId
             mutableState.value = LoadState.Loading
         }
         try {
             displaySettings.value = epubSettingsRepository.getDisplaySettings().first()
+            readerKeepScreenOn.value = settingsRepository.getReaderKeepScreenOn().first()
+            readerScreenBrightness.value = settingsRepository.getReaderScreenBrightness().first()
+            readerStatusBarEnabled.value = settingsRepository.getReaderStatusBarEnabled().first()
             val selectedType = epubSettingsRepository.getReaderType().first()
             val reader = retainedReader.select(selectedType, replaceExisting) {
-                createReader(selectedType, targetBookId, chapterHref)
+                createReader(selectedType, targetBookId, chapterHref, annotationId)
             }
             reader.initialize(navigator)
             mutableState.value = when (val result = reader.state.value) {
@@ -103,9 +124,18 @@ class EpubReaderViewModel(
         }
     }
 
-    private suspend fun createReader(type: EpubReaderType, targetBookId: KomgaBookId, initialChapterHref: String?): EpubReaderState {
+    private suspend fun createReader(
+        type: EpubReaderType,
+        targetBookId: KomgaBookId,
+        initialChapterHref: String?,
+        initialAnnotationId: String?,
+    ): EpubReaderState {
         var pendingChapter = initialChapterHref
+        var pendingNativeAnnotationId = initialAnnotationId
+        var pendingFocusAnnotationId = initialAnnotationId
         val consumeInitialChapter = { pendingChapter.also { pendingChapter = null } }
+        val consumeInitialAnnotationId = { pendingNativeAnnotationId.also { pendingNativeAnnotationId = null } }
+        val consumeFocusAnnotationId = { pendingFocusAnnotationId.also { pendingFocusAnnotationId = null } }
         return when (type) {
         KOMGA_EPUB -> KomgaEpubReaderState(
             bookId = targetBookId,
@@ -123,6 +153,14 @@ class EpubReaderViewModel(
             coroutineScope = screenModelScope,
             bookSiblingsContext = bookSiblingsContext,
             consumeInitialChapter = consumeInitialChapter,
+            consumeInitialAnnotationId = consumeInitialAnnotationId,
+            consumeFocusAnnotationId = consumeFocusAnnotationId,
+            readImmersionState = ::readImmersionState,
+            applyImmersionPatch = ::applyImmersionPatch,
+            annotationRepository = readerAnnotationRepository,
+            readTypographyState = ::readTypographyState,
+            applyTypographyPatch = ::applyTypographyPatch,
+            pageShareService = pageShareService,
         )
         TTSU_EPUB -> TtsuReaderState(
             bookId = targetBookId,
@@ -140,8 +178,77 @@ class EpubReaderViewModel(
             coroutineScope = screenModelScope,
             bookSiblingsContext = bookSiblingsContext,
             consumeInitialChapter = consumeInitialChapter,
+            consumeInitialAnnotationId = consumeInitialAnnotationId,
+            consumeFocusAnnotationId = consumeFocusAnnotationId,
+            readImmersionState = ::readImmersionState,
+            applyImmersionPatch = ::applyImmersionPatch,
+            annotationRepository = readerAnnotationRepository,
+            readTypographyState = ::readTypographyState,
+            applyTypographyPatch = ::applyTypographyPatch,
+            pageShareService = pageShareService,
         )
     }
+    }
+
+    fun readImmersionState(): EpubImmersionState = EpubImmersionState(
+        keepScreenOn = readerKeepScreenOn.value,
+        screenBrightness = readerScreenBrightness.value,
+        statusBarEnabled = readerStatusBarEnabled.value,
+        volumeKeysNavigation = displaySettings.value.volumeKeysNavigation,
+        pageTurnAnimation = displaySettings.value.pageTurnAnimation,
+        supportsBrightnessControl = windowState.supportsBrightnessControl,
+        supportsKeepScreenOn = windowState.supportsKeepScreenOn,
+        isMobile = platformType == PlatformType.MOBILE,
+    )
+
+    suspend fun applyImmersionPatch(patch: EpubImmersionPatch): EpubImmersionState {
+        patch.keepScreenOn?.let {
+            readerKeepScreenOn.value = it
+            settingsRepository.putReaderKeepScreenOn(it)
+        }
+        if (patch.clearScreenBrightness) {
+            readerScreenBrightness.value = null
+            settingsRepository.putReaderScreenBrightness(null)
+        } else if (patch.screenBrightness != null) {
+            val clamped = clampBrightness(patch.screenBrightness)
+            readerScreenBrightness.value = clamped
+            settingsRepository.putReaderScreenBrightness(clamped)
+        }
+        patch.statusBarEnabled?.let {
+            readerStatusBarEnabled.value = it
+            settingsRepository.putReaderStatusBarEnabled(it)
+        }
+        if (patch.volumeKeysNavigation != null || patch.pageTurnAnimation != null) {
+            val updated = displaySettings.value.copy(
+                volumeKeysNavigation = patch.volumeKeysNavigation ?: displaySettings.value.volumeKeysNavigation,
+                pageTurnAnimation = patch.pageTurnAnimation ?: displaySettings.value.pageTurnAnimation,
+            )
+            displaySettings.value = updated
+            epubSettingsRepository.putDisplaySettings(updated)
+        }
+        return readImmersionState()
+    }
+
+    fun readTypographyState(): EpubTypographyState = EpubTypographyState(
+        paragraphSpacingEm = displaySettings.value.clampedParagraphSpacingEm,
+        firstLineIndent = displaySettings.value.firstLineIndent,
+        letterSpacingEm = displaySettings.value.clampedLetterSpacingEm,
+        textAlign = displaySettings.value.textAlign,
+        chineseConversion = displaySettings.value.chineseConversion,
+    )
+
+    suspend fun applyTypographyPatch(patch: EpubTypographyPatch): EpubTypographyState {
+        val current = displaySettings.value
+        val updated = current.copy(
+            paragraphSpacingEm = (patch.paragraphSpacingEm ?: current.paragraphSpacingEm).coerceIn(0f, 2f),
+            firstLineIndent = patch.firstLineIndent ?: current.firstLineIndent,
+            letterSpacingEm = (patch.letterSpacingEm ?: current.letterSpacingEm).coerceIn(0f, 0.25f),
+            textAlign = patch.textAlign ?: current.textAlign,
+            chineseConversion = patch.chineseConversion ?: current.chineseConversion,
+        )
+        displaySettings.value = updated
+        epubSettingsRepository.putDisplaySettings(updated)
+        return readTypographyState()
     }
 
 }
@@ -155,5 +262,6 @@ interface EpubReaderState {
     fun onWebviewCreated(webview: KomeliaWebview)
     fun onBackButtonPress()
     fun closeWebview()
+    fun sendReaderCommand(command: String) {}
     fun dispose() {}
 }

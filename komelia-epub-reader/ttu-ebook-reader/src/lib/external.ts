@@ -7,6 +7,34 @@
 import type {ReaderSettings} from '$lib/data/store';
 import type {BookData, BookmarkData} from '$lib/data/books-db';
 import type {UserFont} from "$lib/data/fonts";
+import {
+  DEFAULT_TYPOGRAPHY_STATE,
+  normalizeTypographyState,
+  type EpubTypographyPatch,
+  type EpubTypographyState,
+} from '../../../shared/typography.mjs';
+
+export interface NativeReaderAnnotationDto {
+  id: string;
+  bookId: string;
+  chapterHref: string;
+  chapterTitle?: string;
+  quoteText: string;
+  noteText?: string;
+  color?: string;
+  style?: 'highlight' | 'underline' | 'wavy';
+  startCharacter?: number;
+  endCharacter?: number;
+  locatorJson?: string | null;
+  createdAt?: number;
+  updatedAt?: number;
+}
+
+export interface AnnotationsMarkdownExportDto {
+  markdown: string;
+  count: number;
+  copiedToClipboard: boolean;
+}
 
 export interface ExternalFunctionsWindow extends Window {
   getCurrentBookId(): Promise<CallbackResponse<string>>;
@@ -46,6 +74,60 @@ export interface ExternalFunctionsWindow extends Window {
   setFullscreen(enabled: boolean): Promise<CallbackResponse<undefined>>
 
   completeBook(): Promise<CallbackResponse<undefined>>
+
+  waitForReaderCommand?(): Promise<CallbackResponse<string | null>>
+
+  getReaderImmersionState?(): Promise<CallbackResponse<EpubImmersionState>>
+
+  updateReaderImmersionState?(patch: EpubImmersionPatch): Promise<CallbackResponse<EpubImmersionState>>
+
+  getDeviceStatus?(): Promise<CallbackResponse<EpubDeviceStatus>>
+
+  getBookAnnotations?(): Promise<CallbackResponse<NativeReaderAnnotationDto[]>>
+
+  consumeInitialAnnotationId?(): Promise<CallbackResponse<string | null>>
+
+  upsertBookAnnotation?(annotation: NativeReaderAnnotationDto): Promise<CallbackResponse<NativeReaderAnnotationDto[]>>
+
+  deleteBookAnnotation?(request: {bookId?: string; id: string}): Promise<CallbackResponse<NativeReaderAnnotationDto[]>>
+
+  exportBookAnnotationsMarkdown?(): Promise<CallbackResponse<AnnotationsMarkdownExportDto>>
+
+  copyReaderText?(text: string): Promise<CallbackResponse<boolean>>
+
+  getEpubTypographySettings?(): Promise<CallbackResponse<EpubTypographyState>>
+
+  updateEpubTypographySettings?(patch: EpubTypographyPatch): Promise<CallbackResponse<EpubTypographyState>>
+
+  shareReaderImage?(request: {dataUrl: string; fileName?: string}): Promise<CallbackResponse<boolean>>
+
+  saveReaderImage?(request: {dataUrl: string; fileName?: string}): Promise<CallbackResponse<boolean>>
+}
+
+export interface EpubImmersionState {
+  keepScreenOn: boolean;
+  screenBrightness: number | null;
+  statusBarEnabled: boolean;
+  volumeKeysNavigation: boolean;
+  pageTurnAnimation: boolean;
+  supportsBrightnessControl: boolean;
+  supportsKeepScreenOn: boolean;
+  isMobile: boolean;
+}
+
+export interface EpubImmersionPatch {
+  keepScreenOn?: boolean;
+  screenBrightness?: number;
+  clearScreenBrightness?: boolean;
+  statusBarEnabled?: boolean;
+  volumeKeysNavigation?: boolean;
+  pageTurnAnimation?: boolean;
+}
+
+export interface EpubDeviceStatus {
+  timeText: string;
+  batteryPercent: number | null;
+  isCharging: boolean;
 }
 
 interface CallbackResponse<T> {
@@ -119,6 +201,48 @@ export class ExternalFunctions {
     return this.windowFunctions.isFullscreen().then((result) => result.result)
   }
 
+  async waitForReaderCommand(): Promise<string | null> {
+    if (typeof this.windowFunctions.waitForReaderCommand !== 'function') {
+      return null;
+    }
+    return this.windowFunctions.waitForReaderCommand().then((result) => result.result ?? null);
+  }
+
+  async getReaderImmersionState(): Promise<EpubImmersionState> {
+    if (typeof this.windowFunctions.getReaderImmersionState !== 'function') {
+      return {
+        keepScreenOn: false,
+        screenBrightness: null,
+        statusBarEnabled: true,
+        volumeKeysNavigation: false,
+        pageTurnAnimation: true,
+        supportsBrightnessControl: false,
+        supportsKeepScreenOn: false,
+        isMobile: false,
+      };
+    }
+    return this.windowFunctions.getReaderImmersionState().then((result) => result.result);
+  }
+
+  async updateReaderImmersionState(patch: EpubImmersionPatch): Promise<EpubImmersionState> {
+    if (typeof this.windowFunctions.updateReaderImmersionState !== 'function') {
+      return this.getReaderImmersionState();
+    }
+    return this.windowFunctions.updateReaderImmersionState(patch).then((result) => result.result);
+  }
+
+  async getDeviceStatus(): Promise<EpubDeviceStatus> {
+    if (typeof this.windowFunctions.getDeviceStatus !== 'function') {
+      const now = new Date();
+      return {
+        timeText: `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`,
+        batteryPercent: null,
+        isCharging: false,
+      };
+    }
+    return this.windowFunctions.getDeviceStatus().then((result) => result.result);
+  }
+
   async enterFullscreen(): Promise<undefined> {
     return this.windowFunctions.setFullscreen(true).then((result) => result.result)
 
@@ -134,6 +258,120 @@ export class ExternalFunctions {
 
   async completeBook(): Promise<undefined> {
     return this.windowFunctions.completeBook().then((result) => result.result)
+  }
+
+  hasStudyBridge(): boolean {
+    return typeof this.windowFunctions.getBookAnnotations === 'function';
+  }
+
+  async getBookAnnotations(): Promise<NativeReaderAnnotationDto[] | null> {
+    if (typeof this.windowFunctions.getBookAnnotations !== 'function') {
+      return null;
+    }
+    return this.windowFunctions.getBookAnnotations().then((result) => result.result ?? []);
+  }
+
+  async consumeInitialAnnotationId(): Promise<string | null> {
+    if (typeof this.windowFunctions.consumeInitialAnnotationId !== 'function') {
+      return null;
+    }
+    return this.windowFunctions.consumeInitialAnnotationId().then((result) => result.result || null);
+  }
+
+  async upsertBookAnnotation(annotation: NativeReaderAnnotationDto): Promise<NativeReaderAnnotationDto[] | null> {
+    if (typeof this.windowFunctions.upsertBookAnnotation !== 'function') {
+      return null;
+    }
+    return this.windowFunctions.upsertBookAnnotation(annotation).then((result) => result.result ?? []);
+  }
+
+  async deleteBookAnnotation(bookId: string, id: string): Promise<NativeReaderAnnotationDto[] | null> {
+    if (typeof this.windowFunctions.deleteBookAnnotation !== 'function') {
+      return null;
+    }
+    return this.windowFunctions.deleteBookAnnotation({bookId, id}).then((result) => result.result ?? []);
+  }
+
+  async exportBookAnnotationsMarkdown(): Promise<AnnotationsMarkdownExportDto | null> {
+    if (typeof this.windowFunctions.exportBookAnnotationsMarkdown !== 'function') {
+      return null;
+    }
+    return this.windowFunctions.exportBookAnnotationsMarkdown().then((result) => result.result);
+  }
+
+  async copyReaderText(text: string): Promise<boolean> {
+    if (typeof this.windowFunctions.copyReaderText === 'function') {
+      try {
+        const copied = await this.windowFunctions.copyReaderText(text).then((result) => Boolean(result.result));
+        if (copied) return true;
+      } catch {
+        // Fallback to navigator clipboard
+      }
+    }
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+    return false;
+  }
+
+  async getEpubTypographySettings(): Promise<EpubTypographyState> {
+    if (typeof this.windowFunctions.getEpubTypographySettings !== 'function') {
+      return {...DEFAULT_TYPOGRAPHY_STATE};
+    }
+    return this.windowFunctions.getEpubTypographySettings()
+      .then((result) => normalizeTypographyState(result.result));
+  }
+
+  async updateEpubTypographySettings(patch: EpubTypographyPatch): Promise<EpubTypographyState> {
+    if (typeof this.windowFunctions.updateEpubTypographySettings !== 'function') {
+      return normalizeTypographyState(patch);
+    }
+    return this.windowFunctions.updateEpubTypographySettings(patch)
+      .then((result) => normalizeTypographyState(result.result));
+  }
+
+  async saveReaderImage(dataUrl: string, fileName = 'komelia-quote-card.png'): Promise<boolean> {
+    if (!dataUrl) return false;
+    if (typeof this.windowFunctions.saveReaderImage === 'function') {
+      return this.windowFunctions.saveReaderImage({dataUrl, fileName}).then((result) => Boolean(result.result));
+    }
+    const link = document.createElement('a');
+    link.href = dataUrl;
+    link.download = fileName;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    return true;
+  }
+
+  async shareReaderImage(
+    dataUrl: string,
+    fileName = 'komelia-quote-card.png',
+  ): Promise<'shared' | 'saved' | 'cancelled' | 'failed'> {
+    if (!dataUrl) return 'failed';
+    if (typeof this.windowFunctions.shareReaderImage === 'function') {
+      const ok = await this.windowFunctions.shareReaderImage({dataUrl, fileName})
+        .then((result) => Boolean(result.result))
+        .catch(() => false);
+      if (ok) return 'shared';
+    }
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function' && typeof File !== 'undefined') {
+      try {
+        const blob = await fetch(dataUrl).then((res) => res.blob());
+        const file = new File([blob], fileName, {type: 'image/png'});
+        if (typeof navigator.canShare !== 'function' || navigator.canShare({files: [file]})) {
+          await navigator.share({files: [file], title: fileName.replace(/\.png$/i, '')});
+          return 'shared';
+        }
+      } catch (err) {
+        if (err instanceof Error && err.name === 'AbortError') {
+          return 'cancelled';
+        }
+      }
+    }
+    const saved = await this.saveReaderImage(dataUrl, fileName).catch(() => false);
+    return saved ? 'saved' : 'failed';
   }
 }
 

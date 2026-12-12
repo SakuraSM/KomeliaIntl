@@ -4,6 +4,51 @@ import {SeriesDto} from "@/types/komga-series";
 import {ReadListDto} from "@/types/komga-readlists";
 import {RequestConfig} from "@d-i-t-a/reader/dist/types/navigator/IFrameNavigator";
 import {EpubReaderSettings} from "@/types/epub-reader-settings";
+import {
+    DEFAULT_TYPOGRAPHY_STATE,
+    normalizeTypographyState,
+    type EpubTypographyPatch,
+    type EpubTypographyState,
+} from "../../shared/typography.mjs";
+import type {AnnotationStyle} from "../../shared/annotation-utils.mjs";
+
+export interface KomgaReaderAnnotationDto {
+    id: string
+    bookId: string
+    chapterHref: string
+    chapterTitle: string
+    quoteText: string
+    noteText: string
+    color: string
+    style: AnnotationStyle
+    startCharacter: number
+    endCharacter: number
+    locatorJson?: string | null
+    createdAt: number
+    updatedAt: number
+}
+
+export interface KomgaAnnotationUpsertPayload {
+    id: string
+    bookId?: string
+    chapterHref: string
+    chapterTitle?: string
+    quoteText: string
+    noteText?: string
+    color?: string
+    style?: AnnotationStyle
+    startCharacter?: number
+    endCharacter?: number
+    locatorJson?: string | null
+    createdAt?: number
+    updatedAt?: number
+}
+
+export interface KomgaAnnotationsMarkdownExport {
+    markdown: string
+    count: number
+    copiedToClipboard: boolean
+}
 
 declare global {
     interface Window {
@@ -47,7 +92,48 @@ declare global {
         readerContentLoading: (load: ReaderContentLoad) => Promise<CallbackResponse<undefined>>
         readerContentReady: (load: ReaderContentLoad) => Promise<CallbackResponse<undefined>>
         readerContentFailed: (load: ReaderContentLoad) => Promise<CallbackResponse<undefined>>
+
+        waitForReaderCommand?: () => Promise<CallbackResponse<string | null>>
+        getReaderImmersionState?: () => Promise<CallbackResponse<EpubImmersionState>>
+        updateReaderImmersionState?: (patch: EpubImmersionPatch) => Promise<CallbackResponse<EpubImmersionState>>
+        getDeviceStatus?: () => Promise<CallbackResponse<EpubDeviceStatus>>
+        getBookAnnotations?: () => Promise<CallbackResponse<KomgaReaderAnnotationDto[]>>
+        consumeInitialAnnotationId?: () => Promise<CallbackResponse<string | null>>
+        upsertBookAnnotation?: (annotation: KomgaAnnotationUpsertPayload) => Promise<CallbackResponse<KomgaReaderAnnotationDto[]>>
+        deleteBookAnnotation?: (request: {bookId?: string, id: string}) => Promise<CallbackResponse<KomgaReaderAnnotationDto[]>>
+        exportBookAnnotationsMarkdown?: () => Promise<CallbackResponse<KomgaAnnotationsMarkdownExport>>
+        copyReaderText?: (text: string) => Promise<CallbackResponse<boolean>>
+        getEpubTypographySettings?: () => Promise<CallbackResponse<EpubTypographyState>>
+        updateEpubTypographySettings?: (patch: EpubTypographyPatch) => Promise<CallbackResponse<EpubTypographyState>>
+        shareReaderImage?: (request: {dataUrl: string, fileName?: string}) => Promise<CallbackResponse<boolean>>
+        saveReaderImage?: (request: {dataUrl: string, fileName?: string}) => Promise<CallbackResponse<boolean>>
     }
+}
+
+export interface EpubImmersionState {
+    keepScreenOn: boolean
+    screenBrightness: number | null
+    statusBarEnabled: boolean
+    volumeKeysNavigation: boolean
+    pageTurnAnimation: boolean
+    supportsBrightnessControl: boolean
+    supportsKeepScreenOn: boolean
+    isMobile: boolean
+}
+
+export interface EpubImmersionPatch {
+    keepScreenOn?: boolean
+    screenBrightness?: number
+    clearScreenBrightness?: boolean
+    statusBarEnabled?: boolean
+    volumeKeysNavigation?: boolean
+    pageTurnAnimation?: boolean
+}
+
+export interface EpubDeviceStatus {
+    timeText: string
+    batteryPercent: number | null
+    isCharging: boolean
 }
 
 export interface ReaderContentLoad {
@@ -148,6 +234,146 @@ export default class ExternalFunctions {
 
     async readerContentFailed(load: ReaderContentLoad): Promise<undefined> {
         return this.callbackResult(window.readerContentFailed(load))
+    }
+
+    async waitForReaderCommand(): Promise<string | null> {
+        if (typeof window.waitForReaderCommand !== 'function') return null
+        return this.callbackResult(window.waitForReaderCommand())
+    }
+
+    async getReaderImmersionState(): Promise<EpubImmersionState> {
+        if (typeof window.getReaderImmersionState !== 'function') {
+            return {
+                keepScreenOn: false,
+                screenBrightness: null,
+                statusBarEnabled: true,
+                volumeKeysNavigation: false,
+                pageTurnAnimation: true,
+                supportsBrightnessControl: false,
+                supportsKeepScreenOn: false,
+                isMobile: false,
+            }
+        }
+        return this.callbackResult(window.getReaderImmersionState())
+    }
+
+    async updateReaderImmersionState(patch: EpubImmersionPatch): Promise<EpubImmersionState> {
+        if (typeof window.updateReaderImmersionState !== 'function') {
+            return this.getReaderImmersionState()
+        }
+        return this.callbackResult(window.updateReaderImmersionState(patch))
+    }
+
+    async getDeviceStatus(): Promise<EpubDeviceStatus> {
+        if (typeof window.getDeviceStatus !== 'function') {
+            const now = new Date()
+            return {
+                timeText: `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`,
+                batteryPercent: null,
+                isCharging: false,
+            }
+        }
+        return this.callbackResult(window.getDeviceStatus())
+    }
+
+    async getBookAnnotations(): Promise<KomgaReaderAnnotationDto[]> {
+        if (typeof window.getBookAnnotations !== 'function') return []
+        return this.callbackResult(window.getBookAnnotations()).then(list => list ?? [])
+    }
+
+    async consumeInitialAnnotationId(): Promise<string | null> {
+        if (typeof window.consumeInitialAnnotationId !== 'function') return null
+        return this.callbackResult(window.consumeInitialAnnotationId()).then(value => value || null)
+    }
+
+    async upsertBookAnnotation(annotation: KomgaAnnotationUpsertPayload): Promise<KomgaReaderAnnotationDto[]> {
+        if (typeof window.upsertBookAnnotation !== 'function') return []
+        return this.callbackResult(window.upsertBookAnnotation(annotation)).then(list => list ?? [])
+    }
+
+    async deleteBookAnnotation(bookId: string, id: string): Promise<KomgaReaderAnnotationDto[]> {
+        if (typeof window.deleteBookAnnotation !== 'function') return []
+        return this.callbackResult(window.deleteBookAnnotation({bookId, id})).then(list => list ?? [])
+    }
+
+    async exportBookAnnotationsMarkdown(): Promise<KomgaAnnotationsMarkdownExport | null> {
+        if (typeof window.exportBookAnnotationsMarkdown !== 'function') return null
+        return this.callbackResult(window.exportBookAnnotationsMarkdown())
+    }
+
+    async copyReaderText(text: string): Promise<boolean> {
+        if (typeof window.copyReaderText === 'function') {
+            try {
+                const ok = await this.callbackResult(window.copyReaderText(text))
+                if (ok) return true
+            } catch {
+                // Fallback to navigator.clipboard
+            }
+        }
+        if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+            await navigator.clipboard.writeText(text)
+            return true
+        }
+        return false
+    }
+
+    async getEpubTypographySettings(): Promise<EpubTypographyState> {
+        if (typeof window.getEpubTypographySettings !== 'function') {
+            return {...DEFAULT_TYPOGRAPHY_STATE}
+        }
+        return this.callbackResult(window.getEpubTypographySettings())
+            .then(state => normalizeTypographyState(state))
+    }
+
+    async updateEpubTypographySettings(patch: EpubTypographyPatch): Promise<EpubTypographyState> {
+        if (typeof window.updateEpubTypographySettings !== 'function') {
+            return normalizeTypographyState(patch)
+        }
+        return this.callbackResult(window.updateEpubTypographySettings(patch))
+            .then(state => normalizeTypographyState(state))
+    }
+
+    async saveReaderImage(dataUrl: string, fileName = 'komelia-quote-card.png'): Promise<boolean> {
+        if (!dataUrl) return false
+        if (typeof window.saveReaderImage === 'function') {
+            return this.callbackResult(window.saveReaderImage({dataUrl, fileName})).then(Boolean)
+        }
+        const link = document.createElement('a')
+        link.href = dataUrl
+        link.download = fileName
+        document.body.appendChild(link)
+        link.click()
+        document.body.removeChild(link)
+        return true
+    }
+
+    async shareReaderImage(
+        dataUrl: string,
+        fileName = 'komelia-quote-card.png',
+    ): Promise<'shared' | 'saved' | 'cancelled' | 'failed'> {
+        if (!dataUrl) return 'failed'
+        if (typeof window.shareReaderImage === 'function') {
+            const ok = await this.callbackResult(window.shareReaderImage({dataUrl, fileName}))
+                .then(Boolean)
+                .catch(() => false)
+            if (ok) return 'shared'
+        }
+        if (typeof navigator !== 'undefined' && typeof navigator.share === 'function' && typeof File !== 'undefined') {
+            try {
+                const blob = await fetch(dataUrl).then(res => res.blob())
+                const file = new File([blob], fileName, {type: 'image/png'})
+                if (typeof navigator.canShare !== 'function' || navigator.canShare({files: [file]})) {
+                    await navigator.share({files: [file], title: fileName.replace(/\.png$/i, '')})
+                    return 'shared'
+                }
+            } catch (err) {
+                if (err instanceof Error && err.name === 'AbortError') {
+                    return 'cancelled'
+                }
+            }
+        }
+        const saved = await this.saveReaderImage(dataUrl, fileName).catch(() => false)
+        return saved ? 'saved' : 'failed'
     }
 
     async callbackResult<T>(promise: Promise<CallbackResponse<T>>): Promise<T> {

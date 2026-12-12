@@ -1,0 +1,383 @@
+/* Shared editorial styles for EPUB annotation & quote-card modals (TTU + Komga) */
+
+.komelia-note-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2400;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 14px;
+  background: rgba(10, 14, 22, 0.54);
+  writing-mode: horizontal-tb;
+  overscroll-behavior: contain;
+}
+
+.komelia-note-card {
+  --note-surface: #ffffff;
+  --note-surface-muted: #f4f7fb;
+  --note-ink: #13283e;
+  --note-muted: #52657a;
+  --note-border: #dde5ef;
+  --note-accent: #0ea5e9;
+  --note-accent-ink: #ffffff;
+
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 488px;
+  max-height: min(86dvh, 660px);
+  overflow: hidden;
+  border-radius: 22px;
+  border: 1px solid var(--note-border);
+  background: var(--note-surface);
+  color: var(--note-ink);
+  box-shadow: 0 22px 48px rgba(8, 15, 28, 0.28);
+  contain: layout paint;
+  font-family: system-ui, -apple-system, sans-serif;
+}
+
+.komelia-note-card.is-sepia {
+  --note-surface: #faf4e6;
+  --note-surface-muted: #f1e6cf;
+  --note-ink: #3b2f23;
+  --note-muted: #7a6855;
+  --note-border: #dfd1b3;
+  --note-accent: #b45309;
+  --note-accent-ink: #ffffff;
+}
+
+.komelia-note-card.is-dark {
+  --note-surface: #151c27;
+  --note-surface-muted: #1e2736;
+  --note-ink: #eef4fb;
+  --note-muted: #94a3b8;
+  --note-border: rgba(186, 210, 238, 0.16);
+  --note-accent: #38bdf8;
+  --note-accent-ink: #082032;
+}
+
+.komelia-note-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px 10px;
+  border-bottom: 1px solid var(--note-border);
+  flex-shrink: 0;
+}
+
+.komelia-note-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--note-surface-muted);
+  border: 1px solid var(--note-border);
+}
+
+.komelia-note-tab {
+  height: 32px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--note-muted);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.komelia-note-tab.is-active {
+  background: var(--note-surface);
+  color: var(--note-ink);
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.14);
+}
+
+.komelia-note-close {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--note-muted);
+  cursor: pointer;
+}
+
+.komelia-note-close:hover {
+  background: var(--note-surface-muted);
+  color: var(--note-ink);
+}
+
+.komelia-note-icon-svg {
+  width: 20px;
+  height: 20px;
+}
+
+.komelia-note-icon-svg-sm {
+  width: 15px;
+  height: 15px;
+}
+
+.komelia-note-body {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  overscroll-behavior: contain;
+}
+
+.komelia-note-quote-box {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 10px 10px 12px;
+  border-radius: 14px;
+  background: var(--note-surface-muted);
+  border: 1px solid var(--note-border);
+}
+
+.komelia-note-quote-bar {
+  width: 4px;
+  align-self: stretch;
+  min-height: 22px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.komelia-note-quote-text {
+  flex: 1 1 auto;
+  margin: 0;
+  max-height: 88px;
+  overflow-y: auto;
+  font-size: 13.5px;
+  line-height: 1.58;
+  color: var(--note-ink);
+}
+
+.komelia-note-quote-copy {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--note-muted);
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.komelia-note-quote-copy:hover {
+  background: var(--note-surface);
+  color: var(--note-ink);
+}
+
+.komelia-note-style-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.komelia-note-swatch-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.komelia-note-swatch {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 9999px;
+  border: 2px solid transparent;
+  color: #0f172a;
+  cursor: pointer;
+  box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.14);
+}
+
+.komelia-note-swatch.is-selected {
+  border-color: var(--note-ink);
+  box-shadow: 0 0 0 2px var(--note-surface), 0 0 0 4px var(--note-accent);
+}
+
+.komelia-note-swatch-check {
+  width: 14px;
+  height: 14px;
+}
+
+.komelia-note-segment-track {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--note-surface-muted);
+  border: 1px solid var(--note-border);
+}
+
+.komelia-note-segment-btn {
+  height: 28px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--note-muted);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.komelia-note-segment-btn.is-selected {
+  background: var(--note-surface);
+  color: var(--note-ink);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.12);
+}
+
+.komelia-note-field-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.komelia-note-field-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--note-muted);
+}
+
+.komelia-note-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 104px;
+  padding: 12px;
+  border-radius: 14px;
+  border: 1px solid var(--note-border);
+  background: var(--note-surface-muted);
+  color: var(--note-ink);
+  font-size: 14px;
+  line-height: 1.55;
+  resize: vertical;
+  outline: none;
+}
+
+.komelia-note-textarea:focus {
+  border-color: var(--note-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--note-accent) 22%, transparent);
+}
+
+.komelia-note-card-preview-frame {
+  display: flex;
+  justify-content: center;
+  padding: 10px;
+  border-radius: 16px;
+  background: var(--note-surface-muted);
+  border: 1px solid var(--note-border);
+}
+
+.komelia-note-card-canvas {
+  display: block;
+  width: 100%;
+  max-width: 340px;
+  max-height: 290px;
+  object-fit: contain;
+  border-radius: 12px;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.16);
+}
+
+.komelia-note-card-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.komelia-note-card-share-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.komelia-note-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 16px 14px;
+  border-top: 1px solid var(--note-border);
+  flex-shrink: 0;
+}
+
+.komelia-note-footer-left,
+.komelia-note-footer-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.komelia-note-btn-primary,
+.komelia-note-btn-secondary,
+.komelia-note-btn-ghost,
+.komelia-note-btn-danger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 0;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.komelia-note-btn-primary {
+  background: var(--note-accent);
+  color: var(--note-accent-ink);
+}
+
+.komelia-note-btn-secondary {
+  background: var(--note-surface-muted);
+  color: var(--note-ink);
+  border: 1px solid var(--note-border);
+}
+
+.komelia-note-btn-ghost {
+  background: transparent;
+  color: var(--note-muted);
+}
+
+.komelia-note-btn-ghost:hover {
+  background: var(--note-surface-muted);
+  color: var(--note-ink);
+}
+
+.komelia-note-btn-danger {
+  background: transparent;
+  color: #ef4444;
+}
+
+.komelia-note-btn-danger:hover {
+  background: rgba(239, 68, 68, 0.12);
+}
+
+.komelia-note-card :is(button, textarea):focus-visible {
+  outline: 2px solid var(--note-accent);
+  outline-offset: 2px;
+}

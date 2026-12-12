@@ -133,6 +133,7 @@ fun BottomSheetSettingsOverlay(
     volumeKeys: Boolean = false,
     onVolumeKeysChange: ((Boolean) -> Unit)? = null,
     onPagedModeChoice: ((PageDisplayLayout) -> Unit)? = null,
+    immersionContent: (@Composable () -> Unit)? = null,
 ) = KomeliaChromeContent {
 
     var showSettingsDialog by remember { mutableStateOf(false) }
@@ -225,6 +226,10 @@ fun BottomSheetSettingsOverlay(
                             flashDuration = flashDuration,
                             onFlashDurationChange = onFlashDurationChange
                         )
+                    }
+                    immersionContent?.let { content ->
+                        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                        content()
                     }
                 }
             }

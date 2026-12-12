@@ -46,10 +46,21 @@ test('only an explicitly identified Mac host enables Mac chrome', async () => {
 });
 
 test('Android chrome is selected from the host without changing the reading theme', async () => {
-  const root = {dataset:{publicationTheme:'sepia'}};
-  await refreshChromeAppearance({getChromeAppearance:async()=>({result:{isAndroid:true}})},root);
+  const vars = new Map();
+  const root = {
+    dataset:{publicationTheme:'sepia'},
+    style: {
+      setProperty: (k, v) => vars.set(k, v),
+      removeProperty: (k) => vars.delete(k),
+    },
+  };
+  await refreshChromeAppearance({getChromeAppearance:async()=>({result:{isAndroid:true, safeTopDp:36, safeBottomDp:18}})},root);
   assert.equal(root.dataset.komeliaPlatform, 'android');
   assert.equal(root.dataset.publicationTheme, 'sepia');
+  assert.equal(vars.get('--komelia-safe-top'), '36px');
+  assert.equal(vars.get('--komelia-safe-bottom'), '18px');
   await refreshChromeAppearance({},root);
   assert.equal(root.dataset.komeliaPlatform, undefined);
+  assert.equal(vars.has('--komelia-safe-top'), false);
+  assert.equal(vars.has('--komelia-safe-bottom'), false);
 });

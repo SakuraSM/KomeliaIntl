@@ -58,14 +58,25 @@ test('stages one legacy APK separately from four ABI APKs and matching checksums
   }
 });
 
-test('stages a safe legacy release without a manifest when no ABI host is configured', t => {
+test('without a host, each ABI ships in a separate ZIP alongside one legacy APK', t => {
   const {run, out} = fixture(t);
   const result = run({base: null});
   assert.equal(result.status, 0, result.stderr);
-  assert.deepEqual(readdirSync(join(out, 'release')), ['Komelia-0.33.0-beta.1.apk']);
-  assert.equal(readdirSync(join(out, 'abi')).length, 4);
+  const release = join(out, 'release');
+  const expected = ['Komelia-0.33.0-beta.1.apk'];
+  const sums = readFileSync(join(out, 'SHA256SUMS'), 'utf8').split('\n');
+  for (const abi of abis) {
+    const stem = `Komelia-0.33.0-beta.1-${abi}`;
+    const archive = join(release, `${stem}.zip`);
+    expected.push(`${stem}.zip`);
+    assert.equal(spawnSync('unzip', ['-Z1', archive], {encoding: 'utf8'}).stdout.trim(), `${stem}.apk`);
+    assert.deepEqual(spawnSync('unzip', ['-p', archive]).stdout, readFileSync(join(out, 'abi', `${stem}.apk`)));
+    const digest = createHash('sha256').update(readFileSync(archive)).digest('hex');
+    assert.ok(sums.includes(`${digest}  release/${stem}.zip`));
+  }
+  assert.deepEqual(readdirSync(release).sort(), expected.sort());
   assert.notEqual(run({base: null}).status, 0);
-  assert.deepEqual(readdirSync(join(out, 'release')), ['Komelia-0.33.0-beta.1.apk']);
+  assert.deepEqual(readdirSync(release).sort(), expected);
 });
 
 test('rejects incomplete or ambiguous ABI outputs', t => {

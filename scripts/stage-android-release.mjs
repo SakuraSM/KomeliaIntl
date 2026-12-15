@@ -114,10 +114,12 @@ mkdirSync(releaseDir);
 mkdirSync(abiDir);
 const sums = [];
 async function copyAndHash(source, relative) {
-  const target = join(out, relative);
-  copyFileSync(source, target, constants.COPYFILE_EXCL);
+  copyFileSync(source, join(out, relative), constants.COPYFILE_EXCL);
+  return hashFile(relative);
+}
+async function hashFile(relative) {
   const hash = createHash('sha256');
-  for await (const chunk of createReadStream(target)) hash.update(chunk);
+  for await (const chunk of createReadStream(join(out, relative))) hash.update(chunk);
   const digest = hash.digest('hex');
   sums.push(`${digest}  ${relative}`);
   return digest;
@@ -127,7 +129,15 @@ const manifest = {schemaVersion: 1, version, packages: {}};
 for (const abi of abis) {
   const name = `Komelia-${version}-${abi}.apk`;
   const sha256 = await copyAndHash(entries.get(abi), `abi/${name}`);
-  if (base) manifest.packages[abi] = {name, url: new URL(name, base).href, sha256};
+  if (base) {
+    manifest.packages[abi] = {name, url: new URL(name, base).href, sha256};
+  } else {
+    // Legacy clients install the first .apk asset regardless of the device ABI.
+    const archive = `release/Komelia-${version}-${abi}.zip`;
+    const result = spawnSync('zip', ['-q', '-X', join(out, archive), name], {cwd: abiDir});
+    if (result.status !== 0) throw new Error(`Cannot archive ${name}. Check that zip is installed.`);
+    await hashFile(archive);
+  }
 }
 if (base) {
   const manifestText = JSON.stringify(manifest, null, 2) + '\n';
@@ -138,4 +148,4 @@ writeFileSync(join(out, 'SHA256SUMS'), sums.join('\n') + '\n', {flag: 'wx'});
 console.log(`Staged Android ${version} (${versionCode}) in ${out}`);
 console.log(base
   ? 'Upload only release/ to the existing Release; host abi/ at the specified HTTPS base URL.'
-  : 'No ABI host configured: release/ contains only the universal APK; clients will use it.');
+  : 'Upload release/ with the universal APK and four ABI ZIPs. In-app updates use the universal APK.');

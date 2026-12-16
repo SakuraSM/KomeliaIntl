@@ -9,7 +9,12 @@ const rewrittenSource = rawSource
   .replaceAll('../../../shared/', sharedDirUrl)
   .replace("import type {KomgaReaderAnnotationDto} from '@/external'", '')
 const compiled = ts.transpileModule(rewrittenSource, {compilerOptions: {module: ts.ModuleKind.ESNext}}).outputText
-const {applyIframeTypography, renderIframeAnnotations, resolveIframeChapterHref} = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
+const {
+  applyIframeTypography,
+  listenForIframeStudyEvents,
+  renderIframeAnnotations,
+  resolveIframeChapterHref,
+} = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
 
 test('applyIframeTypography injects study stylesheet and converts iframe body text reversibly', () => {
   const appended = []
@@ -235,4 +240,118 @@ test('renderIframeAnnotations renders and scrolls to focused annotation immediat
   assert.equal(focused, true)
   assert.equal(scrolled, 1)
   assert.ok(inserted.some(el => el.dataset.readerMarkId === 'note-1' && el.dataset.readerMarkStyle === 'wavy'))
+})
+
+test('listenForIframeStudyEvents attaches capture listeners to frameWindow, intercepts marks, and suppresses selection dismissal taps', () => {
+  const winListeners = new Map()
+  const docListeners = new Map()
+  let selectedText = ''
+
+  const makeTargetHost = (map) => ({
+    addEventListener(type, fn, opts) {
+      map.set(type, {fn, capture: typeof opts === 'boolean' ? opts : Boolean(opts?.capture)})
+    },
+    removeEventListener(type, fn, capture) {
+      const existing = map.get(type)
+      if (existing && existing.fn === fn && existing.capture === Boolean(capture)) {
+        map.delete(type)
+      }
+    },
+  })
+
+  const frameDoc = {
+    ...makeTargetHost(docListeners),
+    body: {},
+  }
+  const frameWindow = {
+    ...makeTargetHost(winListeners),
+    document: frameDoc,
+    getSelection: () => ({toString: () => selectedText}),
+    setTimeout,
+    clearTimeout,
+  }
+  const iframeElement = {
+    getBoundingClientRect: () => ({left: 20, top: 40, width: 300, height: 600}),
+    parentElement: {
+      parentElement: {
+        offsetWidth: 300,
+        getBoundingClientRect: () => ({width: 600}),
+      },
+    },
+  }
+
+  const markClicks = []
+  let dismissals = 0
+  const dispose = listenForIframeStudyEvents(frameWindow, iframeElement, () => 'OEBPS/ch2.xhtml', {
+    onSelectionChange() {},
+    onMarkClick(info) { markClicks.push(info) },
+    onSelectionDismissed() { dismissals += 1 },
+  })
+
+  assert.equal(winListeners.get('click')?.capture, true)
+  assert.equal(winListeners.get('pointerdown')?.capture, true)
+  assert.equal(winListeners.get('touchstart')?.capture, true)
+  assert.equal(docListeners.has('click'), false)
+  assert.equal(docListeners.has('selectionchange'), true)
+
+  const makeClickEvent = (target) => {
+    let prevented = 0
+    let stopped = 0
+    return {
+      target,
+      preventDefault() { prevented += 1 },
+      stopImmediatePropagation() { stopped += 1 },
+      get prevented() { return prevented },
+      get stopped() { return stopped },
+    }
+  }
+
+  const markEl = {
+    dataset: {readerMarkId: 'ann-42'},
+    getBoundingClientRect: () => ({left: 10, top: 20, right: 50, bottom: 36, width: 40, height: 16}),
+    closest(selector) { return selector === '[data-reader-mark-id]' ? markEl : null },
+  }
+
+  // Tapping a highlight mark without active selection opens mark popover without bubbling clickThrough.
+  const markClickEv = makeClickEvent(markEl)
+  winListeners.get('pointerdown').fn()
+  winListeners.get('click').fn(markClickEv)
+  assert.equal(markClickEv.prevented, 1)
+  assert.equal(markClickEv.stopped, 1)
+  assert.equal(markClicks.length, 1)
+  assert.equal(markClicks[0].markId, 'ann-42')
+  // Scale = 600 / 300 = 2, iframe offset = (20, 40)
+  assert.deepEqual(markClicks[0].rect, {
+    left: 40,
+    top: 80,
+    right: 120,
+    bottom: 112,
+    width: 80,
+    height: 32,
+  })
+
+  // Tapping to dismiss an active selection suppresses clickThrough (even over a mark) and does not call preventDefault.
+  selectedText = 'selected text'
+  winListeners.get('pointerdown').fn()
+  selectedText = ''
+  const dismissEv = makeClickEvent(markEl)
+  winListeners.get('click').fn(dismissEv)
+  assert.equal(dismissEv.prevented, 0)
+  assert.equal(dismissEv.stopped, 1)
+  assert.equal(dismissals, 1)
+  assert.equal(markClicks.length, 1)
+
+  // Clicking while selection still remains non-collapsed also stops click propagation cleanly.
+  selectedText = 'still selected'
+  winListeners.get('pointerdown').fn()
+  const activeSelEv = makeClickEvent(markEl)
+  winListeners.get('click').fn(activeSelEv)
+  assert.equal(activeSelEv.prevented, 0)
+  assert.equal(activeSelEv.stopped, 1)
+  assert.equal(dismissals, 1)
+  assert.equal(markClicks.length, 1)
+
+  dispose()
+  assert.equal(winListeners.size, 0)
+  assert.equal(docListeners.size, 0)
 })

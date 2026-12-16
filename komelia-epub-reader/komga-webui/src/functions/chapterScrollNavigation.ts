@@ -43,15 +43,21 @@ interface ChapterScrollNavigation {
 export function setupChapterScrollNavigation(options: ChapterScrollNavigation): () => void {
   const scrollTarget = options.scrollTarget ?? options.document
   let start: {x: number; y: number} | undefined
+  let hadSelectionAtStart = false
   let pendingDelta: number | undefined
   let settleTimer: ReturnType<typeof setTimeout> | undefined
   let expiryTimer: ReturnType<typeof setTimeout> | undefined
 
   function reset(): void {
     start = undefined
+    hadSelectionAtStart = false
     pendingDelta = undefined
     clearTimeout(settleTimer)
     clearTimeout(expiryTimer)
+  }
+
+  function hasActiveSelection(): boolean {
+    return Boolean(options.document.defaultView?.getSelection()?.toString().trim())
   }
 
   function tryNavigate(): boolean {
@@ -77,6 +83,10 @@ export function setupChapterScrollNavigation(options: ChapterScrollNavigation): 
 
   function touchStart(event: TouchEvent): void {
     reset()
+    if (hasActiveSelection()) {
+      hadSelectionAtStart = true
+      return
+    }
     if (!options.isEnabled() || event.touches.length !== 1) return
     const touch = event.touches[0]
     // The iframe moves with the chapter; client coordinates shift during native scrolling.
@@ -84,12 +94,23 @@ export function setupChapterScrollNavigation(options: ChapterScrollNavigation): 
   }
 
   function touchMove(event: TouchEvent): void {
+    if (hadSelectionAtStart || hasActiveSelection()) {
+      reset()
+      hadSelectionAtStart = true
+      return
+    }
     if (event.touches.length !== 1) reset()
   }
 
   function touchEnd(event: TouchEvent): void {
+    const blockedBySelection = hadSelectionAtStart || hasActiveSelection()
     const origin = start
     start = undefined
+    hadSelectionAtStart = false
+    if (blockedBySelection) {
+      reset()
+      return
+    }
     if (!origin || event.changedTouches.length !== 1 || event.touches.length !== 0) return
     const touch = event.changedTouches[0]
     const deltaX = touch.screenX - origin.x

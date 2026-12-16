@@ -183,6 +183,10 @@
     class="komelia-note-overlay"
     data-komelia-study-ui
     role="presentation"
+    onpointerdown={(event) => event.stopPropagation()}
+    ontouchstart={(event) => event.stopPropagation()}
+    ontouchmove={(event) => event.stopPropagation()}
+    ontouchend={(event) => event.stopPropagation()}
     onclick={(event) => {
       event.stopPropagation();
       if (event.target === event.currentTarget) onClose();
@@ -217,7 +221,10 @@
             class="komelia-note-tab"
             class:is-active={activeTab === TAB_CARD}
             aria-selected={activeTab === TAB_CARD}
-            onclick={() => (activeTab = TAB_CARD)}
+            onclick={() => {
+              if (document.activeElement === textareaRef) textareaRef?.blur();
+              activeTab = TAB_CARD;
+            }}
         >
           {t('Quote Card')}
         </button>

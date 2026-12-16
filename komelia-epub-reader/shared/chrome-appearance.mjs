@@ -40,7 +40,62 @@ export async function refreshChromeAppearance(host = window, root = document.doc
     if (safeBottomDp > 0) root.style.setProperty('--komelia-safe-bottom', `${safeBottomDp}px`);
     else root.style.removeProperty?.('--komelia-safe-bottom');
   }
+  applyImeBottomInset(appearance?.imeBottomDp, root);
   return settings;
+}
+
+export function parseImeBottomCommand(command) {
+  if (typeof command !== 'string') return null;
+  const match = /^ime_bottom:(\d+)$/.exec(command);
+  return match ? Number.parseInt(match[1], 10) : null;
+}
+
+export function applyImeBottomInset(imeBottomDp, root = document.documentElement) {
+  const px = Number.isFinite(imeBottomDp) && imeBottomDp > 0 ? Math.round(imeBottomDp) : 0;
+  if (root?.style) {
+    if (px > 0 && typeof root.style.setProperty === 'function') {
+      root.style.setProperty('--komelia-ime-bottom', `${px}px`);
+    } else if (px <= 0 && typeof root.style.removeProperty === 'function') {
+      root.style.removeProperty('--komelia-ime-bottom');
+    }
+  }
+  if (root?.dataset) {
+    if (px > 0) root.dataset.komeliaImeOpen = 'true';
+    else delete root.dataset.komeliaImeOpen;
+  }
+  return px;
+}
+
+export function shouldSuppressImeViewportResize({ imeActive = false, modalOpen = false, width = 0, previousWidth = 0 } = {}) {
+  if (!imeActive && !modalOpen) return false;
+  if (!Number.isFinite(previousWidth) || previousWidth <= 0) return false;
+  return Math.abs(width - previousWidth) <= 1;
+}
+
+export function resolveReaderViewportDimensions(input, previous) {
+  const layoutWidth = input?.windowWidth || input?.visualWidth || 0;
+  const layoutHeight = input?.windowHeight || input?.visualHeight || 0;
+  const visualWidth = input?.visualWidth || layoutWidth;
+  const visualHeight = input?.visualHeight || layoutHeight;
+
+  if (
+    (input?.imeActive || input?.noteModalOpen) &&
+    previous &&
+    previous.width > 0 &&
+    previous.height > 0 &&
+    Math.abs(layoutWidth - previous.width) <= 1
+  ) {
+    return previous;
+  }
+
+  const widthMatchesLayout = Math.abs(visualWidth - layoutWidth) <= 1;
+  const isVerticalOnlyVisualShrink =
+    widthMatchesLayout && layoutHeight > 0 && visualHeight > 0 && visualHeight < layoutHeight;
+
+  return {
+    width: layoutWidth || visualWidth,
+    height: isVerticalOnlyVisualShrink ? layoutHeight : (visualHeight || layoutHeight),
+  };
 }
 
 export function prefersReducedChromeMotion() {

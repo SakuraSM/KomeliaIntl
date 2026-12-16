@@ -6,9 +6,18 @@
   let {onExit, element = $bindable()}: Props = $props();
 </script>
 
-    <div class="komelia-settings-overlay">
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<!-- svelte-ignore a11y_click_events_have_key_events -->
+    <div
+        data-komelia-study-ui
+        class="komelia-settings-overlay"
+        onpointerdown={(event) => event.stopPropagation()}
+        ontouchstart={(event) => event.stopPropagation()}
+        ontouchend={(event) => event.stopPropagation()}
+        onclick={(event) => event.stopPropagation()}
+    >
       <button type="button" class="komelia-settings-scrim" aria-label={t('Close dialog')}
-              onclick={onExit} onwheel={(event) => event.preventDefault()}></button>
+              onclick={(event) => { event.stopPropagation(); onExit(); }} onwheel={(event) => event.preventDefault()}></button>
       <div bind:this={element} role="dialog" aria-modal="true" aria-label={t('Settings')}
                tabindex="-1"
                data-komelia-chrome data-komelia-popup data-komelia-reader-settings class="komelia-settings-panel">

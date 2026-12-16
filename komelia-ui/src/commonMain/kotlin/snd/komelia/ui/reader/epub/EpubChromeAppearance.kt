@@ -16,4 +16,5 @@ data class EpubChromeAppearance(
     val isAndroid: Boolean = false,
     val safeTopDp: Int = 0,
     val safeBottomDp: Int = 0,
+    val imeBottomDp: Int = 0,
 )

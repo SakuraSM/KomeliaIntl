@@ -45,6 +45,7 @@
   import {horizontalMouseWheel} from './horizontal-mouse-wheel';
   import {PageManagerContinuous} from './page-manager-continuous';
   import type {Font} from "$lib/data/fonts";
+  import {getStudyNavigationSuppressUntil, shouldBlockReaderNavigation} from '../../../../../../shared/annotation-utils.mjs';
 
   export const prependValue = 'ttu-';
 
@@ -586,6 +587,16 @@
   }
 
   function onWheel(ev: WheelEvent) {
+    const isBlockedTarget = ev.target instanceof Element && Boolean(
+      ev.target.closest('[data-komelia-study-ui], [data-komelia-chrome], [data-komelia-popup], [role="toolbar"], [role="dialog"], [role="menu"]')
+    );
+    if (shouldBlockReaderNavigation({
+      studyUiOpen: document.documentElement.dataset.komeliaStudyActive === 'true',
+      isStudyTarget: isBlockedTarget,
+      suppressUntil: getStudyNavigationSuppressUntil(),
+    })) {
+      return;
+    }
     if (verticalMode && !$disableWheelNavigation$ && !$skipKeyDownListener$) {
       scrollFn(ev, fontSize, window.innerWidth);
     }

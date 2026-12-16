@@ -42,6 +42,7 @@
   import {createEventDispatcher, onDestroy, onMount} from 'svelte';
   import type {Font} from "$lib/data/fonts";
   import {immersionState$} from '$lib/data/immersion';
+  import {getStudyNavigationSuppressUntil, shouldBlockReaderNavigation} from '../../../../../../shared/annotation-utils.mjs';
 
   export let htmlContent: string;
 
@@ -153,6 +154,21 @@
   let prevScrollPositionForAnim = 0;
   let flipRafId: number | undefined;
   let flipClearTimer: number | undefined;
+  let hadSelectionAtTouchStart = false;
+  let selectionResetTimer: number | undefined;
+
+  function isStudyNavigationBlocked(target?: EventTarget | null): boolean {
+    const isBlockedTarget = target instanceof Element && Boolean(
+      target.closest('[data-komelia-study-ui], [data-komelia-chrome], [data-komelia-popup], [role="toolbar"], [role="dialog"], [role="menu"]')
+    );
+    return shouldBlockReaderNavigation({
+      studyUiOpen: document.documentElement.dataset.komeliaStudyActive === 'true',
+      hasSelection: Boolean(window.getSelection()?.toString().trim()),
+      hadSelectionAtGestureStart: hadSelectionAtTouchStart,
+      isStudyTarget: isBlockedTarget,
+      suppressUntil: getStudyNavigationSuppressUntil(),
+    });
+  }
 
   function prefersReducedMotion(): boolean {
     return typeof window !== 'undefined' &&
@@ -355,7 +371,16 @@
   /** Experimental Code - May be removed any time without warning */
 
   function onTouchStart(ev: TouchEvent) {
-    if (!$immersionState$.pageTurnAnimation || prefersReducedMotion() || $skipKeyDownListener$) return;
+    if (selectionResetTimer !== undefined) {
+      window.clearTimeout(selectionResetTimer);
+      selectionResetTimer = undefined;
+    }
+    hadSelectionAtTouchStart = Boolean(window.getSelection()?.toString().trim());
+    if ($skipKeyDownListener$ || isStudyNavigationBlocked(ev.target)) {
+      activeTouchId = null;
+      return;
+    }
+    if (!$immersionState$.pageTurnAnimation || prefersReducedMotion()) return;
     if (ev.touches.length !== 1) return;
     const touch = ev.touches[0];
     activeTouchId = touch.identifier;
@@ -368,6 +393,13 @@
 
   function onTouchMove(ev: TouchEvent) {
     if (activeTouchId === null) return;
+    if (isStudyNavigationBlocked(ev.target)) {
+      activeTouchId = null;
+      touchAxisLock = null;
+      isDraggingHorizontally = false;
+      dragOffsetX = 0;
+      return;
+    }
     const touch = Array.from(ev.touches).find((t) => t.identifier === activeTouchId);
     if (!touch) return;
     const dx = touch.clientX - touchStartX;
@@ -388,6 +420,11 @@
     touchAxisLock = null;
     isDraggingHorizontally = false;
     dragOffsetX = 0;
+    if (selectionResetTimer !== undefined) window.clearTimeout(selectionResetTimer);
+    selectionResetTimer = window.setTimeout(() => {
+      hadSelectionAtTouchStart = false;
+      selectionResetTimer = undefined;
+    }, 0);
   }
 
   function triggerPageTurnAnimation(direction: 1 | -1) {
@@ -412,6 +449,7 @@
   onDestroy(() => {
     if (flipRafId !== undefined) cancelAnimationFrame(flipRafId);
     if (flipClearTimer !== undefined) window.clearTimeout(flipClearTimer);
+    if (selectionResetTimer !== undefined) window.clearTimeout(selectionResetTimer);
     document.removeEventListener('ttu-action', handleAction, false);
 
     document.body.classList.remove(cssClassOverflowHidden);
@@ -506,7 +544,7 @@
 
   fromEvent<WheelEvent>(document.body, 'wheel', {passive: true})
     .pipe(
-      filter(() => !$disableWheelNavigation$ && !$skipKeyDownListener$),
+      filter((ev) => !$disableWheelNavigation$ && !$skipKeyDownListener$ && !isStudyNavigationBlocked(ev.target)),
       throttleTime(50),
       takeUntil(destroy$)
     )
@@ -677,7 +715,7 @@
   }
 
   function onSwipe(ev: CustomEvent<SwipePointerEventDetail>) {
-    if (!concretePageManager || $skipKeyDownListener$) return;
+    if (!concretePageManager || $skipKeyDownListener$ || isStudyNavigationBlocked(ev.target)) return;
     if (ev.detail.direction !== 'left' && ev.detail.direction !== 'right') return;
     const swipeLeft = ev.detail.direction === 'left';
     const nextPage = verticalMode ? !swipeLeft : swipeLeft;
@@ -689,6 +727,8 @@
     if (
       !concretePageManager ||
       $skipKeyDownListener$ ||
+      isStudyNavigationBlocked(ev.target) ||
+      (ev.target instanceof HTMLElement && (ev.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(ev.target.tagName))) ||
       ev.altKey ||
       ev.ctrlKey ||
       ev.shiftKey ||

@@ -11,6 +11,7 @@ interface ReaderFootnotes {
 export function listenForFootnotes(frame: Window, reader: ReaderFootnotes): () => void {
   let request = 0
   const onClick = async (event: MouseEvent) => {
+    if (frame.getSelection()?.toString().trim()) return
     // A publication iframe has its own Element constructor.
     const link = (event.target as Element | null)?.closest?.<HTMLAnchorElement>('a[href]')
     if (!link) return

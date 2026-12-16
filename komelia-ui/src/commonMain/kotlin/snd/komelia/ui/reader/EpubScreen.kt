@@ -3,6 +3,7 @@ package snd.komelia.ui.reader
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.runtime.Composable
@@ -15,6 +16,7 @@ import snd.komelia.ui.LocalTheme
 import snd.komelia.ui.Theme
 import snd.komelia.ui.common.components.LocalSurfaceAppearance
 import snd.komelia.ui.reader.epub.EpubChromeAppearance
+import snd.komelia.ui.reader.epub.EpubReaderState
 import kotlin.math.roundToInt
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
@@ -107,6 +109,7 @@ class EpubScreen(
                 isAndroid = android,
                 safeTopDp = safeTopDp,
                 safeBottomDp = safeBottomDp,
+                imeBottomDp = vm.chromeAppearance.value.imeBottomDp,
             )
         }
         LaunchedEffect(bookId) {
@@ -167,6 +170,16 @@ class EpubScreen(
             }
             onDispose { windowState.setVolumeKeyHandler(null) }
         }
+        EpubImeInsetEffect(
+            enabled = android,
+            reader = reader,
+            onImeBottomDpChanged = { bottomDp ->
+                val current = vm.chromeAppearance.value
+                if (current.imeBottomDp != bottomDp) {
+                    vm.chromeAppearance.value = current.copy(imeBottomDp = bottomDp)
+                }
+            },
+        )
         val isError = state is LoadState.Error || readerState is LoadState.Error
         val scope = rememberCoroutineScope()
         val onExit: () -> Unit = {
@@ -225,4 +238,24 @@ class EpubScreen(
         }
     }
 
+}
+
+@Composable
+private fun EpubImeInsetEffect(
+    enabled: Boolean,
+    reader: EpubReaderState?,
+    onImeBottomDpChanged: (Int) -> Unit,
+) {
+    if (!enabled) return
+    val density = LocalDensity.current
+    val imeBottomDp = (WindowInsets.ime.getBottom(density) / density.density).roundToInt().coerceAtLeast(0)
+    LaunchedEffect(reader, imeBottomDp) {
+        onImeBottomDpChanged(imeBottomDp)
+        reader?.updateImeBottom(imeBottomDp)
+    }
+    DisposableEffect(reader) {
+        onDispose {
+            onImeBottomDpChanged(0)
+        }
+    }
 }

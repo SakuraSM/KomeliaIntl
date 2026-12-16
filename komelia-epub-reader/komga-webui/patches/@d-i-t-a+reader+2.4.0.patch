@@ -1,9 +1,8 @@
 diff --git a/node_modules/@d-i-t-a/reader/dist/esm/index.js b/node_modules/@d-i-t-a/reader/dist/esm/index.js
-index bbea068..155e7bb 100644
+index bbea068..d4c81ee 100644
 --- a/node_modules/@d-i-t-a/reader/dist/esm/index.js
 +++ b/node_modules/@d-i-t-a/reader/dist/esm/index.js
-@@ -46717,8 +46717,8 @@ var ScrollBookView = class {
-       const wrapper = findRequiredElement(
+@@ -46717,7 +46717,7 @@ var ReflowableBookView = class {
          document,
          "#iframe-wrapper"
        );
@@ -12,7 +11,55 @@ index bbea068..155e7bb 100644
      } else {
        const rightWidth = Math.floor(this.getRightColumnsWidth());
        return rightWidth <= 0 || Math.ceil(this.getCurrentPage()) === this.getPageCount();
-@@ -58931,8 +58931,8 @@ var _TouchEventHandler = class _TouchEventHandler {
+@@ -58905,10 +58905,35 @@ var _TouchEventHandler = class _TouchEventHandler {
+       let touchEventStart = null;
+       let touchEventEnd = null;
+       let self2 = this;
++      const isStudyOrSelectionActive = () => {
++        try {
++          const doc = element.ownerDocument || element;
++          const win = doc.defaultView || window;
++          const sel = win.getSelection && win.getSelection();
++          if (sel && !sel.isCollapsed && sel.toString().trim().length > 0) {
++            return true;
++          }
++          const parentDoc = (win.parent || win).document;
++          const ds = parentDoc && parentDoc.documentElement && parentDoc.documentElement.dataset;
++          if (ds && ds.komeliaStudyActive === "true") {
++            return true;
++          }
++          const suppressUntil = Number((ds && ds.komeliaStudySuppressUntil) || "0");
++          if (Number.isFinite(suppressUntil) && Date.now() < suppressUntil) {
++            return true;
++          }
++        } catch (e) {
++        }
++        return false;
++      };
+       if (element) {
+         element.addEventListener(
+           "touchstart",
+           function(event) {
++            if (isStudyOrSelectionActive()) {
++              touchEventStart = null;
++              return;
++            }
+             if (event.changedTouches.length !== 1) {
+               return;
+             }
+@@ -58919,6 +58944,11 @@ var _TouchEventHandler = class _TouchEventHandler {
+         element.addEventListener(
+           "touchend",
+           function(event) {
++            if (isStudyOrSelectionActive()) {
++              touchEventStart = null;
++              touchEventEnd = null;
++              return;
++            }
+             if (event.changedTouches.length !== 1) {
+               return;
+             }
+@@ -58931,8 +58961,8 @@ var _TouchEventHandler = class _TouchEventHandler {
                return;
              }
              const devicePixelRatio = window.devicePixelRatio;
@@ -23,7 +70,7 @@ index bbea068..155e7bb 100644
              if (Math.abs(xDevicePixels) < _TouchEventHandler.TAP_TOLERANCE && Math.abs(yDevicePixels) < _TouchEventHandler.TAP_TOLERANCE) {
                if (touchEventEnd) {
                  touchEventStart = null;
-@@ -58953,7 +58953,7 @@ var _TouchEventHandler = class _TouchEventHandler {
+@@ -58953,7 +58983,7 @@ var _TouchEventHandler = class _TouchEventHandler {
                touchEventStart = null;
                return;
              }
@@ -32,7 +79,69 @@ index bbea068..155e7bb 100644
              if (Math.abs(slope) > 0.5) {
                touchEventStart = null;
                return;
-@@ -65624,6 +65624,9 @@ var _D2Reader = class _D2Reader {
+@@ -59025,33 +59055,42 @@ var KeyboardEventHandler = class {
+   onKeyDown(self2) {
+     return this.handlers["onKeyDown"] || (this.handlers["onKeyDown"] = function(event) {
+       const eventTarget = event.target;
+-      if (/input|select|option|textarea/i.test(eventTarget.tagName)) {
++      if (eventTarget && (/input|select|option|textarea/i.test(eventTarget.tagName) || eventTarget.isContentEditable)) {
+         return;
+       }
+       const ownerDocument = eventTarget.ownerDocument || eventTarget;
+       const ownerWindow = ownerDocument.defaultView;
+-      const selection = ownerWindow.getSelection();
+-      if (!selection.isCollapsed) {
++      const selection = ownerWindow && ownerWindow.getSelection ? ownerWindow.getSelection() : null;
++      if (selection && !selection.isCollapsed) {
+         return;
+       }
+-      const key = event.key;
+-      switch (key) {
+-        case "ArrowRight":
+-          self2.rtl ? self2.onBackwardSwipe(event) : self2.onForwardSwipe(event);
+-          return;
+-        case "ArrowLeft":
+-          self2.rtl ? self2.onForwardSwipe(event) : self2.onBackwardSwipe(event);
+-          return;
++      let isStudyActive = false;
++      try {
++        const parentDoc = ((ownerWindow && ownerWindow.parent) || ownerWindow || window).document;
++        const ds = parentDoc && parentDoc.documentElement && parentDoc.documentElement.dataset;
++        isStudyActive = Boolean(ds && ds.komeliaStudyActive === "true");
++      } catch (e) {
+       }
+-      switch (event.code) {
+-        case "Space":
+-          if (event.ctrlKey) {
+-            self2.onBackwardSwipe(event);
++      if (!isStudyActive) {
++        const key = event.key;
++        switch (key) {
++          case "ArrowRight":
++            self2.rtl ? self2.onBackwardSwipe(event) : self2.onForwardSwipe(event);
+             return;
+-          } else {
+-            self2.onForwardSwipe(event);
++          case "ArrowLeft":
++            self2.rtl ? self2.onForwardSwipe(event) : self2.onBackwardSwipe(event);
+             return;
+-          }
++        }
++        switch (event.code) {
++          case "Space":
++            if (event.ctrlKey) {
++              self2.onBackwardSwipe(event);
++              return;
++            } else {
++              self2.onForwardSwipe(event);
++              return;
++            }
++        }
+       }
+       self2.onKeydown(event);
+     });
+@@ -65624,7 +65663,10 @@ var D2Reader = class _D2Reader {
+       return new _D2Reader(settings, navigator2);
      } else {
        if (rights.autoGeneratePositions) {
 -        await publication.autoGeneratePositions(initialConfig.requestConfig);

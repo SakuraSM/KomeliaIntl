@@ -209,6 +209,7 @@ const zhCN: Record<string, string> = {
   'Note': '笔记',
   'Add Note': '添加笔记',
   'Edit Note': '编辑笔记',
+  'Highlight actions': '划线操作',
   'Highlight & Note': '划线与笔记',
   'Write your note...': '写下此刻的想法…',
   'Note saved': '已保存笔记',

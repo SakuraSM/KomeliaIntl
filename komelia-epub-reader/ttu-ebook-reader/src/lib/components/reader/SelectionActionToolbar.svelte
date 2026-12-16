@@ -4,7 +4,7 @@
   import type {ReaderAnnotationStyle} from '$lib/data/reader-annotation';
   import type {SelectionToolbarState} from '$lib/functions/reader-interactions';
   import {t} from '$lib/i18n';
-  import {ANNOTATION_COLORS, ANNOTATION_STYLES} from '../../../../../shared/annotation-utils.mjs';
+  import {ANNOTATION_COLORS, ANNOTATION_STYLES, computeFloatingPopoverPosition} from '../../../../../shared/annotation-utils.mjs';
 
   interface Props {
     selection: SelectionToolbarState;
@@ -34,27 +34,48 @@
     onCancel
   }: Props = $props();
 
-  const TOOLBAR_WIDTH = 332;
-  const TOOLBAR_HEIGHT = 96;
-  const TOOLBAR_OFFSET = 12;
+  function getSafeAreaInsets(): {safeTop: number; safeBottom: number} {
+    if (typeof document === 'undefined') return {safeTop: 0, safeBottom: 0};
+    const styles = getComputedStyle(document.documentElement);
+    return {
+      safeTop: Number.parseFloat(styles.getPropertyValue('--komelia-safe-top')) || 0,
+      safeBottom: Number.parseFloat(styles.getPropertyValue('--komelia-safe-bottom')) || 0,
+    };
+  }
 
-  let left = $derived(
-    Math.max(8, Math.min(window.innerWidth - TOOLBAR_WIDTH - 8, selection.rect.left + selection.rect.width / 2 - TOOLBAR_WIDTH / 2))
-  );
-  let top = $derived(
-    selection.rect.top > TOOLBAR_HEIGHT + TOOLBAR_OFFSET + 16
-      ? Math.max(8, selection.rect.top - TOOLBAR_HEIGHT - TOOLBAR_OFFSET)
-      : Math.min(window.innerHeight - TOOLBAR_HEIGHT - 12, selection.rect.bottom + TOOLBAR_OFFSET)
-  );
+  function stopEvent(event: Event): void {
+    event.stopPropagation();
+  }
+
+  let position = $derived.by(() => {
+    const {safeTop, safeBottom} = getSafeAreaInsets();
+    return computeFloatingPopoverPosition({
+      anchorRect: selection.rect,
+      viewportWidth: window.innerWidth,
+      viewportHeight: window.innerHeight,
+      popoverWidth: Math.min(332, Math.max(240, window.innerWidth - 24)),
+      popoverHeight: 96,
+      safeTop,
+      safeBottom,
+      margin: 12,
+      gap: 12,
+    });
+  });
 </script>
 
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_interactive_supports_focus -->
 <div
     data-komelia-study-ui
-    class="writing-horizontal-tb fixed z-[70] flex w-[332px] flex-col gap-1.5 rounded-2xl bg-slate-950/92 p-2 text-white shadow-2xl shadow-black/40 backdrop-blur-md"
-    style:left={`${left}px`}
-    style:top={`${top}px`}
+    class="writing-horizontal-tb fixed z-[70] flex w-[332px] max-w-[calc(100vw-24px)] flex-col gap-1.5 rounded-2xl bg-slate-950/92 p-2 text-white shadow-2xl shadow-black/40 backdrop-blur-md"
+    style:left={`${position.left}px`}
+    style:top={`${position.top}px`}
     role="toolbar"
     aria-label={t('Selection actions')}
+    onpointerdown={stopEvent}
+    ontouchstart={stopEvent}
+    ontouchmove={stopEvent}
+    ontouchend={stopEvent}
+    onclick={stopEvent}
 >
   <div class="flex items-center justify-between gap-2 px-1">
     <div class="flex items-center gap-1.5">

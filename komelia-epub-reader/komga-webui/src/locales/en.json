@@ -824,7 +824,10 @@
       "style_highlight": "Highlight",
       "style_underline": "Underline",
       "style_wavy": "Wavy",
-      "edit_note_title": "Highlight & Note"
+      "edit_note_title": "Highlight & Note",
+      "add_note": "Add Note",
+      "edit_note": "Edit Note",
+      "mark_actions": "Highlight actions"
     },
     "return_to_previous_position": "Return to previous position",
     "dismiss_return_pill": "Dismiss return pill",

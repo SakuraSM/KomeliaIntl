@@ -1,19 +1,28 @@
 <script lang="ts">
-  import { refreshChromeAppearance, prefersReducedChromeMotion } from "../../../../shared/chrome-appearance.mjs";
+  import {
+    applyImeBottomInset,
+    parseImeBottomCommand,
+    prefersReducedChromeMotion,
+    refreshChromeAppearance,
+    resolveReaderViewportDimensions,
+    shouldSuppressImeViewportResize,
+  } from "../../../../shared/chrome-appearance.mjs";
   import {nativeExitErrorMessage} from '$lib/components/reader/native-exit';
   import {
     debounceTime,
+    distinctUntilChanged,
     EMPTY,
     filter,
     fromEvent,
     map,
     merge,
-    of,
     ReplaySubject,
+    scan,
     share,
     shareReplay,
     skip,
     startWith,
+    Subject,
     switchMap,
     take,
     takeWhile,
@@ -109,6 +118,7 @@
   import ReaderChrome from '$lib/components/reader/ReaderChrome.svelte';
   import ReaderNavigationDrawer from '$lib/components/reader/ReaderNavigationDrawer.svelte';
   import SelectionActionToolbar from '$lib/components/reader/SelectionActionToolbar.svelte';
+  import HighlightActionPopover from '$lib/components/reader/HighlightActionPopover.svelte';
   import AnnotationNoteModal from '$lib/components/reader/AnnotationNoteModal.svelte';
   import ReaderAnnotationLayer from '$lib/components/reader/ReaderAnnotationLayer.svelte';
   import {
@@ -134,7 +144,13 @@
     studyAnnotations$,
   } from '$lib/data/study-annotations';
   import {refreshTypographyState, typographyState$} from '$lib/data/typography';
-  import {ANNOTATION_MARK_CSS} from '../../../../shared/annotation-utils.mjs';
+  import {
+    ANNOTATION_MARK_CSS,
+    getStudyNavigationSuppressUntil,
+    setStudyInteractionActive,
+    setStudyNavigationCooldown,
+    shouldBlockReaderNavigation,
+  } from '../../../../shared/annotation-utils.mjs';
   import {buildTypographyCss} from '../../../../shared/typography.mjs';
   import {TtuJumpHistory} from '$lib/functions/jump-history';
   import {
@@ -147,9 +163,11 @@
 
   interface Props {
     onSettingsClick: () => void;
+    settingsOpen?: boolean;
+    onCloseSettings?: () => void;
   }
 
-  let {onSettingsClick}: Props = $props();
+  let {onSettingsClick, settingsOpen = false, onCloseSettings}: Props = $props();
 
   const MIN_AUTOSCROLL_MULTIPLIER = 1;
   const PROGRESS_PRECISION = 2;
@@ -192,6 +210,11 @@
   let fullscreenAvailable = $state(false)
   let isAutoScrollerEnabled = $state(false);
   let selectionToolbarState: SelectionToolbarState | undefined = $state();
+  let activeMarkPopover: {
+    annotation: ReaderAnnotation;
+    rect: {left: number; top: number; right: number; bottom: number; width: number; height: number};
+  } | undefined = $state();
+  let hadSelectionAtPointerDown = false;
   let activeHighlightColor = $state(DEFAULT_READER_HIGHLIGHT_COLOR);
   let activeHighlightStyle: ReaderAnnotationStyle = $state(DEFAULT_READER_ANNOTATION_STYLE);
   let noteEditorState: {annotation: ReaderAnnotation; isNew: boolean; showCard: boolean} | undefined = $state();
@@ -277,16 +300,42 @@
     shareReplay({refCount: true, bufferSize: 1})
   );
 
-  const resize$ = (visualViewport ? fromEvent(visualViewport, 'resize') : of()).pipe(share());
+  const viewportSync$ = new Subject<void>();
+  const resize$ = merge(
+    fromEvent(window, 'resize'),
+    visualViewport ? fromEvent(visualViewport, 'resize') : EMPTY,
+    viewportSync$,
+  ).pipe(share());
 
-  const containerViewportWidth$ = resize$.pipe(
-    startWith(0),
-    map(() => visualViewport?.width || 0),
+  const containerViewport$ = resize$.pipe(
+    startWith(undefined),
+    scan<unknown, {width: number; height: number}>(
+      (previous) =>
+        resolveReaderViewportDimensions(
+          {
+            windowWidth: window.innerWidth,
+            windowHeight: window.innerHeight,
+            visualWidth: visualViewport?.width,
+            visualHeight: visualViewport?.height,
+            imeActive: document.documentElement.dataset.komeliaImeOpen === 'true',
+            noteModalOpen: Boolean(noteEditorState),
+          },
+          previous.width > 0 && previous.height > 0 ? previous : undefined,
+        ),
+      {width: 0, height: 0},
+    ),
+    distinctUntilChanged((a, b) => a.width === b.width && a.height === b.height),
+    shareReplay({refCount: true, bufferSize: 1}),
   );
 
-  const containerViewportHeight$ = resize$.pipe(
-    startWith(0),
-    map(() => visualViewport?.height || 0),
+  const containerViewportWidth$ = containerViewport$.pipe(
+    map((d) => d.width),
+    distinctUntilChanged(),
+  );
+
+  const containerViewportHeight$ = containerViewport$.pipe(
+    map((d) => d.height),
+    distinctUntilChanged(),
   );
 
   const themeOption$ = theme$.pipe(
@@ -366,6 +415,7 @@
         lastSelectedRange = undefined;
         selectionToolbarState = undefined;
       } else if (currentSelected) {
+        activeMarkPopover = undefined;
         lastSelectedRange = window.getSelection()?.getRangeAt(0);
         selectionToolbarState = getSelectionToolbarState(window, lastSelectedRange);
         lastSelectedRangeWasEmpty = false;
@@ -432,6 +482,34 @@
   let readerSearchIndex = $derived(buildReaderSearchIndex($bookData$?.htmlContent || '', $sectionData$));
   let searchResults = $derived(searchReaderIndex(readerSearchIndex, searchQuery));
   let activeSearchResult = $derived(searchResults.find((result) => result.id === activeSearchResultId));
+  let cardTheme = $derived<'light' | 'sepia' | 'dark'>(
+    $theme$.includes('dark') || $theme$.includes('black') || $theme$.includes('gray')
+      ? 'dark'
+      : $theme$.includes('ecru')
+        ? 'sepia'
+        : 'light'
+  );
+  let hasOverlayOrStudyUi = $derived(
+    Boolean(
+      selectionToolbarState ||
+      activeMarkPopover ||
+      noteEditorState ||
+      $tocIsOpen$ ||
+      showReaderImageGallery ||
+      $skipKeyDownListener$ ||
+      settingsOpen ||
+      isSelectingCustomReadingPoint
+    )
+  );
+
+  let previousStudyActive = false;
+  $effect(() => {
+    setStudyInteractionActive(hasOverlayOrStudyUi);
+    if (previousStudyActive && !hasOverlayOrStudyUi) {
+      setStudyNavigationCooldown();
+    }
+    previousStudyActive = hasOverlayOrStudyUi;
+  });
 
   $effect(() => {
     if (currentBookId && currentBookId !== preloadedAnnotationsBookId) {
@@ -440,9 +518,32 @@
     }
   });
 
+  let previousNoteModalOpen = false;
+  $effect(() => {
+    const isOpen = Boolean(noteEditorState);
+    if (previousNoteModalOpen && !isOpen) {
+      viewportSync$.next();
+    }
+    previousNoteModalOpen = isOpen;
+  });
+
   $effect(() => {
     void refreshChromeAppearance().catch(() => {});
-    const onResize = () => { void refreshChromeAppearance().catch(() => {}); };
+    let lastWidth = window.innerWidth;
+    const onResize = () => {
+      if (
+        shouldSuppressImeViewportResize({
+          imeActive: document.documentElement.dataset.komeliaImeOpen === 'true',
+          modalOpen: Boolean(noteEditorState),
+          width: window.innerWidth,
+          previousWidth: lastWidth,
+        })
+      ) {
+        return;
+      }
+      lastWidth = window.innerWidth;
+      void refreshChromeAppearance().catch(() => {});
+    };
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   });
@@ -532,6 +633,14 @@
         try {
           const command = await externalFunctions.waitForReaderCommand();
           if (stopped || !command) break;
+          const imeBottomDp = parseImeBottomCommand(command);
+          if (imeBottomDp !== null) {
+            const applied = applyImeBottomInset(imeBottomDp);
+            if (applied === 0) {
+              viewportSync$.next();
+            }
+            continue;
+          }
           if (command === 'page_next') {
             goToNextPage();
           } else if (command === 'page_prev') {
@@ -562,14 +671,17 @@
       window.clearInterval(deviceStatusTimer);
       nextChapterSub.unsubscribe();
       stopExit();
+      applyImeBottomInset(0);
     };
   });
 
   function openFootnote(event: MouseEvent) {
+    if (hasOverlayOrStudyUi || window.getSelection()?.toString().trim()) return;
     const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>('.book-content a[href][data-reader-footnote]') : null;
     if (!link?.dataset.readerFootnote) return;
     event.preventDefault();
     event.stopImmediatePropagation();
+    setStudyNavigationCooldown();
     autoScroller?.off();
     link.focus({preventScroll: true});
     dialogManager.dialogs$.next([{component: FootnoteDialog,
@@ -588,6 +700,7 @@
   /** Experimental Code - May be removed any time without warning */
 
   onDestroy(() => {
+    setStudyInteractionActive(false);
     document.removeEventListener('click', openFootnote, true);
     document.removeEventListener('ttu-action', handleAction, false);
     document.removeEventListener('pointerdown', handleDocumentPointerDown, true);
@@ -720,6 +833,7 @@
   }
 
   function handleDocumentPointerDown(event: PointerEvent) {
+    hadSelectionAtPointerDown = Boolean(window.getSelection()?.toString().trim());
     if (!selectionToolbarState) {
       return;
     }
@@ -730,29 +844,44 @@
       return;
     }
 
-    if (target.closest('[role="toolbar"]')) {
+    if (target.closest('[data-komelia-study-ui], [role="toolbar"]')) {
       return;
     }
 
+    setStudyNavigationCooldown();
     closeSelectionToolbar();
   }
 
   function handleReaderChromeClick(event: MouseEvent) {
-    if (showReaderImageGallery || $tocIsOpen$ || selectionToolbarState || noteEditorState) {
+    const hadSelection = hadSelectionAtPointerDown;
+    hadSelectionAtPointerDown = false;
+    const target = event.target;
+    const isStudyTarget = target instanceof Element && Boolean(
+      target.closest('[data-komelia-study-ui], [data-komelia-chrome], [data-komelia-popup], [role="toolbar"], [role="dialog"], [role="menu"]')
+    );
+    if (shouldBlockReaderNavigation({
+      studyUiOpen: hasOverlayOrStudyUi,
+      hasSelection: Boolean(window.getSelection()?.toString().trim()),
+      hadSelectionAtGestureStart: hadSelection,
+      isStudyTarget,
+      suppressUntil: getStudyNavigationSuppressUntil(),
+    })) {
+      if (hadSelection) setStudyNavigationCooldown();
       return;
     }
 
-    if (window.getSelection()?.toString().trim()) {
-      return;
-    }
-
-    if (event.target instanceof Element) {
-      const markEl = event.target.closest<HTMLElement>('[data-reader-mark-id]');
+    if (target instanceof Element) {
+      const markEl = target.closest<HTMLElement>('[data-reader-mark-id]');
       if (markEl?.dataset.readerMarkId) {
         const hit = currentBookAnnotations.find((item) => item.id === markEl.dataset.readerMarkId);
         if (hit) {
+          event.preventDefault();
           event.stopPropagation();
-          noteEditorState = {annotation: hit, isNew: false, showCard: false};
+          setStudyNavigationCooldown();
+          activeMarkPopover = {
+            annotation: hit,
+            rect: markEl.getBoundingClientRect(),
+          };
           return;
         }
       }
@@ -785,15 +914,59 @@
     }
 
     return !!target.closest(
-      'a, button, input, textarea, select, [role="button"], [role="dialog"], [contenteditable="true"]'
+      'a, button, input, textarea, select, [role="button"], [role="dialog"], [role="toolbar"], [role="menu"], [data-komelia-study-ui], [data-komelia-chrome], [data-komelia-popup], [contenteditable="true"]'
     );
   }
 
   function closeSelectionToolbar() {
+    if (selectionToolbarState || window.getSelection()?.toString().trim()) {
+      setStudyNavigationCooldown();
+    }
     selectionToolbarState = undefined;
     lastSelectedRange = undefined;
     lastSelectedRangeWasEmpty = true;
     clearRange(window);
+  }
+
+  function closeMarkPopover() {
+    setStudyNavigationCooldown();
+    activeMarkPopover = undefined;
+  }
+
+  function handleQuickUpdateAnnotation(patch: {color?: string; style?: ReaderAnnotationStyle}) {
+    if (!activeMarkPopover) return;
+    setStudyNavigationCooldown();
+    const nextColor = patch.color ?? activeMarkPopover.annotation.color ?? DEFAULT_READER_HIGHLIGHT_COLOR;
+    const nextStyle = patch.style ?? activeMarkPopover.annotation.style ?? DEFAULT_READER_ANNOTATION_STYLE;
+    activeHighlightColor = nextColor;
+    activeHighlightStyle = nextStyle;
+    const updated: ReaderAnnotation = {
+      ...activeMarkPopover.annotation,
+      color: nextColor,
+      style: nextStyle,
+      updatedAt: Date.now(),
+    };
+    activeMarkPopover = {...activeMarkPopover, annotation: updated};
+    void saveStudyAnnotation(updated);
+  }
+
+  function openNoteModalFromPopover(showCard: boolean) {
+    const target = activeMarkPopover?.annotation;
+    if (!target) return;
+    closeMarkPopover();
+    noteEditorState = {annotation: target, isNew: false, showCard};
+  }
+
+  function goToPreviousPage() {
+    if (hasOverlayOrStudyUi || window.getSelection()?.toString().trim()) return;
+    hideReaderChrome();
+    pageManager?.prevPage();
+  }
+
+  function goToNextPage() {
+    if (hasOverlayOrStudyUi || window.getSelection()?.toString().trim()) return;
+    hideReaderChrome();
+    pageManager?.nextPage();
   }
 
   function copyProgressWithFeedback(event: MouseEvent) {
@@ -810,16 +983,6 @@
         ACTION_FEEDBACK_DURATION_MS
       );
     }
-  }
-
-  function goToPreviousPage() {
-    hideReaderChrome();
-    pageManager?.prevPage();
-  }
-
-  function goToNextPage() {
-    hideReaderChrome();
-    pageManager?.nextPage();
   }
 
   function goToPreviousChapter() {
@@ -845,19 +1008,28 @@
     if (noteEditorState) {
       if (ev.key === 'Escape') {
         ev.preventDefault();
+        setStudyNavigationCooldown();
         noteEditorState = undefined;
+      }
+      return;
+    }
+    if (activeMarkPopover) {
+      if (ev.key === 'Escape') {
+        ev.preventDefault();
+        closeMarkPopover();
       }
       return;
     }
     if (ev.defaultPrevented || dialogManager.dialogs$.getValue()[0]?.component === FootnoteDialog) return;
     if (ev.key === 'Escape') {
+      setStudyNavigationCooldown();
       showHeader = false;
       showFooter = false;
       showReaderImageGallery = false;
       tocIsOpen$.next(false);
       activeSearchResultId = undefined;
       readerToastMessage = '';
-      if (selectionToolbarState) {
+      if (selectionToolbarState || window.getSelection()?.toString().trim()) {
         closeSelectionToolbar();
       }
       return;
@@ -865,6 +1037,8 @@
 
     if (
       $skipKeyDownListener$ ||
+      hasOverlayOrStudyUi ||
+      (ev.target instanceof HTMLElement && (ev.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(ev.target.tagName))) ||
       ev.altKey ||
       ev.ctrlKey ||
       ev.shiftKey ||
@@ -955,6 +1129,7 @@
   }
 
   function returnToJumpOrigin() {
+    setStudyNavigationCooldown();
     const target = jumpHistory.consumeReturn();
     jumpReturnTarget = null;
     if (target === null) return;
@@ -963,6 +1138,7 @@
   }
 
   function dismissJumpReturn() {
+    setStudyNavigationCooldown();
     jumpHistory.dismiss();
     jumpReturnTarget = null;
   }
@@ -981,6 +1157,7 @@
   }
 
   function handleSearchResultClick(result: ReaderSearchResult) {
+    setStudyNavigationCooldown();
     activeSearchResultId = result.id;
     showHeader = false;
     tocIsOpen$.next(false);
@@ -1007,6 +1184,7 @@
   }
 
   function handleAnnotationClick(annotation: ReaderAnnotation) {
+    setStudyNavigationCooldown();
     showHeader = false;
     tocIsOpen$.next(false);
     jumpReturnTarget = jumpHistory.recordJump(exploredCharCount, annotation.startCharacter, true);
@@ -1014,7 +1192,11 @@
   }
 
   function handleAnnotationDelete(annotation: ReaderAnnotation) {
+    setStudyNavigationCooldown();
     void deleteStudyAnnotation(annotation.bookId || currentBookId, annotation.id);
+    if (activeMarkPopover?.annotation.id === annotation.id) {
+      activeMarkPopover = undefined;
+    }
     if (noteEditorState?.annotation.id === annotation.id) {
       noteEditorState = undefined;
     }
@@ -1022,6 +1204,7 @@
   }
 
   function highlightSelection() {
+    setStudyNavigationCooldown();
     const annotation = createAnnotationFromRange(
       window,
       lastSelectedRange,
@@ -1045,6 +1228,7 @@
   }
 
   function openSelectionNoteModal(showCard = false) {
+    setStudyNavigationCooldown();
     const annotation = createAnnotationFromRange(
       window,
       lastSelectedRange,
@@ -1066,6 +1250,7 @@
 
   function handleSaveNoteModal(patch: {noteText: string; color: string; style: ReaderAnnotationStyle}) {
     if (!noteEditorState) return;
+    setStudyNavigationCooldown();
     const updated: ReaderAnnotation = {
       ...noteEditorState.annotation,
       noteText: patch.noteText,
@@ -1237,7 +1422,35 @@
   }
 
   async function leaveReader() {
-    if (dialogManager.dialogs$.getValue()[0]?.component === FootnoteDialog) {
+    if (noteEditorState) {
+      setStudyNavigationCooldown();
+      noteEditorState = undefined;
+      return;
+    }
+    if (activeMarkPopover) {
+      closeMarkPopover();
+      return;
+    }
+    if (selectionToolbarState || window.getSelection()?.toString().trim()) {
+      closeSelectionToolbar();
+      return;
+    }
+    if (settingsOpen && onCloseSettings) {
+      onCloseSettings();
+      return;
+    }
+    if ($tocIsOpen$) {
+      setStudyNavigationCooldown();
+      tocIsOpen$.next(false);
+      return;
+    }
+    if (showReaderImageGallery) {
+      setStudyNavigationCooldown();
+      showReaderImageGallery = false;
+      return;
+    }
+    if (!isLeaving && dialogManager.dialogs$.getValue().length > 0) {
+      setStudyNavigationCooldown();
       dialogManager.dialogs$.next([]);
       return;
     }
@@ -1432,6 +1645,7 @@
       {showHeader}
       showImageGallery={showReaderImageGallery}
       navigationOpen={!!$tocIsOpen$}
+      studyUiOpen={Boolean(selectionToolbarState || activeMarkPopover || noteEditorState)}
       hasBookData={!!$bookData$}
       hasChapterData={!!$sectionData$?.length}
       hasPageManager={!!pageManager}
@@ -1457,13 +1671,20 @@
       onAutoScrollMultiplierChange={updateAutoScrollMultiplier}
   />
   {#if showHeader}
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <!-- svelte-ignore a11y_click_events_have_key_events -->
     <div
         class="writing-horizontal-tb fixed inset-x-0 top-0 z-10 w-full"
         data-komelia-chrome-motion
+        data-komelia-study-ui
         style:--komelia-reader-paper={$backgroundColor$}
         style:--komelia-reader-ink={$themeOption$?.fontColor}
         transition:fly|local={{ y: -24, duration: prefersReducedChromeMotion() ? 0 : 220, easing: quintInOut }}
         use:clickOutside={() => (showHeader = false)}
+        onpointerdown={(event) => event.stopPropagation()}
+        ontouchstart={(event) => event.stopPropagation()}
+        ontouchend={(event) => event.stopPropagation()}
+        onclick={(event) => event.stopPropagation()}
     >
       <BookReaderHeader
           title={$rawBookData$?.title ?? t('Loading')}
@@ -1613,9 +1834,17 @@
   {/if}
 
   {#if jumpReturnTarget !== null && !$tocIsOpen$}
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <!-- svelte-ignore a11y_click_events_have_key_events -->
     <div
+        data-komelia-study-ui
         class="komelia-jump-return-wrap writing-horizontal-tb fixed left-1/2 z-[45] -translate-x-1/2"
         style:bottom={showFooter ? '82px' : '38px'}
+        onpointerdown={(event) => event.stopPropagation()}
+        ontouchstart={(event) => event.stopPropagation()}
+        ontouchmove={(event) => event.stopPropagation()}
+        ontouchend={(event) => event.stopPropagation()}
+        onclick={(event) => event.stopPropagation()}
     >
       <div class="komelia-jump-return-pill">
         <button
@@ -1642,7 +1871,7 @@
     </div>
   {/if}
 
-  {#if selectionToolbarState}
+  {#if selectionToolbarState && !activeMarkPopover && !noteEditorState}
     <SelectionActionToolbar
         selection={selectionToolbarState}
         selectedColor={activeHighlightColor}
@@ -1658,8 +1887,29 @@
     />
   {/if}
 
+  {#if activeMarkPopover && !noteEditorState}
+    <HighlightActionPopover
+        annotation={activeMarkPopover.annotation}
+        anchorRect={activeMarkPopover.rect}
+        {cardTheme}
+        onQuickUpdate={handleQuickUpdateAnnotation}
+        onWriteNote={() => openNoteModalFromPopover(false)}
+        onQuoteCard={() => openNoteModalFromPopover(true)}
+        onCopy={() => {
+          const text = activeMarkPopover?.annotation.text;
+          closeMarkPopover();
+          if (text) void copyTextFeedback(text);
+        }}
+        onDelete={() => {
+          const target = activeMarkPopover?.annotation;
+          closeMarkPopover();
+          if (target) handleAnnotationDelete(target);
+        }}
+        onClose={closeMarkPopover}
+    />
+  {/if}
+
   {#if noteEditorState}
-    {@const cardTheme = $theme$.includes('dark') || $theme$.includes('black') || $theme$.includes('gray') ? 'dark' : $theme$.includes('ecru') ? 'sepia' : 'light'}
     <AnnotationNoteModal
         annotation={noteEditorState.annotation}
         isNew={noteEditorState.isNew}
@@ -1671,7 +1921,10 @@
         onCopyQuote={(text) => void copyTextFeedback(text)}
         onShareImage={(dataUrl, fileName) => void handleShareQuoteCard(dataUrl, fileName)}
         onSaveImage={(dataUrl, fileName) => void handleSaveQuoteCard(dataUrl, fileName)}
-        onClose={() => (noteEditorState = undefined)}
+        onClose={() => {
+          setStudyNavigationCooldown();
+          noteEditorState = undefined;
+        }}
     />
   {/if}
 
@@ -1686,7 +1939,7 @@
   {/if}
 
   {#if $sectionData$ && $tocIsOpen$ }
-    <div use:clickOutside={() => { tocIsOpen$.next(false); }}>
+    <div use:clickOutside={() => { setStudyNavigationCooldown(); tocIsOpen$.next(false); }}>
       <ReaderNavigationDrawer
           bookTitle={$rawBookData$?.title ?? ''}
           toc={$rawBookData$?.toc}
@@ -1699,13 +1952,17 @@
           {searchResults}
           {activeSearchResultId}
           annotations={currentBookAnnotations}
-          onClose={() => tocIsOpen$.next(false)}
+          onClose={() => {
+            setStudyNavigationCooldown();
+            tocIsOpen$.next(false);
+          }}
           onSearchQueryInput={(query) => (rawSearchQuery = query)}
           onPreviousSearchResult={() => activateRelativeSearchResult(-1)}
           onNextSearchResult={() => activateRelativeSearchResult(1)}
           onSearchResultClick={handleSearchResultClick}
           onAnnotationClick={handleAnnotationClick}
           onAnnotationEdit={(annotation) => {
+            setStudyNavigationCooldown();
             tocIsOpen$.next(false);
             noteEditorState = {annotation, isNew: false, showCard: false};
           }}
@@ -1719,7 +1976,10 @@
     <BookReaderImageGallery
         fontColor={$themeOption$.fontColor}
         backgroundColor={$backgroundColor$}
-        on:close={() => (showReaderImageGallery = false)}
+        on:close={() => {
+          setStudyNavigationCooldown();
+          showReaderImageGallery = false;
+        }}
     />
   {/if}
 

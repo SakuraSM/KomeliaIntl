@@ -104,6 +104,7 @@ class KomgaEpubReaderState(
     private val isClosed = MutableStateFlow(false)
     private var activeSession: EpubReaderSession? = null
     private var activeCommandChannel: EpubCommandChannel? = null
+    private var lastImeBottomDp: Int = 0
     private var contentLoadTimeout: Job? = null
     private var webviewLoadJob: Job? = null
     internal var failedChapter: String? = null
@@ -140,7 +141,10 @@ class KomgaEpubReaderState(
         activeCommandChannel?.close()
         webviewLoadJob?.cancel()
         val session = EpubReaderSession().also { activeSession = it }
-        val commandChannel = EpubCommandChannel().also { activeCommandChannel = it }
+        val commandChannel = EpubCommandChannel().also {
+            activeCommandChannel = it
+            if (lastImeBottomDp > 0) it.updateImeBottom(lastImeBottomDp)
+        }
         contentReady.value = false
         this.webview.value = webview
         startContentLoadTimeout(session, generation = null)
@@ -157,6 +161,11 @@ class KomgaEpubReaderState(
 
     override fun sendReaderCommand(command: String) {
         activeCommandChannel?.enqueue(command)
+    }
+
+    override fun updateImeBottom(bottomDp: Int) {
+        lastImeBottomDp = bottomDp.coerceAtLeast(0)
+        activeCommandChannel?.updateImeBottom(lastImeBottomDp)
     }
 
     override fun onBackButtonPress() {

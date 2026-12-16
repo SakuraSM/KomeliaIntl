@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { convertChineseText, applyChineseConversionToRoot } from '../chinese-convert.mjs';
 import { buildTypographyCss, normalizeTypographyState } from '../typography.mjs';
 import {
@@ -7,7 +10,13 @@ import {
   ANNOTATION_COLORS,
   ANNOTATION_STYLES,
   QUOTE_CARD_THEMES,
+  STUDY_NAVIGATION_COOLDOWN_MS,
+  computeFloatingPopoverPosition,
+  getStudyNavigationSuppressUntil,
   renderQuoteCardToCanvas,
+  setStudyInteractionActive,
+  setStudyNavigationCooldown,
+  shouldBlockReaderNavigation,
 } from '../annotation-utils.mjs';
 
 test('convertChineseText handles literary CJK and contextual phrases while preserving codepoint length', () => {
@@ -149,4 +158,92 @@ test('renderQuoteCardToCanvas draws onto an existing canvas with accent color an
   assert.ok(calls.some((entry) => entry[0] === 'fill' && entry[1] === '#60a5fa'));
   assert.ok(calls.some((entry) => entry[0] === 'fillText' && String(entry[1]).includes('很克制的开篇意象')));
   assert.ok(calls.some((entry) => entry[0] === 'fillText' && entry[1] === 'Komelia Reader'));
+});
+
+test('EPUB shells opt into overlays-content and note modal CSS honors IME bottom inset', () => {
+  const testsDir = dirname(fileURLToPath(import.meta.url));
+  const komgaHtml = readFileSync(resolve(testsDir, '../../komga-webui/komga.html'), 'utf8');
+  const ttsuHtml = readFileSync(resolve(testsDir, '../../ttu-ebook-reader/ttsu.html'), 'utf8');
+  const noteModalCss = readFileSync(resolve(testsDir, '../note-modal.css'), 'utf8');
+
+  assert.match(komgaHtml, /interactive-widget=overlays-content/);
+  assert.match(ttsuHtml, /interactive-widget=overlays-content/);
+  assert.match(noteModalCss, /--komelia-ime-bottom/);
+  assert.match(noteModalCss, /max-height:\s*min\(100%,\s*86dvh,\s*660px\)/);
+  assert.match(noteModalCss, /\[data-komelia-ime-open="true"\]/);
+  assert.match(noteModalCss, /\.komelia-mark-popover/);
+});
+
+test('shouldBlockReaderNavigation and study state helpers enforce overlay, selection, target, and cooldown guards', () => {
+  assert.equal(shouldBlockReaderNavigation({}), false);
+  assert.equal(shouldBlockReaderNavigation({ studyUiOpen: true }), true);
+  assert.equal(shouldBlockReaderNavigation({ hasSelection: true }), true);
+  assert.equal(shouldBlockReaderNavigation({ hadSelectionAtGestureStart: true }), true);
+  assert.equal(shouldBlockReaderNavigation({ isStudyTarget: true }), true);
+  assert.equal(shouldBlockReaderNavigation({ now: 1000, suppressUntil: 1200 }), true);
+  assert.equal(shouldBlockReaderNavigation({ now: 1200, suppressUntil: 1200 }), false);
+
+  const mockRoot = { dataset: {} };
+  setStudyInteractionActive(true, mockRoot);
+  assert.equal(mockRoot.dataset.komeliaStudyActive, 'true');
+  setStudyInteractionActive(false, mockRoot);
+  assert.equal(mockRoot.dataset.komeliaStudyActive, undefined);
+
+  const until = setStudyNavigationCooldown(STUDY_NAVIGATION_COOLDOWN_MS, mockRoot, 5000);
+  assert.equal(until, 5000 + STUDY_NAVIGATION_COOLDOWN_MS);
+  assert.equal(getStudyNavigationSuppressUntil(mockRoot), until);
+});
+
+test('computeFloatingPopoverPosition clamps within viewport and safe insets', () => {
+  const above = computeFloatingPopoverPosition({
+    anchorRect: { left: 150, top: 300, right: 250, bottom: 324, width: 100, height: 24 },
+    viewportWidth: 400,
+    viewportHeight: 800,
+    popoverWidth: 320,
+    popoverHeight: 148,
+    safeTop: 32,
+    safeBottom: 24,
+  });
+  assert.equal(above.left, 40);
+  assert.equal(above.top, 300 - 148 - 12);
+
+  const flippedBelow = computeFloatingPopoverPosition({
+    anchorRect: { left: 10, top: 48, right: 60, bottom: 72, width: 50, height: 24 },
+    viewportWidth: 360,
+    viewportHeight: 800,
+    popoverWidth: 320,
+    popoverHeight: 148,
+    safeTop: 36,
+    safeBottom: 24,
+  });
+  assert.equal(flippedBelow.left, 12);
+  assert.equal(flippedBelow.top, 72 + 12);
+
+  const clampedBottom = computeFloatingPopoverPosition({
+    anchorRect: { left: 320, top: 760, right: 360, bottom: 790, width: 40, height: 30 },
+    viewportWidth: 360,
+    viewportHeight: 800,
+    popoverWidth: 320,
+    popoverHeight: 148,
+    safeTop: 20,
+    safeBottom: 24,
+  });
+  assert.equal(clampedBottom.left, 360 - 320 - 12);
+  assert.ok(clampedBottom.top <= 800 - 24 - 148 - 12);
+});
+
+test('D2Reader patch guards touch swipes and keyboard turns during active study UI or text selection', () => {
+  const testsDir = dirname(fileURLToPath(import.meta.url));
+  const d2Patch = readFileSync(
+    resolve(testsDir, '../../komga-webui/patches/@d-i-t-a+reader+2.4.0.patch'),
+    'utf8',
+  );
+
+  assert.match(d2Patch, /wrapper\.scrollTop \+ wrapper\.clientHeight >= wrapper\.scrollHeight - 2/);
+  assert.match(d2Patch, /getContentBytesLength/);
+  assert.match(d2Patch, /_TouchEventHandler/);
+  assert.match(d2Patch, /KeyboardEventHandler/);
+  assert.match(d2Patch, /komeliaStudyActive/);
+  assert.match(d2Patch, /komeliaStudySuppressUntil/);
+  assert.doesNotMatch(d2Patch, /reader\.css\.map/);
 });

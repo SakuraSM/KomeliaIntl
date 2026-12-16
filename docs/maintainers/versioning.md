@@ -77,8 +77,8 @@ Android builds produce one universal APK and one standalone APK for each of `arm
 
 `scripts/build-release.sh --apk` builds and stages them under `build/android-release/<version>/`. Staging requires Android build tools from `ANDROID_HOME`/`ANDROID_SDK_ROOT` or `PATH`. It verifies package identity, version, ABI and every signature, and rejects differing signing certificates. Upload the contents of `release/` to GitHub for every Android release, including betas.
 
-- By default, staging uses Info-ZIP (`zip`) to package each signed ABI APK in its own ZIP. Publish all four ZIPs and the universal APK. Link the ARM64 ZIP in both languages and tell users to extract the APK before installation. Verify each archive contains exactly one APK matching its counterpart in `abi/`.
-- Keep the universal APK as the only loose `.apk` asset. Older clients select the first APK regardless of architecture, even after skipping intermediate versions. Asset order is unreliable.
+- By default, publish exactly five Android packages on GitHub for stable and beta releases. Upload the universal APK and four direct `Komelia-<version>_<abi>.apk` downloads. Link the APKs in both languages and verify each download against its staged checksum.
+- Upload the universal APK first. The underscore sorts after the dot in `Komelia-<version>.apk`. GitHub does not guarantee asset order. Check the tag and releases list APIs after upload. Older clients install the first APK regardless of architecture, so confirm the first APK is universal before announcing the release. If the order changes, direct legacy users to the universal download.
 - With a separate immutable HTTPS host, pass `--abi-base-url https://example.org/path/<version>/` to stage `android-abi-apks.json` in place of the ZIPs. Upload all four raw APKs from `abi/` to that directory and verify the downloaded hashes before publishing the manifest. Link the individual APKs in both languages. Without a manifest, in-app updates use the universal APK.
 
 `SHA256SUMS` in the staging root records all staged files. Include the checksums of the published assets in the Release checksum file using their download filenames.

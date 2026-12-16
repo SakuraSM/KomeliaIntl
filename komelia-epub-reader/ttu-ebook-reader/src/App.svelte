@@ -14,6 +14,7 @@
   import {setLocale, t} from '$lib/i18n';
   import {externalFunctions} from '$lib/external';
   import {focusableDialogElements, trapDialogFocus} from '$lib/functions/dialog-focus';
+  import {setStudyNavigationCooldown} from '../../shared/annotation-utils.mjs';
 
   let showSettings = $state(false)
   let settingsContainer: HTMLElement | undefined = $state();
@@ -40,6 +41,7 @@
   }
 
   function closeAllDialogs() {
+    setStudyNavigationCooldown();
     dialogManager.dialogs$.next([]);
     clickOnCloseDisabled = false;
     zIndex = '';
@@ -92,6 +94,7 @@
 
 
   function closeSettings(): void {
+    setStudyNavigationCooldown();
     showSettings = false;
     settingsTrigger?.focus();
     settingsTrigger = null;
@@ -128,12 +131,23 @@
 <svelte:window onkeydown={(event) => showSettings && !dialogs.length ? handleSettingsKeydown(event) : handleDialogKeydown(event)}/>
 
 {#if dialogs.length > 0}
-  <div class="writing-horizontal-tb fixed inset-0 z-50 h-full w-full" style:z-index={zIndex}>
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <!-- svelte-ignore a11y_click_events_have_key_events -->
+  <div
+      data-komelia-study-ui
+      class="writing-horizontal-tb fixed inset-0 z-50 h-full w-full"
+      style:z-index={zIndex}
+      onpointerdown={(event) => event.stopPropagation()}
+      ontouchstart={(event) => event.stopPropagation()}
+      ontouchend={(event) => event.stopPropagation()}
+      onclick={(event) => event.stopPropagation()}
+  >
     <button
         type="button"
         aria-label={t('Close dialog')}
         class="tap-highlight-transparent absolute inset-0 bg-black/[.38] backdrop-blur-[2px]"
-        onclick={() => {
+        onclick={(event) => {
+          event.stopPropagation();
           if (!clickOnCloseDisabled) {
             closeAllDialogs();
           }
@@ -164,7 +178,11 @@
   </div>
 {:then _}
   <div class="h-full" inert={showSettings}>
-    <Reader onSettingsClick={() => showSettings = true}/>
+    <Reader
+        onSettingsClick={() => showSettings = true}
+        settingsOpen={showSettings}
+        onCloseSettings={closeSettings}
+    />
   </div>
   {#if showSettings}
     <ReaderSettingsPanel bind:element={settingsContainer} onExit={closeSettings}/>

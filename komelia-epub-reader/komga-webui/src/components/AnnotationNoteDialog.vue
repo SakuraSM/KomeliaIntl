@@ -250,6 +250,10 @@ function handleDialogKeydown(event: KeyboardEvent): void {
       class="komelia-note-overlay"
       data-komelia-study-ui
       role="presentation"
+      @pointerdown.stop
+      @touchstart.stop
+      @touchmove.stop
+      @touchend.stop
       @click.self.stop="closeDialog"
     >
       <section

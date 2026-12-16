@@ -824,7 +824,10 @@
       "style_highlight": "底色",
       "style_underline": "直线",
       "style_wavy": "波浪",
-      "edit_note_title": "划线与笔记"
+      "edit_note_title": "划线与笔记",
+      "add_note": "写笔记",
+      "edit_note": "编辑笔记",
+      "mark_actions": "划线操作"
     },
     "return_to_previous_position": "返回跳转前位置",
     "dismiss_return_pill": "关闭返回提示",

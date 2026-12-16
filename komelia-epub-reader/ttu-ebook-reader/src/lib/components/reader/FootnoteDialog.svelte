@@ -7,10 +7,21 @@
   const dispatch = createEventDispatcher<{close: void}>();
 </script>
 
-<section class="rounded-2xl px-5 py-4 shadow-lg" style:background-color={paperColor} style:color={inkColor}>
+<!-- svelte-ignore a11y-no-static-element-interactions -->
+<!-- svelte-ignore a11y-click-events-have-key-events -->
+<section
+    data-komelia-study-ui
+    class="rounded-2xl px-5 py-4 shadow-lg"
+    style:background-color={paperColor}
+    style:color={inkColor}
+    on:pointerdown|stopPropagation
+    on:touchstart|stopPropagation
+    on:touchend|stopPropagation
+    on:click|stopPropagation
+>
   <header class="mb-2 flex items-center justify-between gap-8">
     <h2 class="font-semibold">{t('Footnote')}</h2>
-    <button type="button" class="min-h-11 px-2 underline" on:click={() => dispatch('close')}>{t('Close')}</button>
+    <button type="button" class="min-h-11 px-2 underline" on:click|stopPropagation={() => dispatch('close')}>{t('Close')}</button>
   </header>
   <div class="note-text">{text}</div>
 </section>

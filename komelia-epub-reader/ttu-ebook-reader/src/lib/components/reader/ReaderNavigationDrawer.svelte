@@ -111,10 +111,24 @@
 </script>
 
 <svelte:window onkeydown={handleDrawerKeydown}/>
-<button type="button" class="komelia-navigation-scrim" aria-label={t('Close navigation')} onclick={onClose}></button>
+<button
+    type="button"
+    data-komelia-study-ui
+    class="komelia-navigation-scrim"
+    aria-label={t('Close navigation')}
+    onpointerdown={(event) => event.stopPropagation()}
+    ontouchstart={(event) => event.stopPropagation()}
+    ontouchmove={(event) => event.stopPropagation()}
+    ontouchend={(event) => event.stopPropagation()}
+    onclick={(event) => {
+      event.stopPropagation();
+      onClose();
+    }}
+></button>
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
 <aside
     bind:this={drawer}
-    data-komelia-chrome data-komelia-popup data-komelia-reader-contents
+    data-komelia-chrome data-komelia-popup data-komelia-reader-contents data-komelia-study-ui
     class="komelia-navigation-sheet writing-horizontal-tb flex flex-col shadow-2xl shadow-black/25"
     style:color={fontColor}
     style:background-color={backgroundColor}
@@ -122,6 +136,11 @@
     role="dialog"
     aria-modal="true"
     aria-label={t('Reader navigation')}
+    onpointerdown={(event) => event.stopPropagation()}
+    ontouchstart={(event) => event.stopPropagation()}
+    ontouchmove={(event) => event.stopPropagation()}
+    ontouchend={(event) => event.stopPropagation()}
+    onclick={(event) => event.stopPropagation()}
 >
   <div class="komelia-sheet-handle" aria-hidden="true"></div>
   <header class="navigation-header">

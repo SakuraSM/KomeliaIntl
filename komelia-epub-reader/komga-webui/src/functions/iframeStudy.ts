@@ -11,6 +11,28 @@ export interface IframeSelectionInfo {
   rect: {left: number; top: number; right: number; bottom: number; width: number; height: number}
 }
 
+export interface IframeMarkClickInfo {
+  markId: string
+  rect: IframeSelectionInfo['rect']
+}
+
+function mapIframeRectToViewport(
+  rawRect: Pick<DOMRect, 'left' | 'top' | 'right' | 'bottom' | 'width' | 'height'>,
+  iframeElement: HTMLIFrameElement,
+): IframeSelectionInfo['rect'] {
+  const frameRect = iframeElement.getBoundingClientRect()
+  const wrapper = iframeElement.parentElement?.parentElement
+  const scale = wrapper && wrapper.offsetWidth > 0 ? wrapper.getBoundingClientRect().width / wrapper.offsetWidth : 1
+  return {
+    left: frameRect.left + rawRect.left * scale,
+    top: frameRect.top + rawRect.top * scale,
+    right: frameRect.left + rawRect.right * scale,
+    bottom: frameRect.top + rawRect.bottom * scale,
+    width: rawRect.width * scale,
+    height: rawRect.height * scale,
+  }
+}
+
 export function applyIframeTypography(frameDoc: Document | undefined, typography: EpubTypographyState): void {
   if (!frameDoc?.head || !frameDoc.body) return
   let styleEl = frameDoc.getElementById('komelia-study-style') as HTMLStyleElement | null
@@ -225,10 +247,6 @@ export function computeIframeSelection(
   const rawRect = range.getBoundingClientRect()
   if (!rawRect || (rawRect.width === 0 && rawRect.height === 0)) return undefined
 
-  const frameRect = iframeElement.getBoundingClientRect()
-  const wrapper = iframeElement.parentElement?.parentElement
-  const scale = wrapper && wrapper.offsetWidth > 0 ? wrapper.getBoundingClientRect().width / wrapper.offsetWidth : 1
-
   const startOffset = getBodyTextOffset(doc.body, range.startContainer, range.startOffset) ?? 0
   const endOffset = getBodyTextOffset(doc.body, range.endContainer, range.endOffset) ?? startOffset + text.length
 
@@ -237,14 +255,7 @@ export function computeIframeSelection(
     chapterHref: normalizeChapterHref(chapterHref),
     startOffset: Math.min(startOffset, endOffset),
     endOffset: Math.max(startOffset, endOffset),
-    rect: {
-      left: frameRect.left + rawRect.left * scale,
-      top: frameRect.top + rawRect.top * scale,
-      right: frameRect.left + rawRect.right * scale,
-      bottom: frameRect.top + rawRect.bottom * scale,
-      width: rawRect.width * scale,
-      height: rawRect.height * scale,
-    },
+    rect: mapIframeRectToViewport(rawRect, iframeElement),
   }
 }
 
@@ -254,11 +265,21 @@ export function listenForIframeStudyEvents(
   chapterHrefProvider: () => string,
   callbacks: {
     onSelectionChange: (selection: IframeSelectionInfo | undefined) => void
-    onMarkClick: (markId: string) => void
+    onMarkClick: (info: IframeMarkClickInfo) => void
+    onSelectionDismissed?: () => void
   },
 ): () => void {
   const doc = frameWindow.document
   let timer: number | undefined
+  let hadSelectionAtPointerDown = false
+
+  const recordPointerStart = () => {
+    hadSelectionAtPointerDown = Boolean(frameWindow.getSelection()?.toString().trim())
+  }
+
+  const clearPointerStart = () => {
+    hadSelectionAtPointerDown = false
+  }
 
   const handleSelection = () => {
     if (timer !== undefined) window.clearTimeout(timer)
@@ -268,22 +289,45 @@ export function listenForIframeStudyEvents(
   }
 
   const handleClick = (event: MouseEvent) => {
-    if (frameWindow.getSelection()?.toString().trim()) return
+    const hasSelection = Boolean(frameWindow.getSelection()?.toString().trim())
+    if (hasSelection) {
+      hadSelectionAtPointerDown = false
+      event.stopImmediatePropagation()
+      return
+    }
+    if (hadSelectionAtPointerDown) {
+      hadSelectionAtPointerDown = false
+      event.stopImmediatePropagation()
+      callbacks.onSelectionDismissed?.()
+      return
+    }
     const target = event.target as Element | null
     const mark = target?.closest?.<HTMLElement>('[data-reader-mark-id]')
     const markId = mark?.dataset?.readerMarkId
-    if (!markId) return
+    if (!mark || !markId) return
     event.preventDefault()
     event.stopImmediatePropagation()
-    callbacks.onMarkClick(markId)
+    callbacks.onMarkClick({
+      markId,
+      rect: mapIframeRectToViewport(mark.getBoundingClientRect(), iframeElement),
+    })
   }
 
+  frameWindow.addEventListener('pointerdown', recordPointerStart, {capture: true, passive: true})
+  frameWindow.addEventListener('touchstart', recordPointerStart, {capture: true, passive: true})
+  frameWindow.addEventListener('pointercancel', clearPointerStart, {capture: true, passive: true})
+  frameWindow.addEventListener('touchcancel', clearPointerStart, {capture: true, passive: true})
   doc.addEventListener('selectionchange', handleSelection)
-  doc.addEventListener('click', handleClick, true)
+  // Attach capture listeners on frameWindow so they execute before D2Reader's document capture handleLinks listener.
+  frameWindow.addEventListener('click', handleClick, true)
 
   return () => {
     if (timer !== undefined) window.clearTimeout(timer)
+    frameWindow.removeEventListener('pointerdown', recordPointerStart, true)
+    frameWindow.removeEventListener('touchstart', recordPointerStart, true)
+    frameWindow.removeEventListener('pointercancel', clearPointerStart, true)
+    frameWindow.removeEventListener('touchcancel', clearPointerStart, true)
     doc.removeEventListener('selectionchange', handleSelection)
-    doc.removeEventListener('click', handleClick, true)
+    frameWindow.removeEventListener('click', handleClick, true)
   }
 }

@@ -273,8 +273,14 @@
 
     <div
         v-if="jumpReturnTarget && !showToc"
+        data-komelia-study-ui
         class="komelia-jump-return-wrap"
         :style="{bottom: showToolbars ? '74px' : '38px'}"
+        @pointerdown.stop
+        @touchstart.stop
+        @touchmove.stop
+        @touchend.stop
+        @click.stop
     >
       <div class="komelia-jump-return-pill">
         <button type="button" class="komelia-jump-return-btn" @click="returnToJumpOrigin">
@@ -293,11 +299,17 @@
     </div>
 
     <div
-        v-if="selectionToolbar && !noteDialogOpen && !showToc && !showSettings"
+        v-if="selectionToolbar && !activeMarkPopover && !noteDialogOpen && !showToc && !showSettings && !showHelp && !footnoteTrigger"
+        data-komelia-study-ui
         class="komelia-selection-toolbar"
         :style="selectionToolbarStyle"
         role="toolbar"
         :aria-label="t('epubreader.study.edit_note_title')"
+        @pointerdown.stop
+        @touchstart.stop
+        @touchmove.stop
+        @touchend.stop
+        @click.stop
     >
       <div class="komelia-selection-palette">
         <div class="komelia-color-row">
@@ -345,6 +357,131 @@
         </button>
       </div>
     </div>
+
+    <Teleport to="body">
+      <template v-if="activeMarkPopover && !noteDialogOpen">
+        <div
+            class="komelia-mark-popover-backdrop"
+            data-komelia-study-ui
+            @pointerdown.stop
+            @touchstart.stop
+            @touchmove.stop
+            @touchend.stop
+            @click.stop="closeMarkPopover"
+        />
+        <div
+            class="komelia-mark-popover"
+            :class="[`is-${noteCardTheme}`]"
+            :style="markPopoverStyle"
+            data-komelia-study-ui
+            role="dialog"
+            :aria-label="t('epubreader.study.mark_actions')"
+            @pointerdown.stop
+            @touchstart.stop
+            @touchmove.stop
+            @touchend.stop
+            @click.stop
+        >
+          <button
+              v-if="activeMarkPopover.annotation.noteText?.trim()"
+              type="button"
+              class="komelia-mark-popover-note"
+              @click="openNoteModalFromPopover(false)"
+          >
+            <span
+                class="komelia-note-quote-bar"
+                :style="{backgroundColor: activeMarkPopover.annotation.color || '#facc15'}"
+            />
+            <p class="komelia-mark-popover-note-text">{{ activeMarkPopover.annotation.noteText }}</p>
+          </button>
+
+          <div class="komelia-note-style-controls">
+            <div class="komelia-note-swatch-row">
+              <button
+                  v-for="swatch in ANNOTATION_COLORS"
+                  :key="swatch.value"
+                  type="button"
+                  class="komelia-note-swatch"
+                  :class="{'is-selected': (activeMarkPopover.annotation.color || '#facc15').toLowerCase() === swatch.value.toLowerCase()}"
+                  :style="{backgroundColor: swatch.value}"
+                  :aria-label="swatch.label"
+                  :aria-pressed="(activeMarkPopover.annotation.color || '#facc15').toLowerCase() === swatch.value.toLowerCase()"
+                  @click="updateMarkPopoverStyle({color: swatch.value})"
+              >
+                <svg
+                    v-if="(activeMarkPopover.annotation.color || '#facc15').toLowerCase() === swatch.value.toLowerCase()"
+                    viewBox="0 0 24 24"
+                    class="komelia-note-swatch-check"
+                    aria-hidden="true"
+                >
+                  <path :d="mdiCheck" fill="currentColor"/>
+                </svg>
+              </button>
+            </div>
+
+            <div class="komelia-note-segment-track">
+              <button
+                  v-for="styleOpt in ANNOTATION_STYLES"
+                  :key="styleOpt"
+                  type="button"
+                  class="komelia-note-segment-btn"
+                  :class="{'is-selected': (activeMarkPopover.annotation.style || 'highlight') === styleOpt}"
+                  :aria-pressed="(activeMarkPopover.annotation.style || 'highlight') === styleOpt"
+                  @click="updateMarkPopoverStyle({style: styleOpt})"
+              >
+                {{ t(`epubreader.study.style_${styleOpt}`) }}
+              </button>
+            </div>
+          </div>
+
+          <div class="komelia-mark-popover-actions">
+            <button
+                type="button"
+                class="komelia-mark-popover-action is-primary"
+                @click="openNoteModalFromPopover(false)"
+            >
+              <svg viewBox="0 0 24 24" class="komelia-note-icon-svg-sm" aria-hidden="true">
+                <path :d="mdiPencil" fill="currentColor"/>
+              </svg>
+              <span>{{ activeMarkPopover.annotation.noteText?.trim() ? t('epubreader.study.edit_note') : t('epubreader.study.add_note') }}</span>
+            </button>
+            <button
+                type="button"
+                class="komelia-mark-popover-action is-icon"
+                :aria-label="t('epubreader.study.quote_card')"
+                :title="t('epubreader.study.quote_card')"
+                @click="openNoteModalFromPopover(true)"
+            >
+              <svg viewBox="0 0 24 24" class="komelia-note-icon-svg-sm" aria-hidden="true">
+                <path :d="mdiImage" fill="currentColor"/>
+              </svg>
+            </button>
+            <button
+                type="button"
+                class="komelia-mark-popover-action is-icon"
+                :aria-label="t('epubreader.study.copy')"
+                :title="t('epubreader.study.copy')"
+                @click="copyPopoverQuote"
+            >
+              <svg viewBox="0 0 24 24" class="komelia-note-icon-svg-sm" aria-hidden="true">
+                <path :d="mdiContentCopy" fill="currentColor"/>
+              </svg>
+            </button>
+            <button
+                type="button"
+                class="komelia-mark-popover-action is-icon is-danger"
+                :aria-label="t('epubreader.study.delete')"
+                :title="t('epubreader.study.delete')"
+                @click="deletePopoverAnnotation"
+            >
+              <svg viewBox="0 0 24 24" class="komelia-note-icon-svg-sm" aria-hidden="true">
+                <path :d="mdiDelete" fill="currentColor"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+      </template>
+    </Teleport>
 
     <annotation-note-dialog
         v-model="noteDialogOpen"
@@ -420,6 +557,7 @@ import {flattenToc} from '@/functions/toc'
 import ShortcutHelpDialog from '@/components/ShortcutHelpDialog.vue'
 import ReaderSettingsSheet from '@/components/ReaderSettingsSheet.vue'
 import AnnotationNoteDialog from '@/components/AnnotationNoteDialog.vue'
+import '../../../shared/note-modal.css'
 import {navigateChapterAtScrollBoundary, setupChapterScrollNavigation} from '@/functions/chapterScrollNavigation'
 import {BookSiblingState, BookSiblings, SiblingStatus} from '@/functions/bookSiblingState'
 import {createR2Progression, r2ProgressionToReadingPosition} from '@/functions/readium'
@@ -436,6 +574,7 @@ import {
   listenForIframeStudyEvents,
   renderIframeAnnotations,
   resolveIframeChapterHref,
+  type IframeMarkClickInfo,
   type IframeSelectionInfo,
 } from '@/functions/iframeStudy'
 import {
@@ -447,7 +586,12 @@ import {
 import {
   ANNOTATION_COLORS,
   ANNOTATION_STYLES,
+  computeFloatingPopoverPosition,
+  getStudyNavigationSuppressUntil,
   normalizeChapterHref,
+  setStudyInteractionActive,
+  setStudyNavigationCooldown,
+  shouldBlockReaderNavigation,
   type AnnotationStyle,
 } from '../../../shared/annotation-utils.mjs'
 import {
@@ -457,6 +601,7 @@ import {
   type EpubTypographyState,
 } from '../../../shared/typography.mjs'
 import {
+  mdiCheck,
   mdiChevronLeft,
   mdiChevronRight,
   mdiClose,
@@ -508,6 +653,10 @@ const jumpReturnTarget = ref<Locator | null>(null)
 const typographyState = reactive<EpubTypographyState>({...DEFAULT_TYPOGRAPHY_STATE})
 const bookAnnotations = ref<KomgaReaderAnnotationDto[]>([])
 const selectionToolbar = ref<IframeSelectionInfo | undefined>()
+const activeMarkPopover = ref<{
+  annotation: KomgaReaderAnnotationDto
+  rect: IframeMarkClickInfo['rect']
+} | null>(null)
 const activeHighlightColor = ref('#facc15')
 const activeHighlightStyle = ref<AnnotationStyle>('highlight')
 const noteDialogOpen = ref(false)
@@ -569,16 +718,49 @@ const searchResults = computed<KomgaBookSearchResult[]>(() =>
   searchChapterSources(indexedChapterSources.value, searchQuery.value)
 )
 
+function getSafeAreaInsets(): {safeTop: number; safeBottom: number} {
+  if (typeof document === 'undefined') return {safeTop: 0, safeBottom: 0}
+  const styles = getComputedStyle(document.documentElement)
+  const safeTop = Number.parseFloat(styles.getPropertyValue('--komelia-safe-top')) || 0
+  const safeBottom = Number.parseFloat(styles.getPropertyValue('--komelia-safe-bottom')) || 0
+  return {safeTop, safeBottom}
+}
+
 const selectionToolbarStyle = computed(() => {
   const sel = selectionToolbar.value
   if (!sel) return {}
-  const TOOLBAR_WIDTH = 328
-  const TOOLBAR_HEIGHT = 96
-  const left = Math.max(8, Math.min(width.value - TOOLBAR_WIDTH - 8, sel.rect.left + sel.rect.width / 2 - TOOLBAR_WIDTH / 2))
-  const top = sel.rect.top > TOOLBAR_HEIGHT + 72
-    ? Math.max(8, sel.rect.top - TOOLBAR_HEIGHT - 14)
-    : Math.min(height.value - TOOLBAR_HEIGHT - 16, sel.rect.bottom + 14)
-  return {left: `${left}px`, top: `${top}px`}
+  const {safeTop, safeBottom} = getSafeAreaInsets()
+  const pos = computeFloatingPopoverPosition({
+    anchorRect: sel.rect,
+    viewportWidth: width.value,
+    viewportHeight: height.value,
+    popoverWidth: Math.min(328, Math.max(240, width.value - 24)),
+    popoverHeight: 96,
+    safeTop,
+    safeBottom,
+    margin: 12,
+    gap: 14,
+  })
+  return {left: `${pos.left}px`, top: `${pos.top}px`}
+})
+
+const markPopoverStyle = computed(() => {
+  const popover = activeMarkPopover.value
+  if (!popover) return {}
+  const {safeTop, safeBottom} = getSafeAreaInsets()
+  const hasNote = Boolean(popover.annotation.noteText?.trim())
+  const pos = computeFloatingPopoverPosition({
+    anchorRect: popover.rect,
+    viewportWidth: width.value,
+    viewportHeight: height.value,
+    popoverWidth: Math.min(336, Math.max(240, width.value - 24)),
+    popoverHeight: hasNote ? 220 : 148,
+    safeTop,
+    safeBottom,
+    margin: 12,
+    gap: 12,
+  })
+  return {left: `${pos.left}px`, top: `${pos.top}px`}
 })
 
 const noteCardTheme = computed<'light' | 'sepia' | 'dark'>(() =>
@@ -603,6 +785,23 @@ function applyIframeStudyState(): void {
   }
 }
 
+function cancelPendingClick(): void {
+  if (clickTimer.value !== undefined) {
+    clearTimeout(clickTimer.value)
+    clickTimer.value = undefined
+  }
+}
+
+function hasActiveIframeSelection(): boolean {
+  const doc = getReaderContentDocument()
+  return Boolean(doc?.defaultView?.getSelection()?.toString().trim())
+}
+
+function matchesElementSelector(target: EventTarget | null | undefined, selector: string): boolean {
+  const el = target as {closest?: (s: string) => Element | null} | null | undefined
+  return typeof el?.closest === 'function' && Boolean(el.closest(selector))
+}
+
 function attachIframeStudyListeners(): void {
   removeStudyListeners.forEach(remove => remove())
   removeStudyListeners = []
@@ -614,10 +813,21 @@ function attachIframeStudyListeners(): void {
         frame,
         () => currentLocation.value?.href || frame.contentDocument?.baseURI || '',
         {
-          onSelectionChange: info => { selectionToolbar.value = info },
-          onMarkClick: markId => {
-            const hit = bookAnnotations.value.find(item => item.id === markId)
-            if (hit) openEditNoteDialog(hit)
+          onSelectionChange: info => {
+            if (info) {
+              cancelPendingClick()
+              activeMarkPopover.value = null
+            }
+            selectionToolbar.value = info
+          },
+          onSelectionDismissed: () => {
+            cancelPendingClick()
+            setStudyNavigationCooldown()
+            selectionToolbar.value = undefined
+          },
+          onMarkClick: (info: IframeMarkClickInfo) => {
+            const hit = bookAnnotations.value.find(item => item.id === info.markId)
+            if (hit) openMarkPopover(hit, info.rect)
           },
         },
       )
@@ -634,9 +844,74 @@ async function applyTypographyPatch(patch: EpubTypographyPatch): Promise<void> {
 }
 
 function clearIframeSelection(): void {
+  cancelPendingClick()
+  if (selectionToolbar.value || hasActiveIframeSelection()) {
+    setStudyNavigationCooldown()
+  }
   selectionToolbar.value = undefined
   const doc = getReaderContentDocument()
   doc?.defaultView?.getSelection()?.removeAllRanges()
+}
+
+function openMarkPopover(annotation: KomgaReaderAnnotationDto, rect: IframeMarkClickInfo['rect']): void {
+  cancelPendingClick()
+  setStudyNavigationCooldown()
+  selectionToolbar.value = undefined
+  activeMarkPopover.value = {annotation, rect}
+}
+
+function closeMarkPopover(): void {
+  cancelPendingClick()
+  setStudyNavigationCooldown()
+  activeMarkPopover.value = null
+}
+
+async function updateMarkPopoverStyle(patch: {color?: string; style?: AnnotationStyle}): Promise<void> {
+  const current = activeMarkPopover.value
+  if (!current) return
+  cancelPendingClick()
+  setStudyNavigationCooldown()
+  const nextColor = patch.color ?? current.annotation.color ?? '#facc15'
+  const nextStyle = patch.style ?? current.annotation.style ?? 'highlight'
+  activeHighlightColor.value = nextColor
+  activeHighlightStyle.value = nextStyle
+  const nextAnnotation: KomgaReaderAnnotationDto = {
+    ...current.annotation,
+    color: nextColor,
+    style: nextStyle,
+    updatedAt: Date.now(),
+  }
+  activeMarkPopover.value = {...current, annotation: nextAnnotation}
+  const updated = await externalFunctions.upsertBookAnnotation(nextAnnotation)
+  bookAnnotations.value = updated
+  const refreshed = updated.find(item => item.id === nextAnnotation.id) ?? nextAnnotation
+  if (activeMarkPopover.value?.annotation.id === refreshed.id) {
+    activeMarkPopover.value = {...activeMarkPopover.value, annotation: refreshed}
+  }
+  applyIframeStudyState()
+}
+
+function openNoteModalFromPopover(showCard: boolean): void {
+  const target = activeMarkPopover.value?.annotation
+  if (!target) return
+  closeMarkPopover()
+  editingAnnotation.value = target
+  noteIsNew.value = false
+  noteShowCard.value = showCard
+  noteDialogOpen.value = true
+}
+
+async function copyPopoverQuote(): Promise<void> {
+  const text = activeMarkPopover.value?.annotation.quoteText
+  closeMarkPopover()
+  if (text) await copyTextWithToast(text)
+}
+
+async function deletePopoverAnnotation(): Promise<void> {
+  const target = activeMarkPopover.value?.annotation
+  if (!target) return
+  closeMarkPopover()
+  await deleteAnnotation(target)
 }
 
 function buildAnnotationFromSelection(sel: IframeSelectionInfo): KomgaReaderAnnotationDto {
@@ -661,6 +936,8 @@ function buildAnnotationFromSelection(sel: IframeSelectionInfo): KomgaReaderAnno
 async function highlightCurrentSelection(): Promise<void> {
   const sel = selectionToolbar.value
   if (!sel) return
+  cancelPendingClick()
+  setStudyNavigationCooldown()
   const draft = buildAnnotationFromSelection(sel)
   clearIframeSelection()
   const updated = await externalFunctions.upsertBookAnnotation(draft)
@@ -672,6 +949,8 @@ async function highlightCurrentSelection(): Promise<void> {
 function openSelectionNoteDialog(showCard: boolean): void {
   const sel = selectionToolbar.value
   if (!sel) return
+  cancelPendingClick()
+  setStudyNavigationCooldown()
   const draft = buildAnnotationFromSelection(sel)
   clearIframeSelection()
   editingAnnotation.value = draft
@@ -681,7 +960,11 @@ function openSelectionNoteDialog(showCard: boolean): void {
 }
 
 function openEditNoteDialog(annotation: KomgaReaderAnnotationDto): void {
+  cancelPendingClick()
+  setStudyNavigationCooldown()
   clearIframeSelection()
+  activeMarkPopover.value = null
+  showToc.value = false
   editingAnnotation.value = annotation
   noteIsNew.value = false
   noteShowCard.value = false
@@ -690,6 +973,8 @@ function openEditNoteDialog(annotation: KomgaReaderAnnotationDto): void {
 
 async function saveNoteDialog(payload: {noteText: string, color: string, style: AnnotationStyle}): Promise<void> {
   if (!editingAnnotation.value) return
+  cancelPendingClick()
+  setStudyNavigationCooldown()
   activeHighlightColor.value = payload.color
   activeHighlightStyle.value = payload.style
   const updated = await externalFunctions.upsertBookAnnotation({
@@ -707,8 +992,13 @@ async function saveNoteDialog(payload: {noteText: string, color: string, style: 
 }
 
 async function deleteAnnotation(annotation: KomgaReaderAnnotationDto): Promise<void> {
+  cancelPendingClick()
+  setStudyNavigationCooldown()
   const updated = await externalFunctions.deleteBookAnnotation(bookId.value, annotation.id)
   bookAnnotations.value = updated
+  if (activeMarkPopover.value?.annotation.id === annotation.id) {
+    activeMarkPopover.value = null
+  }
   if (editingAnnotation.value?.id === annotation.id) {
     noteDialogOpen.value = false
     editingAnnotation.value = null
@@ -774,8 +1064,11 @@ function resolveReaderResourceHref(chapterHref: string): string {
 }
 
 function goToAnnotation(annotation: KomgaReaderAnnotationDto): void {
+  cancelPendingClick()
+  setStudyNavigationCooldown()
   showToc.value = false
   showToolbars.value = false
+  activeMarkPopover.value = null
   activeSearchHighlight.value = annotation.quoteText
   pendingFocusAnnotationId = annotation.id
   const targetHref = resolveReaderResourceHref(annotation.chapterHref)
@@ -827,6 +1120,8 @@ async function ensureSearchIndex(): Promise<void> {
 }
 
 function goToSearchResult(result: KomgaBookSearchResult): void {
+  cancelPendingClick()
+  setStudyNavigationCooldown()
   showToc.value = false
   showToolbars.value = false
   activeSearchHighlight.value = result.matchText
@@ -914,6 +1209,8 @@ let stopNativeExit: (() => void) | undefined
 let removeFootnoteListeners: (() => void)[] = []
 
 function closeFootnote() {
+  cancelPendingClick()
+  setStudyNavigationCooldown()
   const trigger = footnoteTrigger.value
   footnoteTrigger.value = undefined
   void nextTick(() => trigger?.focus({preventScroll: true}))
@@ -927,7 +1224,12 @@ function attachFootnoteListeners() {
     removeFootnoteListeners.push(listenForFootnotes(frame.contentWindow, {
       bookId: bookId.value,
       getContent: href => externalFunctions.d2ReaderGetContent(href),
-      open: link => { footnoteBody.value = t('epubreader.loading_book'); footnoteTrigger.value = link },
+      open: link => {
+        cancelPendingClick()
+        setStudyNavigationCooldown()
+        footnoteBody.value = t('epubreader.loading_book')
+        footnoteTrigger.value = link
+      },
       show: text => { footnoteBody.value = text },
       unavailable: () => { footnoteBody.value = t('epubreader.footnote_unavailable') },
     }))
@@ -944,6 +1246,40 @@ watch([showToolbars, showSettings, showToc], async states => {
   }
 })
 const readerLoading = ref(true)
+
+const hasAnyOverlayOrStudyUi = computed(() =>
+  Boolean(
+    selectionToolbar.value ||
+    activeMarkPopover.value ||
+    noteDialogOpen.value ||
+    showToc.value ||
+    showSettings.value ||
+    showHelp.value ||
+    footnoteTrigger.value ||
+    isOverflowMenuOpen.value,
+  )
+)
+
+function isReaderNavigationBlocked(isBlockedTarget = false, hadSelectionAtGestureStart = false): boolean {
+  if (readerLoading.value) return true
+  return shouldBlockReaderNavigation({
+    studyUiOpen: hasAnyOverlayOrStudyUi.value,
+    hasSelection: hasActiveIframeSelection(),
+    hadSelectionAtGestureStart,
+    isStudyTarget: isBlockedTarget,
+    suppressUntil: getStudyNavigationSuppressUntil(),
+  })
+}
+
+watch(hasAnyOverlayOrStudyUi, (active, prevActive) => {
+  setStudyInteractionActive(active)
+  if (active) {
+    cancelPendingClick()
+  } else if (prevActive) {
+    cancelPendingClick()
+    setStudyNavigationCooldown()
+  }
+}, {immediate: true})
 let readerLoadGeneration = 0
 let failedLoadGeneration: number | null | undefined
 let requestedChapterHref: string | undefined
@@ -1367,6 +1703,8 @@ onBeforeUnmount(() => {
   window.removeEventListener('pagehide', disposeReaderNavigation)
   window.removeEventListener('resize', guardImeViewportResize, true)
   window.removeEventListener('resize', handleViewportResize)
+  setStudyInteractionActive(false)
+  cancelPendingClick()
   applyImeBottomInset(0)
   disposeReaderNavigation()
   d2Reader.value.stop?.()
@@ -1374,6 +1712,8 @@ onBeforeUnmount(() => {
 
 function disposeReaderNavigation(): void {
   commandLoopStopped = true
+  cancelPendingClick()
+  setStudyInteractionActive(false)
   if (deviceStatusTimer !== undefined) {
     window.clearInterval(deviceStatusTimer)
     deviceStatusTimer = undefined
@@ -1396,7 +1736,10 @@ onMounted(async () => {
   window.addEventListener('resize', handleViewportResize)
   stopNativeExit = watchNativeExit({
     waitForRequest: async () => (await window.waitForReaderExit()).result,
-    leave: async () => { if (footnoteTrigger.value) closeFootnote(); else await closeBook() },
+    leave: async () => {
+      if (dismissTopOverlay()) return
+      await closeBook()
+    },
     onError: error => console.warn('EPUB Back listener ended', error),
   })
   await Promise.all([
@@ -1422,8 +1765,11 @@ onMounted(async () => {
           if (applied === 0) syncAfterImeOrModalSettled()
           continue
         }
-        if (command === 'page_next') void navigateForward()
-        else if (command === 'page_prev') void navigateBackward()
+        if (command === 'page_next') {
+          if (!isReaderNavigationBlocked()) void navigateForward()
+        } else if (command === 'page_prev') {
+          if (!isReaderNavigationBlocked()) void navigateBackward()
+        }
       } catch (error) {
         console.warn('EPUB command listener ended', error)
         break
@@ -1469,17 +1815,35 @@ function toggleHelp() {
   showHelp.value = !showHelp.value
 }
 
+let hadSelectionAtTouchStart = false
+let touchGestureBlocked = false
+
 function keyPressed(e: KeyboardEvent) {
-  if (isOverflowMenuOpen.value || footnoteTrigger.value || noteDialogOpen.value) return
+  if (isOverflowMenuOpen.value) return
+  if (hasAnyOverlayOrStudyUi.value) {
+    if (e.key === 'Escape') {
+      e.preventDefault()
+      closeDialog()
+    }
+    return
+  }
+  const target = e.target as {tagName?: string; isContentEditable?: boolean} | null
+  if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/i.test(target.tagName || ''))) {
+    if (e.key === 'Escape') closeDialog()
+    return
+  }
   shortcuts.value[e.key]?.action()
 }
 
 function clickThrough(e: MouseEvent) {
-  if (selectionToolbar.value || noteDialogOpen.value) {
-    return
-  }
-  const ownerWin = (e.target as Node)?.ownerDocument?.defaultView
-  if (ownerWin?.getSelection()?.toString().trim()) {
+  const blockedTarget = matchesElementSelector(
+    e.target,
+    '[data-reader-mark-id], [data-komelia-study-ui], [data-komelia-chrome], [data-komelia-popup], [role="toolbar"], [role="dialog"], [role="menu"]',
+  )
+  const ownerWin = (e.target as Node | null)?.ownerDocument?.defaultView
+  const eventWindowSelection = Boolean(ownerWin?.getSelection()?.toString().trim())
+  if (eventWindowSelection || isReaderNavigationBlocked(blockedTarget)) {
+    cancelPendingClick()
     return
   }
   let x = e.x
@@ -1495,18 +1859,29 @@ function clickThrough(e: MouseEvent) {
     y = rect.top + (e.y * scaleComputed)
   }
 
+  cancelPendingClick()
   if (e.detail === 1) {
     clickTimer.value = setTimeout(() => {
       singleClick(x, y)
     }, 200)
   }
-  if (e.detail === 2) {
-    clearTimeout(clickTimer.value)
-  }
 }
 
 function touchStart(e: TouchEvent) {
-  if (e.changedTouches.length !== 1) return
+  const touchTargetBlocked = matchesElementSelector(
+    e.target,
+    '[data-komelia-study-ui], [data-komelia-chrome], [data-komelia-popup], [role="toolbar"], [role="dialog"], [role="menu"]',
+  )
+  const hadSelection = hasActiveIframeSelection()
+  const blocked = e.changedTouches.length !== 1 || isReaderNavigationBlocked(touchTargetBlocked, hadSelection)
+  if (blocked) {
+    touchCancel()
+    hadSelectionAtTouchStart = hadSelection
+    touchGestureBlocked = true
+    return
+  }
+  hadSelectionAtTouchStart = false
+  touchGestureBlocked = false
   const touch = e.changedTouches[0]
   swipeStart.x = touch.clientX
   swipeStart.y = touch.clientY
@@ -1517,6 +1892,11 @@ function touchStart(e: TouchEvent) {
 }
 
 function touchMove(e: TouchEvent) {
+  if (touchGestureBlocked || isReaderNavigationBlocked(false, hadSelectionAtTouchStart)) {
+    isDraggingHorizontal.value = false
+    dragPreviewX.value = 0
+    return
+  }
   if (verticalScroll.value || !immersionState.pageTurnAnimation || prefersReducedMotion()) return
   if (e.changedTouches.length !== 1) return
   const touch = e.changedTouches[0]
@@ -1537,11 +1917,18 @@ function touchCancel() {
   touchAxisLock = null
   isDraggingHorizontal.value = false
   dragPreviewX.value = 0
+  touchGestureBlocked = false
+  hadSelectionAtTouchStart = false
 }
 
 function touchEnd(e: TouchEvent) {
+  const blockedTarget = matchesElementSelector(
+    e.target,
+    '[data-komelia-study-ui], [data-komelia-chrome], [data-komelia-popup], [role="toolbar"], [role="dialog"], [role="menu"]',
+  )
+  const blocked = touchGestureBlocked || isReaderNavigationBlocked(blockedTarget, hadSelectionAtTouchStart)
   touchCancel()
-  if (e.changedTouches.length !== 1) return
+  if (blocked || e.changedTouches.length !== 1) return
 
   const touch = e.changedTouches[0]
   const deltaX = touch.clientX - swipeStart.x
@@ -1578,7 +1965,7 @@ function setupReaderContentSwipeNavigation(): void {
   readerContentSwipeCleanup = setupChapterScrollNavigation({
     document: readerDocument,
     scrollTarget: getReaderScrollElement(),
-    isEnabled: () => verticalScroll.value,
+    isEnabled: () => verticalScroll.value && !isReaderNavigationBlocked(),
     navigateAtBoundary: (deltaY) => navigateAtVerticalScrollBoundary(deltaY, getReaderScrollElement()),
   })
 }
@@ -1606,6 +1993,10 @@ function navigateAtVerticalScrollBoundary(deltaY: number, scrollElement?: Elemen
 }
 
 function singleClick(x: number, y: number) {
+  clickTimer.value = undefined
+  if (isReaderNavigationBlocked()) {
+    return
+  }
   if (verticalScroll.value) {
     if (settings.navigationClick) {
       if (y < height.value / 4) return navigateBackward()
@@ -1691,6 +2082,8 @@ async function setupState(currentBookId: string): Promise<void> {
   indexedChapterSources.value = []
   searchQuery.value = ''
   selectionToolbar.value = undefined
+  activeMarkPopover.value = null
+  cancelPendingClick()
   const loadGeneration = ++readerLoadGeneration
   readerLoading.value = true
   requestedChapterHref = undefined
@@ -1834,8 +2227,8 @@ async function loadPublication(currentBookId: string, loadGeneration: number) {
 
 function handleResourceReady(loadGeneration: number): void {
   if (loadGeneration !== readerLoadGeneration || failedLoadGeneration === loadGeneration) return
-  attachFootnoteListeners()
   attachIframeStudyListeners()
+  attachFootnoteListeners()
   applyIframeStudyState()
   scheduleReaderContentSwipeNavigationSetup()
   void hideReaderLoadingAfterFirstPaint(loadGeneration).catch(error => reportContentFailure(error, loadGeneration))
@@ -1967,6 +2360,8 @@ function goToEntry(tocEntry: TocEntry) {
   const locator = tocEntryToLocator(tocEntry)
   if (locator === undefined) return
 
+  cancelPendingClick()
+  setStudyNavigationCooldown()
   jumpReturnTarget.value = jumpHistory.recordJump(currentLocation.value, tocEntry.href)
   requestedChapterHref = tocEntry.href
   const generation = readerLoadGeneration
@@ -1976,6 +2371,8 @@ function goToEntry(tocEntry: TocEntry) {
 }
 
 function returnToJumpOrigin(): void {
+  cancelPendingClick()
+  setStudyNavigationCooldown()
   const target = jumpHistory.consumeReturn()
   jumpReturnTarget.value = null
   if (!target) return
@@ -1984,6 +2381,8 @@ function returnToJumpOrigin(): void {
 }
 
 function dismissJumpReturn(): void {
+  cancelPendingClick()
+  setStudyNavigationCooldown()
   jumpHistory.dismiss()
   jumpReturnTarget.value = null
 }
@@ -2011,23 +2410,55 @@ function tocEntryToLocator(tocEntry: TocEntry): Locator | undefined {
   } as Locator
 }
 
-function closeDialog() {
-  if (noteDialogOpen.value) { noteDialogOpen.value = false; return }
-  if (selectionToolbar.value) { clearIframeSelection(); return }
-  if (footnoteTrigger.value) { closeFootnote(); return }
-  if (showToc.value) {
-    showToc.value = false
-    return
+function dismissTopOverlay(): boolean {
+  if (noteDialogOpen.value) {
+    cancelPendingClick()
+    setStudyNavigationCooldown()
+    noteDialogOpen.value = false
+    return true
+  }
+  if (activeMarkPopover.value) {
+    closeMarkPopover()
+    return true
+  }
+  if (selectionToolbar.value || hasActiveIframeSelection()) {
+    clearIframeSelection()
+    return true
+  }
+  if (footnoteTrigger.value) {
+    closeFootnote()
+    return true
+  }
+  if (showHelp.value) {
+    cancelPendingClick()
+    setStudyNavigationCooldown()
+    showHelp.value = false
+    return true
   }
   if (showSettings.value) {
+    cancelPendingClick()
+    setStudyNavigationCooldown()
     showSettings.value = false
-    return
+    return true
   }
+  if (showToc.value) {
+    cancelPendingClick()
+    setStudyNavigationCooldown()
+    showToc.value = false
+    return true
+  }
+  return false
+}
+
+function closeDialog() {
+  if (dismissTopOverlay()) return
   if (showToolbars.value) {
+    cancelPendingClick()
+    setStudyNavigationCooldown()
     showToolbars.value = false
     return
   }
-  closeBook()
+  void closeBook()
 }
 
 async function closeBook() {

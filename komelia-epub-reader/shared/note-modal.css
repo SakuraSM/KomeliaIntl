@@ -14,7 +14,8 @@
   overscroll-behavior: contain;
 }
 
-.komelia-note-card {
+.komelia-note-card,
+.komelia-mark-popover {
   --note-surface: #ffffff;
   --note-surface-muted: #f4f7fb;
   --note-ink: #13283e;
@@ -22,7 +23,9 @@
   --note-border: #dde5ef;
   --note-accent: #0ea5e9;
   --note-accent-ink: #ffffff;
+}
 
+.komelia-note-card {
   display: flex;
   flex-direction: column;
   width: 100%;
@@ -38,7 +41,8 @@
   font-family: system-ui, -apple-system, sans-serif;
 }
 
-.komelia-note-card.is-sepia {
+.komelia-note-card.is-sepia,
+.komelia-mark-popover.is-sepia {
   --note-surface: #faf4e6;
   --note-surface-muted: #f1e6cf;
   --note-ink: #3b2f23;
@@ -48,7 +52,8 @@
   --note-accent-ink: #ffffff;
 }
 
-.komelia-note-card.is-dark {
+.komelia-note-card.is-dark,
+.komelia-mark-popover.is-dark {
   --note-surface: #151c27;
   --note-surface-muted: #1e2736;
   --note-ink: #eef4fb;
@@ -408,4 +413,106 @@
 
 :root[data-komelia-ime-open="true"] .komelia-note-footer {
   padding: 8px 14px 10px;
+}
+
+.komelia-mark-popover-backdrop {
+  position: fixed;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  z-index: 2290;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  touch-action: none;
+}
+
+.komelia-mark-popover {
+  position: fixed;
+  z-index: 2300;
+  box-sizing: border-box;
+  width: min(336px, calc(100vw - 24px));
+  padding: 10px 12px;
+  border-radius: 18px;
+  border: 1px solid var(--note-border);
+  background: var(--note-surface);
+  color: var(--note-ink);
+  box-shadow: 0 14px 36px rgba(8, 15, 28, 0.28);
+  writing-mode: horizontal-tb;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-family: system-ui, -apple-system, sans-serif;
+}
+
+.komelia-mark-popover-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 1px solid var(--note-border);
+  background: var(--note-surface-muted);
+  color: var(--note-ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.komelia-mark-popover-note-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  max-height: 84px;
+  overflow-y: auto;
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.komelia-mark-popover-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.komelia-mark-popover-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 0;
+  background: var(--note-surface-muted);
+  color: var(--note-ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.komelia-mark-popover-action.is-primary {
+  flex: 1 1 auto;
+  background: var(--note-accent);
+  color: var(--note-accent-ink);
+}
+
+.komelia-mark-popover-action.is-icon {
+  width: 36px;
+  padding: 0;
+  flex-shrink: 0;
+}
+
+.komelia-mark-popover-action.is-danger {
+  color: #ef4444;
+  background: rgba(239, 68, 68, 0.1);
+}
+
+.komelia-mark-popover :is(button):focus-visible {
+  outline: 2px solid var(--note-accent);
+  outline-offset: 2px;
 }

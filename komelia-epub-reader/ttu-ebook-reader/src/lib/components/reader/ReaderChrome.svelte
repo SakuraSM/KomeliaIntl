@@ -19,6 +19,7 @@
     showHeader: boolean;
     showImageGallery: boolean;
     navigationOpen: boolean;
+    studyUiOpen?: boolean;
     hasBookData: boolean;
     hasChapterData: boolean;
     hasPageManager: boolean;
@@ -48,6 +49,7 @@
     showHeader,
     showImageGallery,
     navigationOpen,
+    studyUiOpen = false,
     hasBookData,
     hasChapterData,
     hasPageManager,
@@ -73,7 +75,13 @@
     onAutoScrollMultiplierChange
   }: Props = $props();
 
-  let readerControlsVisible = $derived(hasBookData && !showHeader && !showImageGallery && !navigationOpen);
+  function stopEvent(event: Event): void {
+    event.stopPropagation();
+  }
+
+  let readerControlsVisible = $derived(
+    hasBookData && !showHeader && !showFooter && !showImageGallery && !navigationOpen && !studyUiOpen
+  );
 </script>
 
 {#if readerControlsVisible}
@@ -84,7 +92,10 @@
       aria-label={t('Previous page')}
       title={t('Previous page')}
       disabled={!hasPageManager}
-      onclick={onPreviousPage}
+      onpointerdown={stopEvent}
+      ontouchstart={stopEvent}
+      ontouchend={stopEvent}
+      onclick={(event) => { stopEvent(event); onPreviousPage(); }}
   >
     <Fa icon={faChevronLeft}/>
   </button>
@@ -95,7 +106,10 @@
       aria-label={t('Next page')}
       title={t('Next page')}
       disabled={!hasPageManager}
-      onclick={onNextPage}
+      onpointerdown={stopEvent}
+      ontouchstart={stopEvent}
+      ontouchend={stopEvent}
+      onclick={(event) => { stopEvent(event); onNextPage(); }}
   >
     <Fa icon={faChevronRight}/>
   </button>
@@ -119,8 +133,14 @@
 
   {#if showFooter && bookCharCount}
     <div data-komelia-reader-progress-holder class="mx-auto mb-3 flex max-w-[calc(100vw-1.5rem)] items-center justify-center gap-2 px-3 sm:mb-4">
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <!-- svelte-ignore a11y_click_events_have_key_events -->
       <div data-komelia-chrome data-komelia-reader-progress
-           class="pointer-events-auto flex max-w-full items-center gap-1 overflow-hidden rounded-full bg-slate-950/90 p-1 text-white shadow-xl shadow-black/30 backdrop-blur-md">
+           class="pointer-events-auto flex max-w-full items-center gap-1 overflow-hidden rounded-full bg-slate-950/90 p-1 text-white shadow-xl shadow-black/30 backdrop-blur-md"
+           onpointerdown={stopEvent}
+           ontouchstart={stopEvent}
+           ontouchend={stopEvent}
+           onclick={stopEvent}>
         <button
             type="button"
             class="hidden h-10 w-10 shrink-0 items-center justify-center rounded-full text-white/85 transition hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 active:scale-95 sm:flex"

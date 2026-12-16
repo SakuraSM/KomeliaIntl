@@ -294,3 +294,79 @@ export function renderQuoteCardDataUrl(options) {
   if (!rendered) return '';
   return canvas.toDataURL('image/png');
 }
+
+export const STUDY_NAVIGATION_COOLDOWN_MS = 420;
+
+export function shouldBlockReaderNavigation({
+  studyUiOpen = false,
+  hasSelection = false,
+  hadSelectionAtGestureStart = false,
+  isStudyTarget = false,
+  now = Date.now(),
+  suppressUntil = 0,
+} = {}) {
+  if (studyUiOpen || hasSelection || hadSelectionAtGestureStart || isStudyTarget) {
+    return true;
+  }
+  return Number.isFinite(suppressUntil) && now < suppressUntil;
+}
+
+export function setStudyInteractionActive(
+  active,
+  root = typeof document !== 'undefined' ? document.documentElement : undefined,
+) {
+  if (!root?.dataset) return;
+  if (active) root.dataset.komeliaStudyActive = 'true';
+  else delete root.dataset.komeliaStudyActive;
+}
+
+export function setStudyNavigationCooldown(
+  durationMs = STUDY_NAVIGATION_COOLDOWN_MS,
+  root = typeof document !== 'undefined' ? document.documentElement : undefined,
+  now = Date.now(),
+) {
+  const until = now + Math.max(0, Math.round(durationMs));
+  if (root?.dataset) {
+    root.dataset.komeliaStudySuppressUntil = String(until);
+  }
+  return until;
+}
+
+export function getStudyNavigationSuppressUntil(
+  root = typeof document !== 'undefined' ? document.documentElement : undefined,
+) {
+  const raw = Number(root?.dataset?.komeliaStudySuppressUntil || '0');
+  return Number.isFinite(raw) ? raw : 0;
+}
+
+export function computeFloatingPopoverPosition({
+  anchorRect,
+  viewportWidth,
+  viewportHeight,
+  popoverWidth,
+  popoverHeight,
+  safeTop = 0,
+  safeBottom = 0,
+  margin = 12,
+  gap = 12,
+}) {
+  const safeLeft = Math.max(margin, viewportWidth - popoverWidth - margin);
+  const centeredLeft = anchorRect.left + anchorRect.width / 2 - popoverWidth / 2;
+  const left = Math.max(margin, Math.min(safeLeft, centeredLeft));
+
+  const minTop = safeTop + margin;
+  const maxTop = Math.max(minTop, viewportHeight - safeBottom - popoverHeight - margin);
+  const aboveTop = anchorRect.top - popoverHeight - gap;
+  const belowTop = anchorRect.bottom + gap;
+
+  let top;
+  if (aboveTop >= minTop) {
+    top = aboveTop;
+  } else if (belowTop <= maxTop) {
+    top = belowTop;
+  } else {
+    top = Math.max(minTop, Math.min(maxTop, aboveTop));
+  }
+
+  return { left, top };
+}

@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -98,7 +100,7 @@ import snd.komelia.ui.reader.EpubScreen
 import snd.komelia.ui.readerHostNavigator
 import kotlin.time.Clock
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun BookAnnotationsSection(
     book: KomeliaBook,
@@ -202,7 +204,11 @@ internal fun BookAnnotationsSection(
                 )
             }
             TextButton(onClick = { showAllSheet = true }) {
-                Text(stringResource(Res.string.book_annotations_view_all))
+                Text(
+                    text = stringResource(Res.string.book_annotations_view_all),
+                    maxLines = 1,
+                    softWrap = false,
+                )
             }
         }
 
@@ -242,103 +248,51 @@ internal fun BookAnnotationsSection(
                     }
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(0.dp),
+                ) {
                     TextButton(
                         onClick = copyMarkdown,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                     ) {
                         Icon(Icons.Rounded.ContentCopy, null, Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text(stringResource(Res.string.book_annotations_copy_markdown))
+                        Text(
+                            text = stringResource(Res.string.book_annotations_copy_markdown),
+                            maxLines = 1,
+                            softWrap = false,
+                        )
                     }
                     TextButton(
                         onClick = saveMarkdownFile,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                     ) {
                         Icon(Icons.Rounded.Download, null, Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text(stringResource(Res.string.book_annotations_save_file))
+                        Text(
+                            text = stringResource(Res.string.book_annotations_save_file),
+                            maxLines = 1,
+                            softWrap = false,
+                        )
                     }
                 }
 
                 annotations.forEach { annotation ->
-                    Surface(
-                        tonalElevation = 1.dp,
-                        shape = MaterialTheme.shapes.medium,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .clickable { openAnnotation(annotation) }
-                                .padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Box(
-                                    modifier = Modifier
-                                        .width(4.dp)
-                                        .height(42.dp)
-                                        .clip(CircleShape)
-                                        .background(parseAnnotationColor(annotation.color)),
-                                )
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text(
-                                        text = annotation.quoteText,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        maxLines = 4,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    if (annotation.noteText.isNotBlank()) {
-                                        Text(
-                                            text = annotation.noteText,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.primary,
-                                        )
-                                    }
-                                    if (annotation.chapterTitle.isNotBlank()) {
-                                        Text(
-                                            text = annotation.chapterTitle,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                }
+                    BookAnnotationCard(
+                        annotation = annotation,
+                        onOpen = { openAnnotation(annotation) },
+                        onSaveImage = if (pageShareService != null) {
+                            { exportQuoteCard(annotation, null, null, false) }
+                        } else null,
+                        onShareImage = { exportQuoteCard(annotation, null, null, true) },
+                        onEditNote = { editingAnnotation = annotation },
+                        onDelete = {
+                            scope.launch {
+                                annotationRepository.delete(book.id.value, annotation.id)
                             }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.End,
-                            ) {
-                                if (pageShareService != null) {
-                                    TextButton(onClick = { exportQuoteCard(annotation, null, null, false) }) {
-                                        Icon(Icons.Rounded.Download, null, Modifier.size(16.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text(stringResource(Res.string.book_annotations_save_image))
-                                    }
-                                }
-                                TextButton(onClick = { exportQuoteCard(annotation, null, null, true) }) {
-                                    Icon(Icons.Rounded.Share, null, Modifier.size(16.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(stringResource(Res.string.book_annotations_share_image))
-                                }
-                                TextButton(onClick = { editingAnnotation = annotation }) {
-                                    Icon(Icons.Rounded.Edit, null, Modifier.size(16.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(stringResource(Res.string.book_annotations_edit_note))
-                                }
-                                TextButton(
-                                    onClick = {
-                                        scope.launch {
-                                            annotationRepository.delete(book.id.value, annotation.id)
-                                        }
-                                    }
-                                ) {
-                                    Icon(Icons.Rounded.Delete, null, Modifier.size(16.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(stringResource(Res.string.book_annotations_delete))
-                                }
-                            }
-                        }
-                    }
+                        },
+                    )
                 }
             }
         }
@@ -365,6 +319,120 @@ internal fun BookAnnotationsSection(
                 }
             },
         )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun BookAnnotationCard(
+    annotation: ReaderAnnotation,
+    onOpen: () -> Unit,
+    onSaveImage: (() -> Unit)?,
+    onShareImage: () -> Unit,
+    onEditNote: () -> Unit,
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val actionPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+    Surface(
+        tonalElevation = 1.dp,
+        shape = MaterialTheme.shapes.medium,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier
+                .clickable(onClick = onOpen)
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(
+                    modifier = Modifier
+                        .width(4.dp)
+                        .height(42.dp)
+                        .clip(CircleShape)
+                        .background(parseAnnotationColor(annotation.color)),
+                )
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = annotation.quoteText,
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 4,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (annotation.noteText.isNotBlank()) {
+                        Text(
+                            text = annotation.noteText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    if (annotation.chapterTitle.isNotBlank()) {
+                        Text(
+                            text = annotation.chapterTitle,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(0.dp),
+            ) {
+                if (onSaveImage != null) {
+                    TextButton(
+                        onClick = onSaveImage,
+                        contentPadding = actionPadding,
+                    ) {
+                        Icon(Icons.Rounded.Download, null, Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = stringResource(Res.string.book_annotations_save_image),
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                }
+                TextButton(
+                    onClick = onShareImage,
+                    contentPadding = actionPadding,
+                ) {
+                    Icon(Icons.Rounded.Share, null, Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = stringResource(Res.string.book_annotations_share_image),
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+                TextButton(
+                    onClick = onEditNote,
+                    contentPadding = actionPadding,
+                ) {
+                    Icon(Icons.Rounded.Edit, null, Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = stringResource(Res.string.book_annotations_edit_note),
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+                TextButton(
+                    onClick = onDelete,
+                    contentPadding = actionPadding,
+                ) {
+                    Icon(Icons.Rounded.Delete, null, Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = stringResource(Res.string.book_annotations_delete),
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -414,6 +482,7 @@ private fun AnnotationPreviewRow(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AnnotationNoteEditDialog(
     annotation: ReaderAnnotation,
@@ -478,7 +547,10 @@ private fun AnnotationNoteEditDialog(
                         }
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
                     val styles = listOf(
                         ReaderAnnotationStyle.HIGHLIGHT to stringResource(Res.string.book_annotations_style_highlight),
                         ReaderAnnotationStyle.UNDERLINE to stringResource(Res.string.book_annotations_style_underline),
@@ -488,7 +560,13 @@ private fun AnnotationNoteEditDialog(
                         FilterChip(
                             selected = selectedStyle == style,
                             onClick = { selectedStyle = style },
-                            label = { Text(label) },
+                            label = {
+                                Text(
+                                    text = label,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            },
                         )
                     }
                 }
@@ -508,16 +586,28 @@ private fun AnnotationNoteEditDialog(
                 TextButton(onClick = { onShareImage(noteText, selectedColor) }) {
                     Icon(Icons.Rounded.Share, null, Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text(stringResource(Res.string.book_annotations_share_image))
+                    Text(
+                        text = stringResource(Res.string.book_annotations_share_image),
+                        maxLines = 1,
+                        softWrap = false,
+                    )
                 }
                 TextButton(onClick = { onSave(noteText, selectedColor, selectedStyle) }) {
-                    Text(stringResource(Res.string.book_annotations_save))
+                    Text(
+                        text = stringResource(Res.string.book_annotations_save),
+                        maxLines = 1,
+                        softWrap = false,
+                    )
                 }
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text(stringResource(Res.string.book_annotations_cancel))
+                Text(
+                    text = stringResource(Res.string.book_annotations_cancel),
+                    maxLines = 1,
+                    softWrap = false,
+                )
             }
         },
     )

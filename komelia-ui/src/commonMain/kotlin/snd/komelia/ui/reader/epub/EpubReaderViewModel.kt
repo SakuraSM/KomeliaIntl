@@ -263,5 +263,6 @@ interface EpubReaderState {
     fun onBackButtonPress()
     fun closeWebview()
     fun sendReaderCommand(command: String) {}
+    fun updateImeBottom(bottomDp: Int) {}
     fun dispose() {}
 }

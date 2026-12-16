@@ -98,6 +98,12 @@ function restoreFocus(): void {
   }
 }
 
+watch(activeTab, tab => {
+  if (tab === TAB_CARD && textareaRef.value && document.activeElement === textareaRef.value) {
+    textareaRef.value.blur()
+  }
+})
+
 watch(
   [() => props.modelValue, () => props.annotation, () => props.initialShowCard, () => props.cardTheme],
   ([open, annotation, initialShowCard, cardTheme]) => {

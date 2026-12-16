@@ -1,6 +1,7 @@
 package snd.komelia.ui.reader.epub
 
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.selects.select
 import kotlinx.serialization.Serializable
 import snd.komelia.AppWindowState
 import snd.komelia.ui.platform.PlatformType
@@ -38,18 +39,26 @@ data class EpubDeviceStatusDto(
 
 class EpubCommandChannel {
     private val channel = Channel<String>(Channel.BUFFERED)
+    private val imeBottomChannel = Channel<Int>(Channel.CONFLATED)
 
     fun enqueue(command: String): Boolean {
         return channel.trySend(command).isSuccess
     }
 
-    suspend fun awaitNext(): String? {
-        val result = channel.receiveCatching()
-        return result.getOrNull()
+    fun updateImeBottom(bottomDp: Int): Boolean {
+        return imeBottomChannel.trySend(bottomDp.coerceAtLeast(0)).isSuccess
+    }
+
+    suspend fun awaitNext(): String? = select {
+        channel.onReceiveCatching { result -> result.getOrNull() }
+        imeBottomChannel.onReceiveCatching { result ->
+            result.getOrNull()?.let { "ime_bottom:$it" }
+        }
     }
 
     fun close() {
         channel.close()
+        imeBottomChannel.close()
     }
 }
 

@@ -217,7 +217,10 @@
             class="komelia-note-tab"
             class:is-active={activeTab === TAB_CARD}
             aria-selected={activeTab === TAB_CARD}
-            onclick={() => (activeTab = TAB_CARD)}
+            onclick={() => {
+              if (document.activeElement === textareaRef) textareaRef?.blur();
+              activeTab = TAB_CARD;
+            }}
         >
           {t('Quote Card')}
         </button>

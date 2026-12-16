@@ -1,6 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {normalizeChromeAppearance, refreshChromeAppearance} from '../../shared/chrome-appearance.mjs';
+import {
+  applyImeBottomInset,
+  normalizeChromeAppearance,
+  parseImeBottomCommand,
+  refreshChromeAppearance,
+  resolveReaderViewportDimensions,
+  shouldSuppressImeViewportResize,
+} from '../../shared/chrome-appearance.mjs';
 
 test('old hosts and unknown appearance values preserve classic reader controls', () => {
   for (const value of [undefined, null, {}, {surfaceStyle:'FUTURE'}]) {
@@ -63,4 +70,77 @@ test('Android chrome is selected from the host without changing the reading them
   assert.equal(root.dataset.komeliaPlatform, undefined);
   assert.equal(vars.has('--komelia-safe-top'), false);
   assert.equal(vars.has('--komelia-safe-bottom'), false);
+});
+
+test('IME bottom commands parse, apply, and clear overlay insets without touching reader dimensions', async () => {
+  assert.equal(parseImeBottomCommand('ime_bottom:320'), 320);
+  assert.equal(parseImeBottomCommand('ime_bottom:0'), 0);
+  assert.equal(parseImeBottomCommand('page_next'), null);
+  assert.equal(parseImeBottomCommand('ime_bottom:-1'), null);
+  assert.equal(parseImeBottomCommand(null), null);
+
+  const vars = new Map();
+  const root = {
+    dataset: {publicationTheme: 'sepia'},
+    style: {
+      setProperty: (k, v) => vars.set(k, v),
+      removeProperty: (k) => vars.delete(k),
+    },
+  };
+
+  assert.equal(applyImeBottomInset(312.4, root), 312);
+  assert.equal(vars.get('--komelia-ime-bottom'), '312px');
+  assert.equal(root.dataset.komeliaImeOpen, 'true');
+
+  assert.equal(applyImeBottomInset(0, root), 0);
+  assert.equal(vars.has('--komelia-ime-bottom'), false);
+  assert.equal(root.dataset.komeliaImeOpen, undefined);
+
+  await refreshChromeAppearance(
+    {getChromeAppearance: async () => ({result: {isAndroid: true, safeTopDp: 24, safeBottomDp: 16, imeBottomDp: 296}})},
+    root,
+  );
+  assert.equal(vars.get('--komelia-ime-bottom'), '296px');
+  assert.equal(root.dataset.komeliaImeOpen, 'true');
+
+  await refreshChromeAppearance({}, root);
+  assert.equal(vars.has('--komelia-ime-bottom'), false);
+  assert.equal(root.dataset.komeliaImeOpen, undefined);
+});
+
+test('viewport resize suppression and TTU dimension resolver ignore IME height shrinkage while allowing real resizes', () => {
+  assert.equal(shouldSuppressImeViewportResize({imeActive: true, modalOpen: false, width: 412, previousWidth: 412}), true);
+  assert.equal(shouldSuppressImeViewportResize({imeActive: false, modalOpen: true, width: 412, previousWidth: 412}), true);
+  assert.equal(shouldSuppressImeViewportResize({imeActive: true, modalOpen: true, width: 915, previousWidth: 412}), false);
+  assert.equal(shouldSuppressImeViewportResize({imeActive: false, modalOpen: false, width: 412, previousWidth: 412}), false);
+
+  const stable = {width: 412, height: 915};
+  assert.deepEqual(
+    resolveReaderViewportDimensions(
+      {windowWidth: 412, windowHeight: 590, visualWidth: 412, visualHeight: 590, imeActive: true, noteModalOpen: true},
+      stable,
+    ),
+    stable,
+  );
+  assert.deepEqual(
+    resolveReaderViewportDimensions(
+      {windowWidth: 412, windowHeight: 915, visualWidth: 412, visualHeight: 590, imeActive: false, noteModalOpen: false},
+      stable,
+    ),
+    stable,
+  );
+  assert.deepEqual(
+    resolveReaderViewportDimensions(
+      {windowWidth: 915, windowHeight: 412, visualWidth: 915, visualHeight: 240, imeActive: true, noteModalOpen: true},
+      stable,
+    ),
+    {width: 915, height: 412},
+  );
+  assert.deepEqual(
+    resolveReaderViewportDimensions(
+      {windowWidth: 1024, windowHeight: 640, visualWidth: 1024, visualHeight: 640, imeActive: false, noteModalOpen: false},
+      {width: 1024, height: 768},
+    ),
+    {width: 1024, height: 640},
+  );
 });

@@ -91,7 +91,7 @@ hash and confirming that application sources and the selected platform's build s
 
 - `komelia-domain/core/src/androidMain/kotlin/snd/komelia/AndroidWindowState.kt` controls reader system bars; preserve system navigation by default and hide it only for explicitly selected EPUB immersion.
 - `komelia-ui/src/commonMain/kotlin/snd/komelia/ui/reader/image/common/ReaderBackAction.kt` defines mobile PDF's controls-then-exit Back behavior.
-- `komelia-ui/src/commonMain/kotlin/snd/komelia/ui/reader/epub/EpubContent.kt` owns the EPUB host safe drawing insets, including landscape cutouts.
+- `komelia-ui/src/commonMain/kotlin/snd/komelia/ui/reader/epub/EpubContent.kt` keeps the mobile EPUB WebView edge-to-edge without consuming `WindowInsets.ime`, while `EpubScreen.kt` forwards safe-area and conflated IME bottom insets (`--komelia-ime-bottom`) to WebView overlays so soft-keyboard presentation does not resize or re-paginate the reader.
 - Local and global search share `SearchTextField`; long placeholders remain one line. Runtime checks are in [Android device validation](../harness/android-device-validation.md).
 
 - `EpubDisplaySettings` stores native EPUB immersion and extra top spacing separately from web reader preferences; database migration V15 preserves existing reader settings. Current defaults use automatic safe-area handling with zero additional spacing; explicit custom spacing is retained.

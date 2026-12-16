@@ -1,19 +1,28 @@
 <script lang="ts">
-  import { refreshChromeAppearance, prefersReducedChromeMotion } from "../../../../shared/chrome-appearance.mjs";
+  import {
+    applyImeBottomInset,
+    parseImeBottomCommand,
+    prefersReducedChromeMotion,
+    refreshChromeAppearance,
+    resolveReaderViewportDimensions,
+    shouldSuppressImeViewportResize,
+  } from "../../../../shared/chrome-appearance.mjs";
   import {nativeExitErrorMessage} from '$lib/components/reader/native-exit';
   import {
     debounceTime,
+    distinctUntilChanged,
     EMPTY,
     filter,
     fromEvent,
     map,
     merge,
-    of,
     ReplaySubject,
+    scan,
     share,
     shareReplay,
     skip,
     startWith,
+    Subject,
     switchMap,
     take,
     takeWhile,
@@ -277,16 +286,42 @@
     shareReplay({refCount: true, bufferSize: 1})
   );
 
-  const resize$ = (visualViewport ? fromEvent(visualViewport, 'resize') : of()).pipe(share());
+  const viewportSync$ = new Subject<void>();
+  const resize$ = merge(
+    fromEvent(window, 'resize'),
+    visualViewport ? fromEvent(visualViewport, 'resize') : EMPTY,
+    viewportSync$,
+  ).pipe(share());
 
-  const containerViewportWidth$ = resize$.pipe(
-    startWith(0),
-    map(() => visualViewport?.width || 0),
+  const containerViewport$ = resize$.pipe(
+    startWith(undefined),
+    scan<unknown, {width: number; height: number}>(
+      (previous) =>
+        resolveReaderViewportDimensions(
+          {
+            windowWidth: window.innerWidth,
+            windowHeight: window.innerHeight,
+            visualWidth: visualViewport?.width,
+            visualHeight: visualViewport?.height,
+            imeActive: document.documentElement.dataset.komeliaImeOpen === 'true',
+            noteModalOpen: Boolean(noteEditorState),
+          },
+          previous.width > 0 && previous.height > 0 ? previous : undefined,
+        ),
+      {width: 0, height: 0},
+    ),
+    distinctUntilChanged((a, b) => a.width === b.width && a.height === b.height),
+    shareReplay({refCount: true, bufferSize: 1}),
   );
 
-  const containerViewportHeight$ = resize$.pipe(
-    startWith(0),
-    map(() => visualViewport?.height || 0),
+  const containerViewportWidth$ = containerViewport$.pipe(
+    map((d) => d.width),
+    distinctUntilChanged(),
+  );
+
+  const containerViewportHeight$ = containerViewport$.pipe(
+    map((d) => d.height),
+    distinctUntilChanged(),
   );
 
   const themeOption$ = theme$.pipe(
@@ -440,9 +475,32 @@
     }
   });
 
+  let previousNoteModalOpen = false;
+  $effect(() => {
+    const isOpen = Boolean(noteEditorState);
+    if (previousNoteModalOpen && !isOpen) {
+      viewportSync$.next();
+    }
+    previousNoteModalOpen = isOpen;
+  });
+
   $effect(() => {
     void refreshChromeAppearance().catch(() => {});
-    const onResize = () => { void refreshChromeAppearance().catch(() => {}); };
+    let lastWidth = window.innerWidth;
+    const onResize = () => {
+      if (
+        shouldSuppressImeViewportResize({
+          imeActive: document.documentElement.dataset.komeliaImeOpen === 'true',
+          modalOpen: Boolean(noteEditorState),
+          width: window.innerWidth,
+          previousWidth: lastWidth,
+        })
+      ) {
+        return;
+      }
+      lastWidth = window.innerWidth;
+      void refreshChromeAppearance().catch(() => {});
+    };
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   });
@@ -532,6 +590,14 @@
         try {
           const command = await externalFunctions.waitForReaderCommand();
           if (stopped || !command) break;
+          const imeBottomDp = parseImeBottomCommand(command);
+          if (imeBottomDp !== null) {
+            const applied = applyImeBottomInset(imeBottomDp);
+            if (applied === 0) {
+              viewportSync$.next();
+            }
+            continue;
+          }
           if (command === 'page_next') {
             goToNextPage();
           } else if (command === 'page_prev') {
@@ -562,6 +628,7 @@
       window.clearInterval(deviceStatusTimer);
       nextChapterSub.unsubscribe();
       stopExit();
+      applyImeBottomInset(0);
     };
   });
 

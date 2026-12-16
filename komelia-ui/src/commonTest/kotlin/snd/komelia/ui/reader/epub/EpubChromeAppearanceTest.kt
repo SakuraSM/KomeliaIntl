@@ -15,6 +15,7 @@ class EpubChromeAppearanceTest {
         val oldAppearance = Json.decodeFromString<EpubChromeAppearance>("{}")
         assertFalse(oldAppearance.isMacOS)
         assertFalse(oldAppearance.isAndroid)
+        assertTrue(oldAppearance.imeBottomDp == 0)
     }
 
     @Test fun macAppearanceIncludesTheOptionalHostFlag() {
@@ -28,5 +29,13 @@ class EpubChromeAppearanceTest {
         assertTrue(parsed.getValue("isAndroid").jsonPrimitive.boolean)
         assertTrue(parsed.getValue("safeTopDp").jsonPrimitive.content == "32")
         assertTrue(parsed.getValue("safeBottomDp").jsonPrimitive.content == "16")
+    }
+
+    @Test fun androidAppearanceIncludesImeBottomInset() {
+        val json = Json.encodeToString(
+            EpubChromeAppearance(isAndroid = true, safeTopDp = 32, safeBottomDp = 16, imeBottomDp = 312),
+        )
+        val parsed = Json.parseToJsonElement(json).jsonObject
+        assertTrue(parsed.getValue("imeBottomDp").jsonPrimitive.content == "312")
     }
 }

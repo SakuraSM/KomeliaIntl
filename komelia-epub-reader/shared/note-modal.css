@@ -4,10 +4,11 @@
   position: fixed;
   inset: 0;
   z-index: 2400;
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 14px;
+  padding: calc(var(--komelia-safe-top, env(safe-area-inset-top, 0px)) + 14px) 14px calc(max(var(--komelia-ime-bottom, 0px), var(--komelia-safe-bottom, env(safe-area-inset-bottom, 0px))) + 14px);
   background: rgba(10, 14, 22, 0.54);
   writing-mode: horizontal-tb;
   overscroll-behavior: contain;
@@ -26,7 +27,7 @@
   flex-direction: column;
   width: 100%;
   max-width: 488px;
-  max-height: min(86dvh, 660px);
+  max-height: min(100%, 86dvh, 660px);
   overflow: hidden;
   border-radius: 22px;
   border: 1px solid var(--note-border);
@@ -125,6 +126,7 @@
 
 .komelia-note-body {
   flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
   padding: 14px 16px;
   display: flex;
@@ -380,4 +382,30 @@
 .komelia-note-card :is(button, textarea):focus-visible {
   outline: 2px solid var(--note-accent);
   outline-offset: 2px;
+}
+
+:root[data-komelia-ime-open="true"] .komelia-note-overlay {
+  padding-top: calc(var(--komelia-safe-top, env(safe-area-inset-top, 0px)) + 10px);
+  padding-bottom: calc(max(var(--komelia-ime-bottom, 0px), var(--komelia-safe-bottom, env(safe-area-inset-bottom, 0px))) + 10px);
+}
+
+:root[data-komelia-ime-open="true"] .komelia-note-header {
+  padding: 10px 14px 8px;
+}
+
+:root[data-komelia-ime-open="true"] .komelia-note-body {
+  padding: 10px 14px;
+  gap: 10px;
+}
+
+:root[data-komelia-ime-open="true"] .komelia-note-quote-text {
+  max-height: 54px;
+}
+
+:root[data-komelia-ime-open="true"] .komelia-note-textarea {
+  min-height: 76px;
+}
+
+:root[data-komelia-ime-open="true"] .komelia-note-footer {
+  padding: 8px 14px 10px;
 }

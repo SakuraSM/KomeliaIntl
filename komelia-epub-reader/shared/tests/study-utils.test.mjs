@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { convertChineseText, applyChineseConversionToRoot } from '../chinese-convert.mjs';
 import { buildTypographyCss, normalizeTypographyState } from '../typography.mjs';
 import {
@@ -149,4 +152,17 @@ test('renderQuoteCardToCanvas draws onto an existing canvas with accent color an
   assert.ok(calls.some((entry) => entry[0] === 'fill' && entry[1] === '#60a5fa'));
   assert.ok(calls.some((entry) => entry[0] === 'fillText' && String(entry[1]).includes('很克制的开篇意象')));
   assert.ok(calls.some((entry) => entry[0] === 'fillText' && entry[1] === 'Komelia Reader'));
+});
+
+test('EPUB shells opt into overlays-content and note modal CSS honors IME bottom inset', () => {
+  const testsDir = dirname(fileURLToPath(import.meta.url));
+  const komgaHtml = readFileSync(resolve(testsDir, '../../komga-webui/komga.html'), 'utf8');
+  const ttsuHtml = readFileSync(resolve(testsDir, '../../ttu-ebook-reader/ttsu.html'), 'utf8');
+  const noteModalCss = readFileSync(resolve(testsDir, '../note-modal.css'), 'utf8');
+
+  assert.match(komgaHtml, /interactive-widget=overlays-content/);
+  assert.match(ttsuHtml, /interactive-widget=overlays-content/);
+  assert.match(noteModalCss, /--komelia-ime-bottom/);
+  assert.match(noteModalCss, /max-height:\s*min\(100%,\s*86dvh,\s*660px\)/);
+  assert.match(noteModalCss, /\[data-komelia-ime-open="true"\]/);
 });

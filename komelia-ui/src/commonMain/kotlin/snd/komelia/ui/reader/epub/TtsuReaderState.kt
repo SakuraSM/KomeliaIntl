@@ -126,6 +126,7 @@ class TtsuReaderState(
     private var webviewLoadJob: Job? = null
     private var exitSession = EpubExitSession()
     private var activeCommandChannel: EpubCommandChannel? = null
+    private var lastImeBottomDp: Int = 0
     private val availableSystemFonts = MutableStateFlow<List<String>>(emptyList())
     private val selectedFontFile = MutableStateFlow<PlatformFile?>(null)
     private val navigator = MutableStateFlow<Navigator?>(null)
@@ -179,6 +180,7 @@ class TtsuReaderState(
         val commandChannel = EpubCommandChannel()
         exitSession = session
         activeCommandChannel = commandChannel
+        if (lastImeBottomDp > 0) commandChannel.updateImeBottom(lastImeBottomDp)
         this.webview.value = webview
         webviewLoadJob?.cancel()
         webviewLoadJob = coroutineScope.launch {
@@ -194,6 +196,11 @@ class TtsuReaderState(
 
     override fun sendReaderCommand(command: String) {
         activeCommandChannel?.enqueue(command)
+    }
+
+    override fun updateImeBottom(bottomDp: Int) {
+        lastImeBottomDp = bottomDp.coerceAtLeast(0)
+        activeCommandChannel?.updateImeBottom(lastImeBottomDp)
     }
 
     override fun onBackButtonPress() {

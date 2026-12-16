@@ -223,9 +223,13 @@
 
     <div
         id="D2Reader-Container"
+        ref="d2ContainerRef"
         class="komelia-d2-container"
         :class="appearanceClass('bg')"
-        :style="{'--komelia-micro-header-gap': immersionState.statusBarEnabled ? '24px' : '0px'}"
+        :style="{
+          '--komelia-micro-header-gap': immersionState.statusBarEnabled ? '24px' : '0px',
+          height: lockedD2ContainerHeight ?? undefined,
+        }"
     >
       <main
           tabindex=-1
@@ -398,7 +402,12 @@
 <script setup lang="ts">
 import {useI18n} from 'vue-i18n'
 import {computed, ComputedRef, nextTick, onBeforeUnmount, onMounted, reactive, Ref, ref, watch} from 'vue'
-import { refreshChromeAppearance } from '../../../shared/chrome-appearance.mjs'
+import {
+  applyImeBottomInset,
+  parseImeBottomCommand,
+  refreshChromeAppearance,
+  shouldSuppressImeViewportResize,
+} from '../../../shared/chrome-appearance.mjs'
 import D2Reader, {Locator, ReadingPosition} from '@d-i-t-a/reader'
 import {Locations} from "@d-i-t-a/reader/dist/types/model/Locator";
 import {BookDto} from '@/types/komga-books'
@@ -1294,13 +1303,71 @@ const navigationClick = computed({
 })
 
 
+const d2ContainerRef = ref<HTMLElement | null>(null)
+const lockedD2ContainerHeight = ref<string | null>(null)
+let lastStableViewportWidth = window.innerWidth
+let lastStableViewportHeight = window.innerHeight
+let deferredResizeAfterIme = false
+
+function syncAfterImeOrModalSettled(): void {
+  if (!noteDialogOpen.value && document.documentElement.dataset.komeliaImeOpen !== 'true') {
+    lockedD2ContainerHeight.value = null
+    if (deferredResizeAfterIme) {
+      deferredResizeAfterIme = false
+      if (
+        Math.abs(window.innerWidth - lastStableViewportWidth) > 1 ||
+        Math.abs(window.innerHeight - lastStableViewportHeight) > 1
+      ) {
+        lastStableViewportWidth = window.innerWidth
+        lastStableViewportHeight = window.innerHeight
+        window.dispatchEvent(new Event('resize'))
+      }
+    }
+  }
+}
+
+watch(noteDialogOpen, open => {
+  if (open) {
+    lastStableViewportWidth = window.innerWidth
+    lastStableViewportHeight = window.innerHeight
+    lockedD2ContainerHeight.value =
+      d2ContainerRef.value && d2ContainerRef.value.clientHeight > 0
+        ? `${d2ContainerRef.value.clientHeight}px`
+        : null
+  } else {
+    syncAfterImeOrModalSettled()
+  }
+})
+
+function guardImeViewportResize(event: Event): void {
+  const imeActive = document.documentElement.dataset.komeliaImeOpen === 'true'
+  if (
+    shouldSuppressImeViewportResize({
+      imeActive,
+      modalOpen: noteDialogOpen.value,
+      width: window.innerWidth,
+      previousWidth: lastStableViewportWidth,
+    })
+  ) {
+    deferredResizeAfterIme = true
+    event.stopImmediatePropagation()
+    return
+  }
+  lockedD2ContainerHeight.value = null
+  lastStableViewportWidth = window.innerWidth
+  lastStableViewportHeight = window.innerHeight
+  deferredResizeAfterIme = false
+}
+
 function handleViewportResize(): void {
   void refreshChromeAppearance().catch(() => {})
 }
 
 onBeforeUnmount(() => {
   window.removeEventListener('pagehide', disposeReaderNavigation)
+  window.removeEventListener('resize', guardImeViewportResize, true)
   window.removeEventListener('resize', handleViewportResize)
+  applyImeBottomInset(0)
   disposeReaderNavigation()
   d2Reader.value.stop?.()
 })
@@ -1325,6 +1392,7 @@ function disposeReaderNavigation(): void {
 
 onMounted(async () => {
   window.addEventListener('pagehide', disposeReaderNavigation)
+  window.addEventListener('resize', guardImeViewportResize, true)
   window.addEventListener('resize', handleViewportResize)
   stopNativeExit = watchNativeExit({
     waitForRequest: async () => (await window.waitForReaderExit()).result,
@@ -1348,6 +1416,12 @@ onMounted(async () => {
       try {
         const command = await externalFunctions.waitForReaderCommand()
         if (commandLoopStopped || !command) break
+        const imeBottomDp = parseImeBottomCommand(command)
+        if (imeBottomDp !== null) {
+          const applied = applyImeBottomInset(imeBottomDp)
+          if (applied === 0) syncAfterImeOrModalSettled()
+          continue
+        }
         if (command === 'page_next') void navigateForward()
         else if (command === 'page_prev') void navigateBackward()
       } catch (error) {

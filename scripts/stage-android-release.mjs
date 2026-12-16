@@ -114,12 +114,10 @@ mkdirSync(releaseDir);
 mkdirSync(abiDir);
 const sums = [];
 async function copyAndHash(source, relative) {
-  copyFileSync(source, join(out, relative), constants.COPYFILE_EXCL);
-  return hashFile(relative);
-}
-async function hashFile(relative) {
+  const target = join(out, relative);
+  copyFileSync(source, target, constants.COPYFILE_EXCL);
   const hash = createHash('sha256');
-  for await (const chunk of createReadStream(join(out, relative))) hash.update(chunk);
+  for await (const chunk of createReadStream(target)) hash.update(chunk);
   const digest = hash.digest('hex');
   sums.push(`${digest}  ${relative}`);
   return digest;
@@ -132,11 +130,10 @@ for (const abi of abis) {
   if (base) {
     manifest.packages[abi] = {name, url: new URL(name, base).href, sha256};
   } else {
-    // Legacy clients install the first .apk asset regardless of the device ABI.
-    const archive = `release/Komelia-${version}-${abi}.zip`;
-    const result = spawnSync('zip', ['-q', '-X', join(out, archive), name], {cwd: abiDir});
-    if (result.status !== 0) throw new Error(`Cannot archive ${name}. Check that zip is installed.`);
-    await hashFile(archive);
+    // The underscore sorts after the universal APK's dot for first-APK clients.
+    const direct = `release/Komelia-${version}_${abi}.apk`;
+    copyFileSync(join(abiDir, name), join(out, direct), constants.COPYFILE_EXCL);
+    sums.push(`${sha256}  ${direct}`);
   }
 }
 if (base) {
@@ -148,4 +145,4 @@ writeFileSync(join(out, 'SHA256SUMS'), sums.join('\n') + '\n', {flag: 'wx'});
 console.log(`Staged Android ${version} (${versionCode}) in ${out}`);
 console.log(base
   ? 'Upload only release/ to the existing Release; host abi/ at the specified HTTPS base URL.'
-  : 'Upload release/ with the universal APK and four ABI ZIPs. In-app updates use the universal APK.');
+  : 'Upload release/ with the universal APK and four ABI APKs. In-app updates use the universal APK.');

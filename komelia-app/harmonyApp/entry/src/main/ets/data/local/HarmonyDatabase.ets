@@ -3,7 +3,7 @@ import { relationalStore } from '@kit.ArkData';
 import { LOCAL_LIBRARY_SCHEMA } from './LocalLibrarySchema';
 import { DOWNLOAD_PROGRESS_SCHEMA } from '../../model/DownloadProgressModels';
 
-const DATABASE_VERSION = 10;
+const DATABASE_VERSION = 11;
 const STORE_CONFIG: relationalStore.StoreConfig = {
   name: 'komelia_harmony.db',
   securityLevel: relationalStore.SecurityLevel.S3
@@ -102,6 +102,10 @@ export class HarmonyDatabase {
         store.rollBack();
         throw error as Error;
       }
+    }
+    if (store.version === 10) {
+      await store.execute('CREATE TABLE IF NOT EXISTS READER_NOTE (NAMESPACE TEXT NOT NULL, BOOK_ID TEXT NOT NULL, CREATED INTEGER NOT NULL, PAYLOAD TEXT NOT NULL, PRIMARY KEY (NAMESPACE, BOOK_ID, CREATED))');
+      store.version = 11;
     }
     if (store.version !== DATABASE_VERSION) {
       throw new Error(`UNSUPPORTED_HARMONY_DATABASE_VERSION:${store.version}`);

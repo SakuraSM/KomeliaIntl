@@ -100,3 +100,16 @@ export function resourceIndexFromSpeechArticleId(articleId: string): number | un
   const value = Number(articleId.substring(separator + 1));
   return Number.isInteger(value) && value >= 0 ? value : undefined;
 }
+
+// Reader Kit supplies XHTML per spine item. Keep note previews local to this chapter.
+export function chapterFootnotes(markup: string): string[] {
+  const notes: string[] = [];
+  const blocks = /<(aside|li|div|section|p)\b[^>]*(?:epub:type\s*=\s*["'](?:footnote|endnote)["']|role\s*=\s*["']doc-(?:footnote|endnote)["'])[^>]*>([\s\S]*?)<\/\1\s*>/gi;
+  let match = blocks.exec(markup);
+  while (match !== null && notes.length < 200) {
+    const text = epubMarkupToSpeechText(match[2]);
+    if (text.length > 0) notes.push(text);
+    match = blocks.exec(markup);
+  }
+  return notes;
+}

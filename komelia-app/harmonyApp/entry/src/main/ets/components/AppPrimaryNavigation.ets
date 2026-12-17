@@ -7,6 +7,8 @@ import { AppDestination, AppState } from '../state/AppState';
 export struct AppPrimaryNavigation {
   @ObjectLink state: AppState;
   @StorageLink('appDestination') selectedDestination: number = AppDestination.HOME;
+  @StorageProp('glassNavigation') glass: boolean = false;
+  @StorageProp('reduceTransparency') opaque: boolean = false;
   @Prop isWide: boolean = false;
   @Prop nested: boolean = false;
 
@@ -61,8 +63,13 @@ export struct AppPrimaryNavigation {
         this.navItem(AppDestination.SETTINGS, $r('app.media.nav_settings'), $r('app.string.settings'), 'nav_settings')
       }
       .id('primary_navigation_bar')
-      .width('100%').height(72).padding({ left: 8, right: 8, top: 6, bottom: 6 })
-      .backgroundColor(KomeliaColors.surface())
+      .width(this.glass ? 'calc(100% - 24vp)' : '100%').height(this.glass ? 64 : 72)
+      .margin({ left: this.glass ? 12 : 0, right: this.glass ? 12 : 0, bottom: this.glass ? 8 : 0 })
+      .padding({ left: 8, right: 8, top: this.glass ? 2 : 6, bottom: this.glass ? 2 : 6 })
+      .borderRadius(this.glass ? 32 : 0)
+      .backgroundColor(!this.glass ? KomeliaColors.surface() : this.opaque ? KomeliaColors.surfaceHigh() : Color.Transparent)
+      .backgroundBlurStyle(this.glass && !this.opaque ? BlurStyle.COMPONENT_THICK : BlurStyle.NONE)
+      .shadow({ radius: this.glass ? 12 : 0, color: '#22000000', offsetY: 2 })
     }
   }
 }

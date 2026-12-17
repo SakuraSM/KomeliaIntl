@@ -1,3 +1,4 @@
+import { ReaderDisplay, ReaderDisplayOptions } from '../components/ReaderDisplay';
 import { KomeliaColors } from '../core/design/KomeliaDesign';
 import { AppNavigationFrame } from '../components/AppNavigationFrame';
 import { router } from '@kit.ArkUI';
@@ -8,22 +9,24 @@ import { normalizedEpubTopSpacing } from '../domain/service/EpubReaderLayout';
 @Entry
 @Component
 struct EpubSettings {
+  @State displayState: ReaderDisplay = new ReaderDisplay('epub');
   @State fontSize: number = 18;
   @State lineHeight: number = 1.8;
   @State pageMargin: number = 16;
   @State paginated: boolean = true;
   @State nightMode: boolean = false;
-  @State keepScreenOn: boolean = false;
   @State immersiveMode: boolean = false;
   @State topSpacing: number = 8;
-  aboutToAppear(): void { this.restore(); }
+  aboutToAppear(): void {
+    this.displayState.load().catch(() => {});
+    this.restore();
+  }
   private async restore(): Promise<void> {
     this.fontSize = Number(await AppPreferences.getString('epub.fontSize', '18'));
     this.lineHeight = Number(await AppPreferences.getString('epub.lineHeight', '1.8'));
     this.pageMargin = Number(await AppPreferences.getString('epub.margin', '16'));
     this.paginated = await AppPreferences.getBoolean('epub.paginated', true);
     this.nightMode = await AppPreferences.getBoolean('epub.nightMode');
-    this.keepScreenOn = await AppPreferences.getBoolean('epub.keepScreenOn');
     this.immersiveMode = await AppPreferences.getBoolean('epub.immersiveMode');
     this.topSpacing = normalizedEpubTopSpacing(await AppPreferences.getNumber('epub.topSpacing', 8));
   }
@@ -34,7 +37,6 @@ struct EpubSettings {
       AppPreferences.putString('epub.margin', `${this.pageMargin}`),
       AppPreferences.putBoolean('epub.paginated', this.paginated),
       AppPreferences.putBoolean('epub.nightMode', this.nightMode),
-      AppPreferences.putBoolean('epub.keepScreenOn', this.keepScreenOn),
       AppPreferences.putBoolean('epub.immersiveMode', this.immersiveMode),
       AppPreferences.putNumber('epub.topSpacing', this.topSpacing)
     ]);
@@ -76,11 +78,7 @@ struct EpubSettings {
           Toggle({ type: ToggleType.Switch, isOn: this.nightMode })
             .onChange((value: boolean) => { this.nightMode = value; this.save(); })
         }.padding(16).width('100%').backgroundColor(KomeliaColors.surfaceHigh()).borderRadius(16)
-        Row() {
-          Text($r('app.string.keep_screen_on_while_reading')).fontSize(16).layoutWeight(1)
-          Toggle({ type: ToggleType.Switch, isOn: this.keepScreenOn })
-            .onChange((value: boolean) => { this.keepScreenOn = value; this.save(); })
-        }.padding(16).width('100%').backgroundColor(KomeliaColors.surfaceHigh()).borderRadius(16)
+        ReaderDisplayOptions({ displayState: this.displayState })
       }.padding({ left: 12, right: 12, bottom: 32 }).width('100%')
         .alignItems(HorizontalAlign.Start).justifyContent(FlexAlign.Start)
     }.width('100%').height('100%').align(Alignment.Top)

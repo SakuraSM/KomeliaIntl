@@ -1,3 +1,4 @@
+import readerSessionTest from './ReaderSession.test';
 import komgaClientTest from './KomgaClient.test';
 import coreModelsTest from './CoreModels.test';
 import appUiTest from './AppUi.test';
@@ -7,6 +8,7 @@ import localContentTest from './LocalContent.test';
 export default function tests(): void {
   komgaClientTest();
   coreModelsTest();
+  readerSessionTest();
   localContentTest();
   appUiTest();
   mindSporeRuntimeTest();

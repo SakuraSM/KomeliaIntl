@@ -1,3 +1,8 @@
+import { localizedString } from '../core/i18n/LocalizedResources';
+import { shareReaderPage } from '../domain/service/ShareReaderPage';
+import { ReaderDisplay, ReaderDisplayOptions, ReaderStatus } from '../components/ReaderDisplay';
+import { JumpHistory } from '../model/ReaderSession';
+import { common } from '@kit.AbilityKit';
 import { KomeliaColors } from '../core/design/KomeliaDesign';
 import { router } from '@kit.ArkUI';
 import { optionalRouteText, requiredRouteId } from '../core/navigation/RouteParams';
@@ -56,7 +61,7 @@ interface ReaderPixelMapRequest {
 async function createReaderPixelMap(request: ReaderPixelMapRequest): Promise<PixelMap> {
   const processingToken = new ReaderRequestToken();
   const correction = request.colorCorrection ?
-    await bookColorCorrectionRepository.get(request.namespace, request.bookId) : undefined;
+    await bookColorCorrectionRepository.effective(request.namespace, request.bookId) : undefined;
   const correctionActive = correction !== undefined && colorCorrectionIsActive(correction);
   let pixelMap = await readerEngine.pageSource(request.namespace, request.bookId, request.page, processingToken,
     request.cropBorders || correctionActive || request.aiEnabled);
@@ -524,6 +529,18 @@ struct PanelRemotePage {
 @Entry
 @Component
 struct ImageReader {
+  @State displayState: ReaderDisplay = new ReaderDisplay('image');
+  @State sharing: boolean = false;
+  private shareToken: ReaderRequestToken = new ReaderRequestToken();
+  private readerActive: boolean = false;
+  @State preview: number = -1;
+  @State canReturn: boolean = false;
+  private history: JumpHistory = new JumpHistory();
+
+  onPageHide(): void {
+    this.displayState.hide().catch(() => {});
+  }
+
   @State pages: KomgaBookPage[] = [];
   @State currentPage: number = 0;
   @State chromeVisible: boolean = true;
@@ -569,6 +586,7 @@ struct ImageReader {
   aboutToAppear(): void {
     const params = router.getParams() as ReaderParams | undefined;
     this.bookId = requiredRouteId(params?.bookId);
+    this.readerActive = true;
     this.bookTitle = optionalRouteText(params?.bookTitle);
     this.seriesTitle = optionalRouteText(params?.seriesTitle);
     this.trackProgress = params?.trackProgress !== false;
@@ -582,6 +600,7 @@ struct ImageReader {
   }
 
   onPageShow(): void {
+    this.displayState.show(this.getUIContext().getHostContext() as common.UIAbilityContext).catch(() => {});
     if (this.namespace.length === 0 || this.bookId.length === 0) return;
     this.refreshColorCorrection().catch(() => {});
   }
@@ -593,8 +612,8 @@ struct ImageReader {
       mindSporeSuperResolution.isAvailable()
     ]);
     const reducedMotionRequest = AppPreferences.getBoolean('reducedMotion');
-    const colorCorrectionRequest = bookColorCorrectionRepository.get(this.namespace, this.bookId);
-    const pagesRequest = this.requestPages();
+    const colorCorrectionRequest = bookColorCorrectionRepository.effective(this.namespace, this.bookId).catch(() => undefined);
+    const pagesRequest = this.requestPages().catch((): KomgaBookPage[] => []);
     try {
       const settings = await settingsRequest;
       const modelAvailability = await modelAvailabilityRequest;
@@ -602,25 +621,51 @@ struct ImageReader {
       this.aiModelAvailable = modelAvailability[1];
       this.applySettings(settings);
       this.reducedMotion = await reducedMotionRequest;
-      try {
-        const colorCorrection = await colorCorrectionRequest;
-        this.colorCorrection = colorCorrection !== undefined && colorCorrectionIsActive(colorCorrection);
-        this.colorCorrectionRevision += 1;
-      } catch (_) {
-        this.colorCorrection = false;
-      }
+      const colorCorrection = await colorCorrectionRequest;
+      this.colorCorrection = colorCorrection !== undefined && colorCorrectionIsActive(colorCorrection);
+      this.colorCorrectionRevision = Date.now();
       this.pages = await pagesRequest;
+      if (!this.readerActive) return;
+      if (this.pages.length) this.showModeHint().catch(() => {});
+    } catch (_) {
+      this.pages = [];
     } finally {
       this.currentPage = Math.max(0, Math.min(Math.max(0, this.pages.length - 1), this.currentPage));
-      this.schedulePrefetch(this.currentPage);
+      if (this.readerActive) this.schedulePrefetch(this.currentPage);
       this.isLoading = false;
     }
   }
 
+  private async showModeHint(): Promise<void> {
+    if (!await AppPreferences.getBoolean('image.modeHints', true)) return;
+    const direction = this.isContinuous() ? this.continuousDirection : this.pagedDirection;
+    const signature = this.readerType + ':' + direction;
+    if (await AppPreferences.getString('image.lastMode') === signature || !this.readerActive) return;
+    const label = this.isContinuous() ? $r('app.string.continuous') :
+      this.isPanels() ? $r('app.string.panel_mode') : $r('app.string.paginated');
+    const side = direction === ContinuousReadingDirection.TOP_TO_BOTTOM ? $r('app.string.top_to_bottom') :
+      direction === PagedReadingDirection.RIGHT_TO_LEFT ? $r('app.string.right_to_left') : $r('app.string.left_to_right');
+    this.getUIContext().getPromptAction().showToast({ message: localizedString(label) + ' · ' + localizedString(side) });
+    await AppPreferences.putString('image.lastMode', signature);
+  }
+
+  private async share(): Promise<void> {
+    if (this.sharing || !this.pages.length) return;
+    this.sharing = true;
+    try {
+      await shareReaderPage(this.getUIContext().getHostContext() as common.UIAbilityContext,
+        this.namespace, this.bookId, this.pageAt(this.currentPage), this.shareToken);
+    } catch (_) {
+      if (this.readerActive) this.getUIContext().getPromptAction().showToast({ message: $r('app.string.reader_share_failed') });
+    } finally {
+      this.sharing = false;
+    }
+  }
+
   private async refreshColorCorrection(): Promise<void> {
-    const value = await bookColorCorrectionRepository.get(this.namespace, this.bookId);
+    const value = await bookColorCorrectionRepository.effective(this.namespace, this.bookId);
     this.colorCorrection = value !== undefined && colorCorrectionIsActive(value);
-    this.colorCorrectionRevision += 1;
+    this.colorCorrectionRevision = Date.now();
   }
 
   private applySettings(value: ImageReaderSettingsValue): void {
@@ -635,7 +680,7 @@ struct ImageReader {
     this.pageSpacing = value.pageSpacing;
     this.stretchSmallImages = value.stretchSmallImages;
     this.cropBorders = value.cropBorders;
-    // Color correction is stored per book. The legacy global flag is ignored.
+    // The per-book override and device default are resolved separately from legacy display flags.
     this.aiEnabled = value.aiEnabled && this.aiModelAvailable;
     this.flashEnabled = value.flashEnabled;
     this.flashDuration = value.flashDuration;
@@ -678,6 +723,8 @@ struct ImageReader {
 
   aboutToDisappear(): void {
     if (this.hideTimer >= 0) clearTimeout(this.hideTimer);
+    this.readerActive = false;
+    this.shareToken.cancel();
     if (this.flashTimer >= 0) clearTimeout(this.flashTimer);
     if (this.prefetchTimer >= 0) clearTimeout(this.prefetchTimer);
   }
@@ -714,7 +761,9 @@ struct ImageReader {
 
   private scheduleHide(): void {
     if (this.hideTimer >= 0) clearTimeout(this.hideTimer);
-    this.hideTimer = setTimeout(() => this.chromeVisible = false, 4500);
+    this.hideTimer = setTimeout(() => {
+      if (!this.settingsVisible && this.preview < 0 && this.pages.length > 0) this.chromeVisible = false;
+    }, 4500);
   }
 
   private toggleChrome(): void {
@@ -753,6 +802,7 @@ struct ImageReader {
     if (index === this.currentPage) return;
     this.pageZoomed = false;
     this.currentPage = index;
+    this.canReturn = this.history.observe({ index: index, dom: '' });
     this.schedulePrefetch(index);
     const page = this.pageAt(index);
     const completed = index === this.orderedPages().length - 1;
@@ -767,6 +817,7 @@ struct ImageReader {
     if (spread.firstIndex === this.currentPage) return;
     this.pageZoomed = false;
     this.currentPage = spread.firstIndex;
+    this.canReturn = this.history.observe({ index: spread.firstIndex, dom: '' });
     this.schedulePrefetch(spread.firstIndex);
     const completed = spread.lastIndex === this.orderedPages().length - 1;
     if (this.trackProgress) {
@@ -857,6 +908,12 @@ struct ImageReader {
     return Math.max(1, this.viewportHeight);
   }
 
+  onBackPress(): boolean {
+    if (this.settingsVisible) { this.closeSettings(); return true; }
+    if (this.preview >= 0) { this.preview = -1; this.scheduleHide(); return true; }
+    return false;
+  }
+
   private openSettings(): void {
     if (this.hideTimer >= 0) clearTimeout(this.hideTimer);
     this.chromeVisible = true;
@@ -864,6 +921,7 @@ struct ImageReader {
   }
 
   private pageCounter(): string {
+    if (this.preview >= 0) return `${this.preview + 1} / ${this.pages.length}`;
     if (this.isContinuous() || this.isPanels() || this.pageLayout === PageDisplayLayout.SINGLE_PAGE) {
       return `${this.currentPage + 1} / ${this.pages.length}`;
     }
@@ -876,6 +934,7 @@ struct ImageReader {
   }
 
   private closeSettings(): void {
+    this.showModeHint().catch(() => {});
     this.settingsVisible = false;
     this.scheduleHide();
   }
@@ -927,6 +986,8 @@ struct ImageReader {
   @Builder
   private readingSheetContent() {
     Column({ space: 10 }) {
+      Button($r('app.string.reader_share_page')).enabled(!this.sharing).onClick(() => this.share())
+      ReaderDisplayOptions({ displayState: this.displayState })
       this.sheetLabel($r('app.string.reader_type'))
       Flex({ wrap: FlexWrap.Wrap }) {
         this.sheetOptionButton($r('app.string.paginated'), () => this.readerType === ImageReaderType.PAGED,
@@ -1232,6 +1293,12 @@ struct ImageReader {
     Stack() {
       if (this.isLoading) {
         LoadingProgress().width(42).height(42).color(Color.White)
+      } else if (this.pages.length === 0) {
+        Column({ space: 12 }) {
+          Text($r('app.string.reader_page_load_failed')).fontColor(Color.White)
+          Button($r('app.string.retry')).onClick(() => { this.isLoading = true; this.restoreAndLoad(); })
+          Button($r('app.string.back')).onClick(() => router.back())
+        }
       } else {
         if (this.isContinuous()) {
           this.continuousReader()
@@ -1242,7 +1309,7 @@ struct ImageReader {
         }
       }
 
-      if (this.chromeVisible) {
+      if (this.chromeVisible && this.pages.length > 0) {
         Column() {
           Row() {
             Button({ type: ButtonType.Circle }) {
@@ -1281,13 +1348,25 @@ struct ImageReader {
                 this.goPrevious();
                 this.scheduleHide();
               })
-            Slider({ value: this.currentPage, min: 0, max: Math.max(0, this.pages.length - 1), step: 1 })
-              .layoutWeight(1).selectedColor($r('app.color.primary'))
+            Slider({ value: this.preview >= 0 ? this.preview : this.currentPage,
+              min: 0, max: Math.max(1, this.pages.length - 1), step: 1 })
+              .enabled(this.pages.length > 1).layoutWeight(1).selectedColor($r('app.color.primary'))
+              .onTouch((event: TouchEvent) => {
+                if (event.type === TouchType.Cancel) { this.preview = -1; this.scheduleHide(); }
+              })
               .onChange((value: number, mode: SliderChangeMode) => {
-                this.scheduleHide();
-                if (mode === SliderChangeMode.End) {
-                  const index = Math.round(value);
-                  this.goToIndex(index);
+                const index = Math.round(value);
+                if (mode === SliderChangeMode.End || mode === SliderChangeMode.Click) {
+                  this.preview = -1;
+                  if (index !== this.currentPage) {
+                    this.history.record({ index: this.currentPage, dom: '' });
+                    this.canReturn = true;
+                    this.goToIndex(index);
+                  }
+                  this.scheduleHide();
+                } else {
+                  this.preview = index;
+                  clearTimeout(this.hideTimer);
                 }
               })
             Text('›').fontSize(32).fontColor(Color.White)
@@ -1301,6 +1380,25 @@ struct ImageReader {
         }
         .width('100%').height('100%')
         .hitTestBehavior(HitTestMode.Transparent)
+      }
+      if (!this.settingsVisible && this.pages.length > 0) {
+        if (!this.chromeVisible && this.displayState.status) {
+          ReaderStatus({ title: this.pageCounter() + '  ' + this.bookTitle }).align(Alignment.Bottom)
+        }
+        if (this.canReturn) {
+          Row({ space: 6 }) {
+            Button($r('app.string.reader_return')).onClick(() => {
+              const point = this.history.target();
+              this.history.clear();
+              this.canReturn = false;
+              if (point) this.goToIndex(point.index);
+            })
+            Button('×').accessibilityText($r('app.string.reader_dismiss')).onClick(() => {
+              this.history.clear();
+              this.canReturn = false;
+            })
+          }.align(Alignment.Bottom).margin({ bottom: this.chromeVisible ? 92 : 28 })
+        }
       }
       if (this.flashVisible) {
         Blank().width('100%').height('100%')
@@ -1316,6 +1414,9 @@ struct ImageReader {
       this.viewportWidth = Number(area.width);
       this.viewportHeight = Number(area.height);
     })
+    .focusable(true).defaultFocus(true)
+    .onKeyEvent((event: KeyEvent) => !this.settingsVisible && this.pages.length > 0 &&
+      this.displayState.handleKey(event, (next: boolean) => { if (next) this.goNext(); else this.goPrevious(); }))
     .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
   }
 }

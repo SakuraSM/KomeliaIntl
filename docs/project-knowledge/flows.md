@@ -84,3 +84,9 @@ Risk points: raw enum/API values shown to users, duplicated string systems, stal
 8. Reply in each reporter's language and close fixed issues only after the relevant published assets are verified.
 
 Risk points: merged code described as released, stale About version, wrong repository changelog, mutable tags, untranslated notes, and asset presence mistaken for runtime verification.
+
+### HarmonyOS reading and annotations
+
+`ReaderDisplay` applies window preferences during reading and restores brightness and screen wake state on hide. `ReaderSession` owns jump history and text ranges. `ReaderNotebook` uses `ReaderNotes` with Harmony database v11, keyed by namespace, book ID and creation time. Notes stay separate from progress and the upload outbox. Color correction falls back to the device setting only for a missing per-book row. The empty namespace and book pair stores that default.
+
+See [HarmonyOS Android parity](../../komelia-app/harmonyApp/android-parity.md) for the native implementation, known differences and device checks.

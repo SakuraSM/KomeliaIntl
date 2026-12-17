@@ -5,7 +5,7 @@ import { AppContainer } from '../../core/di/AppContainer';
 import { LocalBookInspection, LocalLibraryKind, LocalLibraryRecord, LocalSourceFile,
   localFileSupported, localImageFile, localStableId } from '../../model/LocalContentModels';
 import { LocalSourceReader } from './LocalLibraryIndexer';
-import { localArchiveReader } from './LocalArchiveReader';
+import { localArchiveReader, readLocalRange } from './LocalArchiveReader';
 import { comicArchivePages } from './LocalArchiveIndex';
 
 const FOLDER_SELECTION = 'SystemCapability.FileManagement.UserFileService.FolderSelection';
@@ -24,7 +24,7 @@ export class LocalFilePlatform implements LocalSourceReader {
     const options = new picker.DocumentSelectOptions();
     options.maxSelectNumber = folder ? 1 : 100;
     if (folder) options.selectMode = picker.DocumentSelectMode.FOLDER;
-    else options.fileSuffixFilters = ['Books|.cbz,.zip,.epub,.pdf,.jpg,.jpeg,.png,.webp,.gif,.bmp'];
+    else options.fileSuffixFilters = ['Books|.cbz,.zip,.cb7,.cbr,.epub,.pdf,.jpg,.jpeg,.png,.webp,.gif,.bmp'];
     const uris = await view.select(options);
     const libraries: LocalLibraryRecord[] = [];
     for (let index = 0; index < uris.length; index++) {
@@ -132,6 +132,13 @@ export class LocalFilePlatform implements LocalSourceReader {
       } finally { document.releaseDocument(); }
     }
     if (localImageFile(file.displayName)) return { mediaType: 'image/*', pageCount: 1, pageEntries: [] };
+    // Comic suffixes can disguise ZIP files. Never hand a RAR or 7z stream to the ZIP reader.
+    if (/\.(cbr|cb7|cbz|zip)$/i.test(file.displayName)) {
+      const header = new Uint8Array(await readLocalRange(file.sourceUri, 0, 4));
+      if (header[0] !== 0x50 || header[1] !== 0x4b || header[2] !== 3 || header[3] !== 4) {
+        throw new Error('LOCAL_FILE_UNSUPPORTED');
+      }
+    }
     const entries = await localArchiveReader.entries(file.sourceUri);
     if (/\.epub$/i.test(file.displayName)) {
       if (!entries.some(entry => entry.name === 'META-INF/container.xml')) throw new Error('LOCAL_EPUB_PARSE_FAILED');

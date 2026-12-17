@@ -824,6 +824,12 @@ export class RdbDownloadScheduler implements DownloadScheduler {
 }
 
 export class RdbBookColorCorrectionRepository implements BookColorCorrectionRepository {
+  // The empty namespace and book pair is reserved for the device default.
+  async effective(namespace: string, bookId: string): Promise<BookColorCorrectionSettings | undefined> {
+    const override = await this.get(namespace, bookId);
+    return override ?? await this.get('', '');
+  }
+
   async get(namespace: string, bookId: string): Promise<BookColorCorrectionSettings | undefined> {
     const result = await HarmonyDatabase.query(
       'SELECT PAYLOAD FROM BOOK_COLOR_CORRECTION WHERE NAMESPACE = ? AND BOOK_ID = ? LIMIT 1',

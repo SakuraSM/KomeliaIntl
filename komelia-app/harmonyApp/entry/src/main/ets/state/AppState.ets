@@ -83,6 +83,8 @@ export class AppState {
     try {
       await AppContainer.ready();
       this.reducedMotion = await AppPreferences.getBoolean('reducedMotion');
+      AppStorage.setOrCreate('glassNavigation', await AppPreferences.getBoolean('glassNavigation'));
+      AppStorage.setOrCreate('reduceTransparency', await AppPreferences.getBoolean('reduceTransparency'));
       if (!this.localObserverStarted) {
         this.localObserverStarted = true;
         localLibraryService.observe(() => this.refreshAvailableContent().catch(() => {}));

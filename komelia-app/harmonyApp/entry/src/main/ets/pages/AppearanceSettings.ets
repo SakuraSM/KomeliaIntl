@@ -12,6 +12,8 @@ import { AppNavigationFrame } from '../components/AppNavigationFrame';
 @Entry
 @Component
 struct AppearanceSettings {
+  @StorageLink('glassNavigation') glass: boolean = false;
+  @StorageLink('reduceTransparency') opaque: boolean = false;
   @State themeIndex: number = 0;
   @State languageIndex: number = 0;
   @State cardWidth: number = KomeliaGrid.defaultCardWidth;
@@ -98,6 +100,22 @@ struct AppearanceSettings {
           this.labeledSelect($r('app.string.language'), this.languageOptions(), this.languageIndex,
             this.languageValue(), 'appearance_language_field', (index: number) => this.setLanguage(index))
           Divider().color($r('app.color.outline'))
+          Row() {
+            Text($r('app.string.glass_nav')).layoutWeight(1)
+            Toggle({ type: ToggleType.Switch, isOn: this.glass }).onChange((value: boolean) => {
+              this.glass = value;
+              AppPreferences.putBoolean('glassNavigation', value);
+            })
+          }.width('100%').padding(10)
+          if (this.glass) {
+            Row() {
+              Text($r('app.string.less_transparency')).layoutWeight(1)
+              Toggle({ type: ToggleType.Switch, isOn: this.opaque }).onChange((value: boolean) => {
+                this.opaque = value;
+                AppPreferences.putBoolean('reduceTransparency', value);
+              })
+            }.width('100%').padding(10)
+          }
           Text($r('app.string.grid_cover_minimum_size')).fontSize(16)
             .fontColor($r('app.color.on_surface')).padding({ left: 10, top: 10, bottom: 6 }).width('100%')
           Slider({ value: this.cardWidth, min: KomeliaGrid.minimumCardWidth,

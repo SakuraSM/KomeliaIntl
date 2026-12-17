@@ -1,3 +1,7 @@
+import { chapterFootnotes, epubMarkupToSpeechText } from '../domain/service/EpubReadAloudContent';
+import { ReaderNotebook } from '../components/ReaderNotebook';
+import { ReaderDisplay, ReaderDisplayOptions, ReaderStatus } from '../components/ReaderDisplay';
+import { ChapterMatch, chapterSnippet, JumpHistory, ReadingPoint } from '../model/ReaderSession';
 import { KomeliaColors } from '../core/design/KomeliaDesign';
 /*
  * Reader Kit integration follows Huawei's Apache-2.0 ReaderKit sample.
@@ -44,9 +48,22 @@ interface EpubPositionUpdate {
 @Entry
 @Component
 struct EpubReader {
+  @State displayState: ReaderDisplay = new ReaderDisplay('epub');
+  @State canReturn: boolean = false;
+  private history: JumpHistory = new JumpHistory();
+
+  onPageHide(): void {
+    this.displayState.hide().catch(() => {});
+  }
+
   @State isLoading: boolean = true;
   @State chromeVisible: boolean = true;
   @State settingsVisible: boolean = false;
+  @State searchText: string = '';
+  @State matches: ChapterMatch[] = [];
+  @State searching: boolean = false;
+  @State searched: boolean = false;
+  private searchId: number = 0;
   @State catalogVisible: boolean = false;
   @State currentChapter: string = '';
   @State catalog: bookParser.CatalogItem[] = [];
@@ -55,7 +72,26 @@ struct EpubReader {
   @State horizontalMargin: number = 16;
   @State paginated: boolean = true;
   @State nightMode: boolean = false;
-  @State keepScreenOn: boolean = false;
+  @State openFailed: boolean = false;
+  @State noteDraft: string = '';
+  @State noteQuote: string = '';
+  @State noteBusy: boolean = false;
+  @State footnotes: string[] = [];
+  @State chapterText: string = '';
+  @State notesVisible: boolean = false;
+  @State pageInfo: string = '';
+
+  onPageShow(): void {
+    this.displayState.show(this.getUIContext().getHostContext() as common.UIAbilityContext).catch(() => {});
+  }
+
+  onBackPress(): boolean {
+    if (!this.settingsVisible && !this.catalogVisible && !this.notesVisible) return false;
+    if (this.notesVisible) { this.closeNotes(); return true; }
+    this.settingsVisible = false;
+    this.closeCatalog();
+    return true;
+  }
   @State immersiveMode: boolean = false;
   @State topSpacing: number = 8;
   private pageActive: boolean = false;
@@ -66,6 +102,7 @@ struct EpubReader {
   private localPath: string = '';
   private namespace: string = '';
   private trackProgress: boolean = true;
+  @State hasPage: boolean = false;
   private currentData: readerCore.PageDataInfo | null = null;
   private handler: bookParser.BookParserHandler | null = null;
   private controller: readerCore.ReaderComponentController = new readerCore.ReaderComponentController();
@@ -103,11 +140,15 @@ struct EpubReader {
     if (this.bookId.length > 0) {
       this.prepareAndStart();
       this.scheduleHide();
+    } else {
+      this.openFailed = true;
+      this.isLoading = false;
     }
   }
 
   aboutToDisappear(): void {
     this.pageActive = false;
+    this.searchId++;
     this.applyWindowMode();
     if (this.hideTimer >= 0) clearTimeout(this.hideTimer);
     this.controller.off('pageShow');
@@ -115,16 +156,6 @@ struct EpubReader {
     this.controllerReady = false;
     this.controller.releaseBook();
     epubReadAloudService.setArticleSelected(undefined);
-    this.setKeepScreenOn(false);
-  }
-
-  private async setKeepScreenOn(enabled: boolean): Promise<void> {
-    try {
-      const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
-      const mainWindow = await context.windowStage.getMainWindow();
-      await mainWindow.setWindowKeepScreenOn(enabled);
-    } catch (_) {
-    }
   }
 
   private async applyWindowMode(): Promise<void> {
@@ -160,7 +191,6 @@ struct EpubReader {
         AppPreferences.getString('epub.margin', '16'),
         AppPreferences.getBoolean('epub.paginated', true),
         AppPreferences.getBoolean('epub.nightMode'),
-        AppPreferences.getBoolean('epub.keepScreenOn'),
         AppPreferences.getBoolean('epub.immersiveMode'),
         AppPreferences.getNumber('epub.topSpacing', 8)
       ]);
@@ -169,12 +199,10 @@ struct EpubReader {
       this.horizontalMargin = Number(readerPreferences[2]);
       this.paginated = readerPreferences[3];
       this.nightMode = readerPreferences[4];
-      this.keepScreenOn = readerPreferences[5];
-      this.immersiveMode = readerPreferences[6];
-      this.topSpacing = normalizedEpubTopSpacing(readerPreferences[7]);
+      this.immersiveMode = readerPreferences[5];
+      this.topSpacing = normalizedEpubTopSpacing(readerPreferences[6]);
       if (!this.pageActive) return;
       await this.applyWindowMode();
-      this.setKeepScreenOn(this.keepScreenOn);
       this.readerSetting.fontSize = this.fontSize;
       this.readerSetting.lineHeight = this.lineHeight;
       this.readerSetting.flipMode = this.paginated ? '1' : '0';
@@ -243,6 +271,7 @@ struct EpubReader {
         bookParser.getDefaultHandler(this.localPath),
         this.controller.init(context)
       ]);
+      if (!this.pageActive) { this.controller.releaseBook(); return; }
       this.handler = values[0];
       this.controllerReady = true;
       this.controller.registerBookParser(this.handler);
@@ -260,7 +289,7 @@ struct EpubReader {
         }
       }
     } catch (error) {
-      this.currentChapter = localizedString($r('app.string.open_epub_failed'), (error as Error).message);
+      this.openFailed = true;
     } finally {
       this.isLoading = false;
     }
@@ -269,10 +298,13 @@ struct EpubReader {
   private registerCallbacks(): void {
     this.controller.on('resourceRequest', (filePath: string): ArrayBuffer => this.loadFile(filePath));
     this.controller.on('pageShow', (data: readerCore.PageDataInfo): void => {
-      this.currentData = data;
       if (data.state === readerCore.PageState.PAGE_ON_SHOW) {
         this.isLoading = false;
         this.currentChapter = this.chapterTitleForResource(data.resourceIndex, data.pageHeaderContent);
+        this.currentData = data;
+        this.hasPage = true;
+        this.pageInfo = data.pageFooterContent || '';
+        this.canReturn = this.history.observe({ index: data.resourceIndex, dom: data.startDomPos });
         this.queuePosition(data);
       }
     });
@@ -283,7 +315,7 @@ struct EpubReader {
     const spine = (this.handler.getSpineList() || []).find(value => value.index === resourceIndex);
     if (spine !== undefined) {
       const item = this.catalog.find((candidate: bookParser.CatalogItem) =>
-        candidate.resourceFile === spine.href || candidate.idRef === spine.idRef);
+        candidate.resourceFile === spine.href || (!!candidate.idRef && candidate.idRef === spine.idRef));
       if (item !== undefined && item.catalogName.length > 0) return item.catalogName;
     }
     if (pageHeader.length > 0) return pageHeader;
@@ -352,19 +384,120 @@ struct EpubReader {
     AppPreferences.putString('epub.margin', `${this.horizontalMargin}`);
     AppPreferences.putBoolean('epub.paginated', this.paginated);
     AppPreferences.putBoolean('epub.nightMode', this.nightMode);
-    AppPreferences.putBoolean('epub.keepScreenOn', this.keepScreenOn);
     AppPreferences.putBoolean('epub.immersiveMode', this.immersiveMode);
     AppPreferences.putNumber('epub.topSpacing', this.topSpacing);
     this.applyWindowMode();
-    this.setKeepScreenOn(this.keepScreenOn);
+  }
+
+  private closeNotes(): void {
+    if (this.noteBusy) return;
+    if (this.noteDraft || this.noteQuote) {
+      this.getUIContext().showAlertDialog({
+        message: $r('app.string.reader_discard'),
+        buttons: [
+          { value: $r('app.string.cancel'), action: () => {} },
+          { value: $r('app.string.done'), action: () => {
+            this.noteDraft = '';
+            this.noteQuote = '';
+            this.notesVisible = false;
+            this.scheduleHide();
+          } }
+        ]
+      });
+      return;
+    }
+    this.notesVisible = false;
+    this.scheduleHide();
+  }
+
+  private async openNotes(): Promise<void> {
+    if (!this.handler || !this.currentData) return;
+    const index = this.currentData.resourceIndex;
+    this.footnotes = [];
+    this.chapterText = '';
+    this.notesVisible = true;
+    try {
+      const markup = await this.handler.getSpineItemContent(index);
+      if (this.notesVisible && index === this.currentData?.resourceIndex) {
+        this.chapterText = epubMarkupToSpeechText(markup);
+        this.footnotes = chapterFootnotes(markup);
+      }
+    } catch (_) {
+      this.getUIContext().getPromptAction().showToast({ message: $r('app.string.load_failed_retry') });
+    }
+  }
+
+  private async jump(point: ReadingPoint, remember: boolean = true): Promise<void> {
+    if (!this.controllerReady) return;
+    if (remember && this.currentData) {
+      this.history.record({ index: this.currentData.resourceIndex, dom: this.currentData.startDomPos });
+    }
+    try {
+      await this.controller.startPlay(point.index, point.dom);
+      this.notesVisible = false;
+      this.scheduleHide();
+    } catch (_) {
+      this.getUIContext().getPromptAction().showToast({ message: $r('app.string.load_failed_retry') });
+    }
+  }
+
+  private resetSearch(): void {
+    this.searchId++;
+    this.matches = [];
+    this.searching = false;
+    this.searched = false;
+  }
+
+  private closeCatalog(): void {
+    this.catalogVisible = false;
+    this.resetSearch();
+    this.searchText = '';
+    this.scheduleHide();
+  }
+
+  private async searchBook(): Promise<void> {
+    this.resetSearch();
+    const query = this.searchText.trim();
+    const handler = this.handler;
+    if (!query || !handler) return;
+    const id = this.searchId;
+    this.searching = true;
+    try {
+      const spine = handler.getSpineList() || [];
+      const found: ChapterMatch[] = [];
+      for (const item of spine) {
+        const markup = await handler.getSpineItemContent(item.index);
+        if (id !== this.searchId || !this.pageActive) return;
+        const snippet = chapterSnippet(epubMarkupToSpeechText(markup), query);
+        if (snippet) {
+          found.push({ index: item.index, chapter: this.chapterTitleForResource(item.index), snippet: snippet });
+        }
+      }
+      this.matches = found;
+      this.searched = true;
+    } catch (_) {
+      if (id === this.searchId && this.pageActive) {
+        this.getUIContext().getPromptAction().showToast({ message: $r('app.string.load_failed_retry') });
+      }
+    } finally {
+      if (id === this.searchId) this.searching = false;
+    }
   }
 
   private async openCatalogItem(item: bookParser.CatalogItem): Promise<void> {
     if (this.handler === null) return;
-    const spine = (this.handler.getSpineList() || []).find(value => value.href === (item.resourceFile || ''));
-    const domPos = this.handler.getDomPosByCatalogHref(item.href || '');
-    await this.controller.startPlay(spine?.index || 0, domPos);
-    this.catalogVisible = false;
+    const spine = (this.handler.getSpineList() || []).find(value => value.href === item.resourceFile || (!!item.idRef && value.idRef === item.idRef));
+    if (!spine) {
+      this.getUIContext().getPromptAction().showToast({ message: $r('app.string.load_failed_retry') });
+      return;
+    }
+    try {
+      const domPos = item.href ? this.handler.getDomPosByCatalogHref(item.href) : '';
+      await this.jump({ index: spine.index, dom: domPos });
+      this.closeCatalog();
+    } catch (_) {
+      this.getUIContext().getPromptAction().showToast({ message: $r('app.string.load_failed_retry') });
+    }
   }
 
   private async openSpeechArticle(resourceIndex: number): Promise<void> {
@@ -405,7 +538,9 @@ struct EpubReader {
 
   private scheduleHide(): void {
     if (this.hideTimer >= 0) clearTimeout(this.hideTimer);
-    this.hideTimer = setTimeout(() => this.chromeVisible = false, 2600);
+    this.hideTimer = setTimeout(() => {
+      if (!this.notesVisible && !this.settingsVisible && !this.catalogVisible) this.chromeVisible = false;
+    }, 2600);
   }
 
   private toggleChrome(): void {
@@ -419,7 +554,7 @@ struct EpubReader {
     Column({ space: 18 }) {
       Row() {
         Text($r('app.string.reading_settings')).fontSize(22).fontWeight(FontWeight.Bold).layoutWeight(1)
-        Button($r('app.string.done')).height(40).onClick(() => this.settingsVisible = false)
+        Button($r('app.string.done')).height(40).onClick(() => { this.settingsVisible = false; this.scheduleHide(); })
       }.width('100%')
       Text(localizedString($r('app.string.epub_font_size'), this.fontSize)).fontSize(15).width('100%')
       Slider({ value: this.fontSize, min: 14, max: 30, step: 1 })
@@ -453,11 +588,7 @@ struct EpubReader {
         Toggle({ type: ToggleType.Switch, isOn: this.nightMode })
           .onChange((value: boolean) => { this.nightMode = value; this.applySettings(); })
       }.width('100%')
-      Row() {
-        Text($r('app.string.keep_screen_on_while_reading')).fontSize(16).layoutWeight(1)
-        Toggle({ type: ToggleType.Switch, isOn: this.keepScreenOn })
-          .onChange((value: boolean) => { this.keepScreenOn = value; this.applySettings(); })
-      }.width('100%')
+      ReaderDisplayOptions({ displayState: this.displayState })
       Row({ space: 12 }) {
         Column({ space: 4 }) {
           Text($r('app.string.read_aloud')).fontSize(16).width('100%')
@@ -481,13 +612,15 @@ struct EpubReader {
         controller: this.controller,
         readerCallback: (error: BusinessError, controller: readerCore.ReaderComponentController) => {
           if (!error) this.controller = controller;
+          else this.openFailed = true;
         }
       })
       .width('100%').height('100%')
       .padding({ left: this.horizontalMargin, right: this.horizontalMargin, top: this.topSpacing })
+      .enabled(!this.notesVisible && !this.catalogVisible && !this.settingsVisible)
       .onClick(() => this.toggleChrome())
 
-      if (this.isLoading) {
+      if (this.isLoading && !this.openFailed) {
         Column({ space: 12 }) {
           LoadingProgress().width(38).height(38).color($r('app.color.primary'))
           Text($r('app.string.preparing_epub')).fontSize(14).fontColor($r('app.color.on_surface_variant'))
@@ -496,7 +629,17 @@ struct EpubReader {
         .backgroundColor(this.nightMode ? '#121217' : '#FAF9FE')
       }
 
-      if (this.chromeVisible && !this.settingsVisible && !this.catalogVisible) {
+      if (this.openFailed) {
+        Column({ space: 16 }) {
+          Text($r('app.string.load_failed_retry'))
+          Button($r('app.string.retry')).onClick(() => {
+            router.replaceUrl({ url: 'pages/EpubReader', params: router.getParams() })
+          })
+          Button($r('app.string.back')).onClick(() => router.back())
+        }.width('100%').height('100%').justifyContent(FlexAlign.Center).backgroundColor(KomeliaColors.surface())
+      }
+
+      if (!this.openFailed && this.chromeVisible && !this.settingsVisible && !this.catalogVisible && !this.notesVisible) {
         Column() {
           Row() {
             Button({ type: ButtonType.Circle }) {
@@ -510,10 +653,13 @@ struct EpubReader {
           .backgroundColor(KomeliaColors.surfaceHigh())
           Blank()
           Row() {
-            Button($r('app.string.catalog')).height(44).backgroundColor(Color.Transparent)
+            Button($r('app.string.catalog')).height(44).backgroundColor(Color.Transparent).fontColor($r('app.color.primary'))
               .onClick(() => this.catalogVisible = true)
             Blank()
-            Button($r('app.string.reading_settings')).height(44).backgroundColor(Color.Transparent)
+            Button($r('app.string.reader_notes')).height(44).enabled(this.hasPage && this.namespace.length > 0)
+              .onClick(() => this.openNotes())
+            Blank()
+            Button($r('app.string.reading_settings')).height(44).backgroundColor(Color.Transparent).fontColor($r('app.color.primary'))
               .onClick(() => this.settingsVisible = true)
           }
           .width('calc(100% - 24vp)').height(60).padding({ left: 10, right: 10 }).margin({ bottom: 14 })
@@ -522,31 +668,86 @@ struct EpubReader {
         }.width('100%').height('100%')
       }
 
+      if (!this.settingsVisible && !this.catalogVisible && !this.notesVisible && !this.openFailed && !this.isLoading) {
+        if (!this.chromeVisible && this.displayState.status) {
+          ReaderStatus({ title: this.pageInfo + '  ' + this.currentChapter }).align(Alignment.Bottom)
+        }
+        if (this.canReturn) {
+          Row({ space: 6 }) {
+            Button($r('app.string.reader_return')).onClick(() => {
+              const point = this.history.target();
+              this.history.clear();
+              this.canReturn = false;
+              if (point) this.jump(point, false);
+            })
+            Button('×').accessibilityText($r('app.string.reader_dismiss')).onClick(() => {
+              this.history.clear();
+              this.canReturn = false;
+            })
+          }.align(Alignment.Bottom).margin({ bottom: this.chromeVisible ? 92 : 28 })
+        }
+      }
       if (this.catalogVisible) {
         Column() {
           Row() {
             Text($r('app.string.catalog')).fontSize(22).fontWeight(FontWeight.Bold).layoutWeight(1)
-            Button($r('app.string.done')).height(40).onClick(() => this.catalogVisible = false)
+            Button($r('app.string.done')).height(40).onClick(() => this.closeCatalog())
           }.height(56).width('100%').padding({ left: 16, right: 16 })
+          Search({ value: this.searchText, placeholder: $r('app.string.search') })
+            .onChange((value: string) => { this.searchText = value; this.resetSearch(); })
+            .onSubmit(() => this.searchBook()).searchButton($r('app.string.search'))
+          if (this.searching) {
+            LoadingProgress().width(32).height(32)
+          } else if (this.searched && this.matches.length === 0) {
+            Text($r('app.string.no_match_results'))
+          }
           List() {
-            ForEach(this.catalog, (item: bookParser.CatalogItem) => {
-              ListItem() {
-                Text(item.catalogName || localizedString($r('app.string.unnamed_chapter')))
-                  .fontSize(15).maxLines(2).width('100%').padding({ left: 16, right: 16, top: 12, bottom: 12 })
-              }.onClick(() => this.openCatalogItem(item))
-            })
+            if (this.searched) {
+              ForEach(this.matches, (match: ChapterMatch) => {
+                ListItem() {
+                  Column({ space: 6 }) {
+                    Text(match.chapter).fontColor($r('app.color.primary')).width('100%')
+                    Text(match.snippet).fontSize(14).width('100%')
+                  }.width('100%').padding(14)
+                }.onClick(() => {
+                  this.jump({ index: match.index, dom: '' });
+                  this.closeCatalog();
+                })
+              })
+            } else if (!this.searching) {
+              ForEach(this.catalog, (item: bookParser.CatalogItem) => {
+                ListItem() {
+                  Text(item.catalogName || localizedString($r('app.string.unnamed_chapter')))
+                    .fontColor(item.catalogName === this.currentChapter ? $r('app.color.primary') : $r('app.color.on_surface'))
+                    .fontSize(15).maxLines(2).width('100%')
+                    .padding({ left: 16 + Math.min(5, Math.max(0, item.catalogLevel || 0)) * 12, right: 16, top: 12, bottom: 12 })
+                }.onClick(() => this.openCatalogItem(item))
+              })
+            }
           }.layoutWeight(1).width('100%')
         }
         .width('100%').height('70%').backgroundColor(KomeliaColors.surfaceHigh())
         .borderRadius({ topLeft: 24, topRight: 24 })
       }
 
+      if (this.notesVisible) {
+        ReaderNotebook({ namespace: this.namespace, bookId: this.bookId, chapter: this.currentChapter,
+          point: { index: this.currentData?.resourceIndex ?? 0, dom: this.currentData?.startDomPos ?? '' },
+          footnotes: this.footnotes, chapterText: this.chapterText, draft: $noteDraft, quote: $noteQuote, pending: $noteBusy,
+          close: () => this.closeNotes(),
+          jump: (point: ReadingPoint) => { this.jump(point); }
+        })
+      }
       if (this.settingsVisible) {
         this.settingsSheet()
       }
     }
     .width('100%').height('100%').backgroundColor(this.nightMode ? '#121217' : '#FAF9FE')
+    .focusable(true).defaultFocus(true)
+    .onKeyEvent((event: KeyEvent) => this.controllerReady && !this.catalogVisible && !this.settingsVisible &&
+      !this.notesVisible && this.displayState.handleKey(event, (next: boolean) => this.controller.flipPage(next)))
     .onAreaChange((_, area) => {
+      if (this.notesVisible || this.catalogVisible) return;
       this.viewportWidthVp = Number(area.width);
       this.viewportHeightVp = Number(area.height);
       if (this.syncViewportMetrics() && this.controllerReady) {

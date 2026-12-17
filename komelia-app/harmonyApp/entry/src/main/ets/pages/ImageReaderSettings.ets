@@ -1,3 +1,4 @@
+import { ReaderDisplay, ReaderDisplayOptions } from '../components/ReaderDisplay';
 import { KomeliaColors } from '../core/design/KomeliaDesign';
 import { AppNavigationFrame } from '../components/AppNavigationFrame';
 import { router } from '@kit.ArkUI';
@@ -20,6 +21,7 @@ import { AppState } from '../state/AppState';
 @Entry
 @Component
 struct ImageReaderSettings {
+  @State displayState: ReaderDisplay = new ReaderDisplay('image');
   @State readerType: ImageReaderType = ImageReaderType.PAGED;
   @State pagedDirection: PagedReadingDirection = PagedReadingDirection.LEFT_TO_RIGHT;
   @State continuousDirection: ContinuousReadingDirection = ContinuousReadingDirection.TOP_TO_BOTTOM;
@@ -41,6 +43,7 @@ struct ImageReaderSettings {
   @State aiModelAvailable: boolean = false;
 
   aboutToAppear(): void {
+    this.displayState.load().catch(() => {});
     this.restore();
   }
 
@@ -148,6 +151,10 @@ struct ImageReaderSettings {
         }.height(64).width('100%')
 
         Column({ space: 10 }) {
+          ReaderDisplayOptions({ displayState: this.displayState })
+          Button($r('app.string.reader_color_global')).onClick(() => {
+            router.pushUrl({ url: 'pages/ColorCorrection', params: { globalDefault: true } })
+          })
           this.sectionLabel($r('app.string.reader_type'))
           Flex({ wrap: FlexWrap.Wrap }) {
             this.optionButton($r('app.string.paginated'), () => this.readerType === ImageReaderType.PAGED,

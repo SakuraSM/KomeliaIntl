@@ -77,3 +77,21 @@ test('guarded progress writes cannot restart paused or cancelled downloads', () 
     SELECT PHASE, COMPLETED_BYTES, BYTES_PER_SECOND FROM DOWNLOAD_JOB;`);
   assert.deepEqual(rows[0], { PHASE: 'Paused', COMPLETED_BYTES: 0, BYTES_PER_SECOND: 0 });
 });
+
+test('v11 notes isolate accounts and books across edits and deletion without touching progress', () => {
+  const schema = source('data/local/HarmonyDatabase.ets').match(/'(CREATE TABLE IF NOT EXISTS READER_NOTE [^']+)'/)[1];
+  const repository = source('data/repository/ReaderNotes.ets');
+  const put = repository.match(/'(INSERT OR REPLACE INTO READER_NOTE [^']+)'/)[1];
+  const remove = repository.match(/'(DELETE FROM READER_NOTE [^']+)'/)[1];
+  function bind(sql, ...args) {
+    return sql.replaceAll('?', () => "'" + args.shift() + "'");
+  }
+  const rows = sqlite(`${local}; ${progress}; ${schema}; ${schema};
+    ${bind(put, 'A', 'same', 1, 'original')};
+    ${bind(put, 'A', 'same', 1, 'edited')};
+    ${bind(put, 'B', 'same', 1, 'other')};
+    ${bind(put, 'A', 'book2', 1, 'deleted')};
+    ${bind(remove, 'A', 'book2', 1)};
+    SELECT PAYLOAD, (SELECT COUNT(*) FROM PROGRESS_OUTBOX) AS pending FROM READER_NOTE ORDER BY NAMESPACE;`);
+  assert.deepEqual(rows, [{ PAYLOAD: 'edited', pending: 1 }, { PAYLOAD: 'other', pending: 1 }]);
+});

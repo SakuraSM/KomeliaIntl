@@ -1,8 +1,9 @@
+import { moveBook, sameBooks } from '../model/ReadListOrder';
 import { KomeliaColors } from '../core/design/KomeliaDesign';
 import { AppNavigationFrame } from '../components/AppNavigationFrame';
 import { router } from '@kit.ArkUI';
 import { requiredRouteId } from '../core/navigation/RouteParams';
-import { LoadingState } from '../components/CommonUi';
+import { ErrorState, LoadingState } from '../components/CommonUi';
 import { localizedString } from '../core/i18n/LocalizedResources';
 import { KomgaReadList } from '../model/KomgaModels';
 import { komgaClient } from '../network/KomgaClient';
@@ -18,9 +19,14 @@ struct ReadListEdit {
   @State summary: string = '';
   @State ordered: boolean = true;
   @State bookIds: string[] = [];
+  @State failed: boolean = false;
   @State loading: boolean = false;
   @State saving: boolean = false;
   @State message: string = '';
+  private original?: KomgaReadList;
+  @State labels: Map<string, string> = new Map<string, string>();
+  @State ordering: boolean = false;
+  @State loadingOrder: boolean = false;
   private readListId: string = '';
 
   aboutToAppear(): void {
@@ -30,22 +36,55 @@ struct ReadListEdit {
   }
 
   private async load(): Promise<void> {
+    this.failed = false;
     this.loading = true;
     this.message = '';
     try {
       const value: KomgaReadList = await komgaClient.getReadList(this.readListId);
+      if (value.filtered) {
+        this.failed = true;
+        this.message = localizedString($r('app.string.list_conflict'));
+        return;
+      }
+      this.original = value;
       this.name = value.name;
       this.summary = value.summary;
       this.ordered = value.ordered;
       this.bookIds = value.bookIds;
     } catch (error) {
-      this.message = (error as Error).message;
+      this.failed = true;
+      this.message = (error as Error).message || localizedString($r('app.string.read_list_load_failed'));
     } finally {
       this.loading = false;
     }
   }
 
+  private async showOrder(): Promise<void> {
+    if (this.loadingOrder || this.ordering || this.saving) return;
+    this.loadingOrder = true;
+    this.message = '';
+    try {
+      const names = new Map<string, string>();
+      for (let page = 0; page < Math.ceil(this.bookIds.length / 100); page++) {
+        const result = await komgaClient.getReadListBooks(this.readListId, page, 100);
+        result.content.forEach(book => { names.set(book.id, book.metadata?.title || book.name); });
+        if (result.last) break;
+      }
+      if (!this.bookIds.every((id: string) => names.has(id))) {
+        this.message = localizedString($r('app.string.list_conflict'));
+        return;
+      }
+      this.labels = names;
+      this.ordering = true;
+    } catch (_) {
+      this.message = localizedString($r('app.string.load_failed_retry'));
+    } finally {
+      this.loadingOrder = false;
+    }
+  }
+
   private async save(): Promise<void> {
+    if (this.failed || this.loading || this.saving) return;
     const name = this.name.trim();
     if (name.length === 0) {
       this.message = localizedString($r('app.string.name_required'));
@@ -55,6 +94,20 @@ struct ReadListEdit {
     this.message = '';
     try {
       if (this.readListId.length > 0) {
+        const prior = this.original;
+        if (!prior || prior.filtered) { this.saving = false; return; }
+        if (this.name === prior.name && this.summary === prior.summary && this.ordered === prior.ordered &&
+          sameBooks(prior.bookIds, this.bookIds)) {
+          router.back();
+          return;
+        }
+        const latest = await komgaClient.getReadList(this.readListId);
+        if (latest.filtered || latest.lastModifiedDate !== prior.lastModifiedDate ||
+          !sameBooks(latest.bookIds, prior.bookIds)) {
+          this.message = localizedString($r('app.string.list_conflict'));
+          this.saving = false;
+          return;
+        }
         await komgaClient.updateReadList(this.readListId, {
           name: name, summary: this.summary.trim(), ordered: this.ordered, bookIds: this.bookIds
         });
@@ -80,11 +133,13 @@ struct ReadListEdit {
         Text(this.readListId.length > 0 ? $r('app.string.edit_read_list') :
           $r('app.string.create_read_list')).fontSize(22).fontWeight(FontWeight.Bold).layoutWeight(1)
         Button(this.saving ? $r('app.string.saving') : $r('app.string.save_changes'))
-          .height(44).enabled(!this.loading && !this.saving).onClick(() => this.save())
+          .height(44).enabled(!this.failed && !this.loading && !this.loadingOrder && !this.saving).onClick(() => this.save())
       }.height(64).width('100%')
 
       if (this.loading) {
         LoadingState()
+      } else if (this.failed) {
+        ErrorState(this.message, () => this.load())
       } else {
         Scroll() {
           Column({ space: 14 }) {
@@ -107,6 +162,26 @@ struct ReadListEdit {
             if (this.readListId.length > 0) {
               Text(localizedString($r('app.string.read_list_preserves_books'), this.bookIds.length))
                 .fontSize(13).fontColor($r('app.color.on_surface_variant')).width('100%')
+            }
+            if (this.ordered && this.bookIds.length > 1) {
+              if (!this.ordering) {
+                Button($r('app.string.list_order')).enabled(!this.loadingOrder && !this.saving)
+                  .onClick(() => this.showOrder())
+              } else {
+                List({ space: 6 }) {
+                  ForEach(this.bookIds, (id: string, index: number) => {
+                    ListItem() {
+                      Row({ space: 6 }) {
+                        Text(this.labels.get(id) || '').layoutWeight(1).maxLines(2)
+                        Button('↑').accessibilityText($r('app.string.move_up')).enabled(index > 0)
+                          .onClick(() => { this.bookIds = moveBook(this.bookIds, index, index - 1); })
+                        Button('↓').accessibilityText($r('app.string.move_down')).enabled(index < this.bookIds.length - 1)
+                          .onClick(() => { this.bookIds = moveBook(this.bookIds, index, index + 1); })
+                      }.width('100%')
+                    }
+                  }, (id: string, index: number) => index.toString() + ':' + id)
+                }.height(280).width('100%').enabled(!this.saving)
+              }
             }
             if (this.message.length > 0) {
               Text(this.message).fontSize(13).fontColor($r('app.color.error')).width('100%')

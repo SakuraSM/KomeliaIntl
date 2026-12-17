@@ -81,7 +81,7 @@ export function localBookId(libraryId: string, relativePath: string): string {
 }
 
 export function localFileSupported(name: string): boolean {
-  return /\.(cbz|zip|epub|pdf|jpe?g|png|webp|gif|bmp)$/i.test(name);
+  return /\.(cbz|zip|cb7|cbr|epub|pdf|jpe?g|png|webp|gif|bmp)$/i.test(name);
 }
 
 export function localImageFile(name: string): boolean { return /\.(jpe?g|png|webp|gif|bmp)$/i.test(name); }

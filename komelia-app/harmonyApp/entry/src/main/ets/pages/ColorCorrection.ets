@@ -20,6 +20,7 @@ import {
 } from '../model/ColorCorrectionModels';
 
 interface ColorCorrectionParams {
+  globalDefault?: boolean;
   namespace: string;
   bookId: string;
   page: number;
@@ -97,12 +98,21 @@ struct ColorCorrection {
   @State loading: boolean = true;
   @State saving: boolean = false;
   @State errorMessage: string = '';
+  @State globalDefault: boolean = false;
+  @State inherit: boolean = false;
+  @State disabled: boolean = false;
+  private defaultJson: string = '';
   private namespace: string = '';
   private bookId: string = '';
   private page: number = 0;
 
   aboutToAppear(): void {
     const params = router.getParams() as ColorCorrectionParams | undefined;
+    this.globalDefault = params?.globalDefault === true;
+    if (this.globalDefault) {
+      this.restore();
+      return;
+    }
     this.namespace = requiredRouteId(params?.namespace);
     this.bookId = requiredRouteId(params?.bookId);
     this.page = Math.max(0, params?.page || 0);
@@ -112,7 +122,11 @@ struct ColorCorrection {
   private async restore(): Promise<void> {
     try {
       const saved = await bookColorCorrectionRepository.get(this.namespace, this.bookId);
-      this.settingsJson = JSON.stringify(saved || defaultBookColorCorrection());
+      const fallback = this.globalDefault ? saved : await bookColorCorrectionRepository.get('', '');
+      this.defaultJson = JSON.stringify(fallback ?? defaultBookColorCorrection());
+      this.inherit = !this.globalDefault && !saved;
+      this.disabled = saved !== undefined && !colorCorrectionIsActive(saved);
+      this.settingsJson = saved ? JSON.stringify(saved) : this.defaultJson;
     } catch (error) {
       this.errorMessage = (error as Error).message;
     } finally {
@@ -225,10 +239,13 @@ struct ColorCorrection {
 
   private async saveAndExit(): Promise<void> {
     if (this.saving) return;
+    if (this.loading || !this.defaultJson) { router.back(); return; }
     this.saving = true;
     try {
       const settings = this.settings();
-      if (colorCorrectionIsActive(settings)) {
+      if (this.disabled && !this.globalDefault) {
+        await bookColorCorrectionRepository.save(this.namespace, this.bookId, defaultBookColorCorrection());
+      } else if (!this.inherit && (!this.globalDefault || colorCorrectionIsActive(settings))) {
         await bookColorCorrectionRepository.save(this.namespace, this.bookId, settings);
       } else {
         await bookColorCorrectionRepository.delete(this.namespace, this.bookId);
@@ -380,7 +397,7 @@ struct ColorCorrection {
         Button({ type: ButtonType.Circle }) { Image($r('app.media.navigation_back')).width(24).height(24).fillColor($r('app.color.on_surface')) }.width(48).height(48).fontColor($r('app.color.on_surface'))
           .backgroundColor(Color.Transparent).onClick(() => this.saveAndExit())
           .accessibilityText($r('app.string.back'))
-        Text($r('app.string.color_correction')).fontSize(22).fontWeight(FontWeight.Bold)
+        Text(this.globalDefault ? $r('app.string.reader_color_global') : $r('app.string.color_correction')).fontSize(22).fontWeight(FontWeight.Bold)
           .fontColor($r('app.color.on_surface')).layoutWeight(1)
         Button(this.saving ? $r('app.string.saving') : $r('app.string.done')).height(44).borderRadius(14)
           .enabled(!this.saving).backgroundColor($r('app.color.primary_container'))
@@ -392,34 +409,48 @@ struct ColorCorrection {
       } else {
         Scroll() {
           Column({ space: 16 }) {
-            Text($r('app.string.color_correction_preview')).fontSize(14).fontWeight(FontWeight.Bold)
-              .fontColor($r('app.color.on_surface_variant')).width('100%')
-            ForEach([this.previewRevision], (_revision: number) => {
-              ColorCorrectionPreview({ namespace: this.namespace, bookId: this.bookId, page: this.page,
-                settingsJson: this.settingsJson, revision: this.previewRevision })
-            }, (revision: number) => `${revision}`)
-
-            Row({ space: 8 }) {
-              Button($r('app.string.color_correction_curves')).height(44).layoutWeight(1).borderRadius(14)
-                .fontColor(this.settings().type === ColorCorrectionType.COLOR_CURVES ?
-                  $r('app.color.primary') : $r('app.color.on_surface_variant'))
-                .backgroundColor(this.settings().type === ColorCorrectionType.COLOR_CURVES ?
-                  $r('app.color.primary_container') : KomeliaColors.surfaceContainer())
-                .onClick(() => this.setType(ColorCorrectionType.COLOR_CURVES))
-              Button($r('app.string.color_correction_levels')).height(44).layoutWeight(1).borderRadius(14)
-                .fontColor(this.settings().type === ColorCorrectionType.COLOR_LEVELS ?
-                  $r('app.color.primary') : $r('app.color.on_surface_variant'))
-                .backgroundColor(this.settings().type === ColorCorrectionType.COLOR_LEVELS ?
-                  $r('app.color.primary_container') : KomeliaColors.surfaceContainer())
-                .onClick(() => this.setType(ColorCorrectionType.COLOR_LEVELS))
-            }.width('100%')
-
-            Column() {
-              if (this.settings().type === ColorCorrectionType.COLOR_CURVES) this.curvesEditor()
-              else this.levelsEditor()
+            if (!this.globalDefault) {
+              Flex({ wrap: FlexWrap.Wrap }) {
+                this.option($r('app.string.reader_color_inherit'), this.inherit, () => {
+                  this.inherit = true; this.disabled = false; this.previewRevision++;
+                })
+                this.option($r('app.string.reader_color_off'), this.disabled, () => {
+                  this.inherit = false; this.disabled = true; this.previewRevision++;
+                })
+                this.option($r('app.string.reader_color_custom'), !this.inherit && !this.disabled, () => {
+                  this.inherit = false; this.disabled = false; this.previewRevision++;
+                })
+              }
+              ForEach([this.previewRevision], (_revision: number) => {
+                ColorCorrectionPreview({ namespace: this.namespace, bookId: this.bookId, page: this.page,
+                  settingsJson: this.inherit ? this.defaultJson : this.disabled ?
+                    JSON.stringify(defaultBookColorCorrection()) : this.settingsJson, revision: this.previewRevision })
+              }, (revision: number) => `${revision}`)
             }
-            .padding(16).width('100%').backgroundColor(KomeliaColors.surfaceHigh())
-            .border({ width: 1, color: $r('app.color.outline') }).borderRadius(16)
+
+            if (!this.inherit && !this.disabled) {
+              Row({ space: 8 }) {
+                Button($r('app.string.color_correction_curves')).height(44).layoutWeight(1).borderRadius(14)
+                  .fontColor(this.settings().type === ColorCorrectionType.COLOR_CURVES ?
+                    $r('app.color.primary') : $r('app.color.on_surface_variant'))
+                  .backgroundColor(this.settings().type === ColorCorrectionType.COLOR_CURVES ?
+                    $r('app.color.primary_container') : KomeliaColors.surfaceContainer())
+                  .onClick(() => this.setType(ColorCorrectionType.COLOR_CURVES))
+                Button($r('app.string.color_correction_levels')).height(44).layoutWeight(1).borderRadius(14)
+                  .fontColor(this.settings().type === ColorCorrectionType.COLOR_LEVELS ?
+                    $r('app.color.primary') : $r('app.color.on_surface_variant'))
+                  .backgroundColor(this.settings().type === ColorCorrectionType.COLOR_LEVELS ?
+                    $r('app.color.primary_container') : KomeliaColors.surfaceContainer())
+                  .onClick(() => this.setType(ColorCorrectionType.COLOR_LEVELS))
+              }.width('100%')
+
+              Column() {
+                if (this.settings().type === ColorCorrectionType.COLOR_CURVES) this.curvesEditor()
+                else this.levelsEditor()
+              }
+              .padding(16).width('100%').backgroundColor(KomeliaColors.surfaceHigh())
+              .border({ width: 1, color: $r('app.color.outline') }).borderRadius(16)
+            }
 
             if (this.errorMessage.length > 0) {
               Text(this.errorMessage).fontSize(13).fontColor($r('app.color.error')).width('100%')

@@ -88,3 +88,26 @@ export function markParagraph(text: string, index: number, paragraph: number, no
   if (cursor < text.length) spans.push({ value: text.slice(cursor), style: -1, created: 0 });
   return spans;
 }
+
+// Only the latest navigation target may advance progress. Prefetched pages can
+// finish before navigation, and each half of a spread renders independently.
+export class ReaderProgressGate {
+  private ready: Set<number> = new Set<number>();
+  private pending: number[] = [];
+
+  rendered(page: number, success: boolean): void {
+    if (success) this.ready.add(page);
+    else this.ready.delete(page);
+  }
+
+  select(pages: number[]): void {
+    this.pending = pages;
+  }
+
+  take(): number[] {
+    if (!this.pending.length || !this.pending.every((page: number) => this.ready.has(page))) return [];
+    const result = this.pending;
+    this.pending = [];
+    return result;
+  }
+}

@@ -1,5 +1,7 @@
 {
   "string": [
+    {"name":"reader_bad_crc","value":"Page checksum mismatch. Check the original comic file."},
+    {"name":"reader_bad_archive","value":"Incomplete or damaged comic page."},
     {"name":"reader_footnotes","value":"Chapter notes"},
     {"name":"list_conflict","value":"The list changed. Go back and reopen it before editing."},
     {"name":"list_order","value":"Reorder books"},
@@ -378,9 +380,9 @@
     ,{ "name": "downloaded", "value": "Available offline" }
     ,{ "name": "downloading", "value": "Downloading…" }
     ,{ "name": "download_failed_retry", "value": "Retry: %s" }
-    ,{ "name": "emulator_epub_unavailable", "value": "EPUB is unavailable in the emulator" }
-    ,{ "name": "emulator_epub_message", "value": "The HarmonyOS emulator does not provide Reader Kit. Images, comics, and PDF remain available; connect a HarmonyOS 6 device to read EPUB." }
-    ,{ "name": "offline_epub_message", "value": "Downloaded EPUB files can be read offline on a HarmonyOS 6 device." }
+    ,{ "name": "emulator_epub_unavailable", "value": "EPUB unavailable on this device" }
+    ,{ "name": "emulator_epub_message", "value": "Reader Kit is unavailable. Use a HarmonyOS device with Reader Kit for EPUB. Images, comics and PDF remain available." }
+    ,{ "name": "offline_epub_message", "value": "Open downloaded EPUB files on a HarmonyOS device with Reader Kit." }
     ,{ "name": "got_it", "value": "Got it" }
     ,{ "name": "read", "value": "Read" }
     ,{ "name": "volume_page_summary", "value": "Volume %s · %d pages" }

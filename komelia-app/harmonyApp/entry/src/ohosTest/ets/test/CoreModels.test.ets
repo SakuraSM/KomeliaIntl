@@ -1270,6 +1270,19 @@ export default function coreModelsTest(): void {
       expect(removal.kavita?.metadataUpdate.library?.['library-7']).assertEqual(null);
     });
 
+    it('drops a failed image after the last consumer releases it so retry can reload', 0, async () => {
+      const disposed: string[] = [];
+      const cache = new RetainedAsyncLruCache<string>(2, (value: string): void => { disposed.push(value); });
+      const value = await cache.acquire('key', () => Promise.resolve('first'));
+      cache.acquireCached('key');
+      cache.release('key', value, true);
+      expect(disposed.length).assertEqual(0);
+      cache.release('key', value);
+      expect(disposed.join(',')).assertEqual('first');
+      expect(cache.weight()).assertEqual(0);
+      expect(await cache.acquire('key', () => Promise.resolve('second'))).assertEqual('second');
+      cache.release('key', 'second');
+    });
     it('orders and updates Android-compatible default providers', 0, () => {
       const config = JSON.parse('{"metadataProviders":{"nameMatchingMode":"EXACT",' +
         '"malClientId":"mal-id","comicVineClientId":"comic-id","defaultProviders":{' +

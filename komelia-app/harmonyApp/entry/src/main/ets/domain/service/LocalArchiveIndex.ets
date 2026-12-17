@@ -4,7 +4,7 @@ export const LOCAL_ARCHIVE_ENTRY_LIMIT = 32 * 1024 * 1024;
 export const LOCAL_ARCHIVE_DIRECTORY_LIMIT = 8 * 1024 * 1024;
 export interface ZipDirectoryLocation { offset: number; size: number; count: number; }
 export interface LocalZipEntry {
-  name: string; method: number; compressedSize: number; size: number; offset: number; crc: number;
+  name: string; method: number; compressedSize: number; size: number; offset: number; crc: number; directoryOffset: number;
 }
 
 export function safeArchivePath(name: string): boolean {
@@ -65,7 +65,7 @@ export function parseZipDirectory(bytes: ArrayBuffer, count: number, directoryOf
     }
     names.add(name);
     if (!name.endsWith('/')) entries.push({ name: name, method: method, compressedSize: compressedSize,
-      size: size, offset: start, crc: view.getUint32(offset + 16, true) });
+      size: size, offset: start, directoryOffset: directoryOffset, crc: view.getUint32(offset + 16, true) });
     offset += recordSize;
   }
   if (offset !== bytes.byteLength) throw new Error('LOCAL_INVALID_ZIP');

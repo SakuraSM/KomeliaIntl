@@ -1,3 +1,4 @@
+import { openReaderPage } from '../core/navigation/ReaderNavigation';
 import { KomeliaColors, KomeliaDetailCover, KomeliaDetailMetadata, KomeliaLayout,
   WindowClass } from '../core/design/KomeliaDesign';
 import { AppNavigationFrame } from '../components/AppNavigationFrame';
@@ -12,7 +13,6 @@ import { requiredRouteId } from '../core/navigation/RouteParams';
 import { namespaceOf } from '../data/local/DatabaseModels';
 import { catalogRepository, offlineRepository } from '../data/repository/DefaultRepositories';
 import { offlineDownloadService } from '../domain/service/OfflineDownloadService';
-import { ReaderCapabilities } from '../domain/service/ReaderCapabilities';
 import { readerEngine } from '../domain/service/ReaderEngine';
 import { authorRoleResource, bookMediaTypeLabel, bookReadingSummary, BookAuthorGroup, groupBookAuthors,
   isLocalDownloadOutdated } from '../model/BookPresentation';
@@ -95,24 +95,12 @@ struct BookDetail {
   private openReader(trackProgress: boolean = true): void {
     const mediaType = (this.book?.media?.mediaType || '').toLowerCase();
     const isEpub = mediaType.includes('epub');
-    if (isEpub && !ReaderCapabilities.nativeEpubAvailable()) {
-      this.getUIContext().showAlertDialog({
-        title: $r('app.string.emulator_epub_unavailable'),
-        message: $r('app.string.emulator_epub_message'),
-        buttons: [{ value: $r('app.string.got_it'), action: () => {} }]
-      });
-      return;
-    }
-    const target = isEpub ? 'pages/EpubReader' : 'pages/ImageReader';
-    router.pushUrl({
-      url: target,
-      params: {
-        bookId: this.bookId,
-        initialPage: Math.max(0, (this.book?.readProgress?.page || 1) - 1),
-        trackProgress: trackProgress,
-        bookTitle: this.book?.metadata?.title || this.book?.name || '',
-        seriesTitle: this.book?.seriesTitle || ''
-      }
+    openReaderPage(this.getUIContext(), isEpub, {
+      bookId: this.bookId,
+      initialPage: Math.max(0, (this.book?.readProgress?.page || 1) - 1),
+      trackProgress: trackProgress,
+      bookTitle: this.book?.metadata?.title || this.book?.name || '',
+      seriesTitle: this.book?.seriesTitle || ''
     });
   }
 

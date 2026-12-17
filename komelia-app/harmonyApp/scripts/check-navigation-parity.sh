@@ -23,6 +23,12 @@ if ! grep -Fq 'primaryNavigationDecision(this.selectedDestination, destination, 
   failed=1
 fi
 
+# Only a retry from inside the already loaded native reader may bypass the entry guard.
+if grep -Rn --include='*.ets' --exclude='EpubReader.ets' 'pages/EpubReader' "${pages_dir}"; then
+  echo "Use openReaderPage before loading the Reader Kit module." >&2
+  failed=1
+fi
+
 while IFS= read -r page; do
   if ! grep -q "accessibilityText(\$r('app.string.back'))" "${page}"; then
     echo "Back navigation is missing an accessibility label: $(basename "${page}")" >&2

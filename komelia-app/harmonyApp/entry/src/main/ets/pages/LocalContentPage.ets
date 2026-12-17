@@ -1,3 +1,4 @@
+import { openReaderPage } from '../core/navigation/ReaderNavigation';
 import { router } from '@kit.ArkUI';
 import { AppState } from '../state/AppState';
 import { AvailableBook, AvailableBookSource, LocalBookSort, availableBookKey, availableBookPage,
@@ -88,9 +89,11 @@ export struct LocalContentPage {
       router.pushUrl({ url: bookDetailPage(value.book.oneshot, value.book.id), params: { bookId: value.book.id } });
     } else {
       // A completed offline copy remains readable even if its catalog detail was never cached.
-      router.pushUrl({ url: value.book.media.mediaType === 'application/epub+zip' ? 'pages/EpubReader' : 'pages/ImageReader',
-        params: { bookId: value.book.id, bookTitle: value.book.metadata.title, seriesTitle: value.book.seriesTitle,
-          initialPage: Math.max(0, (value.book.readProgress?.page || 1) - 1) } });
+      openReaderPage(this.getUIContext(), value.book.media.mediaType === 'application/epub+zip', {
+        bookId: value.book.id, bookTitle: value.book.metadata.title,
+        seriesTitle: value.book.seriesTitle,
+        initialPage: Math.max(0, (value.book.readProgress?.page || 1) - 1)
+      }, true);
     }
   }
 

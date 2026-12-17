@@ -1,3 +1,4 @@
+import { openReaderPage } from '../core/navigation/ReaderNavigation';
 import { router } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
 import { AppNavigationFrame } from '../components/AppNavigationFrame';
@@ -12,7 +13,6 @@ import { namespaceOf } from '../data/local/DatabaseModels';
 import { catalogRepository, offlineRepository } from '../data/repository/DefaultRepositories';
 import { offlineDownloadService } from '../domain/service/OfflineDownloadService';
 import { hasStoredKomfConfiguration } from '../domain/service/KomfSession';
-import { ReaderCapabilities } from '../domain/service/ReaderCapabilities';
 import { readerEngine } from '../domain/service/ReaderEngine';
 import { authorRoleResource, bookMediaTypeLabel, bookReadingSummary, BookAuthorGroup, groupBookAuthors,
   isLocalDownloadOutdated } from '../model/BookPresentation';
@@ -110,23 +110,12 @@ struct OneshotDetail {
   private openReader(trackProgress: boolean = true): void {
     const mediaType = (this.book?.media?.mediaType || '').toLowerCase();
     const isEpub = mediaType.includes('epub');
-    if (isEpub && !ReaderCapabilities.nativeEpubAvailable()) {
-      this.getUIContext().showAlertDialog({
-        title: $r('app.string.emulator_epub_unavailable'),
-        message: $r('app.string.emulator_epub_message'),
-        buttons: [{ value: $r('app.string.got_it'), action: () => {} }]
-      });
-      return;
-    }
-    router.pushUrl({
-      url: isEpub ? 'pages/EpubReader' : 'pages/ImageReader',
-      params: {
-        bookId: this.bookId,
-        initialPage: Math.max(0, (this.book?.readProgress?.page || 1) - 1),
-        trackProgress: trackProgress,
-        bookTitle: this.book?.metadata?.title || this.book?.name || '',
-        seriesTitle: this.series?.metadata?.title || this.series?.name || ''
-      }
+    openReaderPage(this.getUIContext(), isEpub, {
+      bookId: this.bookId,
+      initialPage: Math.max(0, (this.book?.readProgress?.page || 1) - 1),
+      trackProgress: trackProgress,
+      bookTitle: this.book?.metadata?.title || this.book?.name || '',
+      seriesTitle: this.series?.metadata?.title || this.series?.name || ''
     });
   }
 

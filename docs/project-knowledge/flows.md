@@ -219,3 +219,9 @@ Risk points: merged code described as released, stale About version, wrong repos
 Risk points: persisted enum changes, sampling an ancestor containing the same effect, empty toolbar subcomposition, capture-layer churn between consecutive gestures, Web popup accessibility regressions, and confusing emulator frame statistics with physical-device acceptance. See [the appearance verification report](../verification/liquid-glass-20261022.md).
 
 First-party dialogs, menus, sheets and tooltips use the same `HazeInput.Sources` material as their owning content. Native dialog and popup primitives retain focus and dismissal ownership. Do not replace source input with a current-window backdrop for cross-window overlays. The pinned Haze [dialog contract](https://chrisbanes.github.io/haze/2.0.1/core-concepts/#dialogs) describes this boundary. Keep reduced transparency, source lifetime and scrolling budgets intact.
+
+### HarmonyOS reader entry and page progress
+
+All catalog, local and download entry points use `openReaderPage` before importing the EPUB page. A missing Reader Kit can terminate the process during module loading, before a page-level exception handler can run. The existing EPUB page can retry its own route after loading.
+
+Local thumbnails and pages share `LocalArchiveReader`. Raw Deflate counters come from the native `getZStream()` result. Validate compressed and decoded lengths, directory boundaries and CRC before handing the bytes to Image Kit. A failed image is evicted after its last consumer releases it. `ReaderProgressGate` waits for successful image decoding of every target page in the current spread. Preloading or completing a superseded target cannot advance progress by itself.

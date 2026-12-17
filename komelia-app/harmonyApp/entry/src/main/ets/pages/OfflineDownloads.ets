@@ -1,3 +1,4 @@
+import { openReaderPage } from '../core/navigation/ReaderNavigation';
 import { KomeliaColors } from '../core/design/KomeliaDesign';
 import { AppNavigationFrame } from '../components/AppNavigationFrame';
 import { router } from '@kit.ArkUI';
@@ -12,7 +13,6 @@ import { OfflineSessionProfile } from '../domain/repository/Repositories';
 import { offlineDownloadService } from '../domain/service/OfflineDownloadService';
 import { downloadRuntimeEvents, DownloadRuntimeEvent,
   DownloadRuntimeListener } from '../domain/service/DownloadRuntimeEvents';
-import { ReaderCapabilities } from '../domain/service/ReaderCapabilities';
 import { formatDateTime } from '../model/UserPresentation';
 import { AppState } from '../state/AppState';
 
@@ -287,18 +287,10 @@ struct OfflineDownloads {
   }
 
   private openBook(book: OfflineBookRecord): void {
-    if (book.mediaKind === OfflineMediaKind.EPUB_FILE && !ReaderCapabilities.nativeEpubAvailable()) {
-      this.getUIContext().showAlertDialog({
-        title: $r('app.string.emulator_epub_unavailable'),
-        message: $r('app.string.offline_epub_message'),
-        buttons: [{ value: $r('app.string.got_it'), action: () => {} }]
-      });
-      return;
-    }
-    router.pushUrl({
-      url: book.mediaKind === OfflineMediaKind.EPUB_FILE ? 'pages/EpubReader' : 'pages/ImageReader',
-      params: { bookId: book.bookId, initialPage: 0, bookTitle: book.title, seriesTitle: '' }
-    });
+    openReaderPage(this.getUIContext(), book.mediaKind === OfflineMediaKind.EPUB_FILE, {
+      bookId: book.bookId, initialPage: 0, bookTitle: book.title,
+      seriesTitle: ''
+    }, true);
   }
 
   private phaseLabel(phase: TaskPhase): string {

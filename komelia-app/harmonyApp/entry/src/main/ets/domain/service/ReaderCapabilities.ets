@@ -6,7 +6,9 @@ export function isReaderKitSupportedProduct(productModel: string): boolean {
 
 export class ReaderCapabilities {
   static nativeEpubAvailable(): boolean {
-    return isReaderKitSupportedProduct(deviceInfo.productModel);
+    return isReaderKitSupportedProduct(deviceInfo.productModel) &&
+      canIUse('SystemCapability.Reader.ReaderService.BookParser') &&
+      canIUse('SystemCapability.Reader.ReaderService.ReaderCore');
   }
 }
 

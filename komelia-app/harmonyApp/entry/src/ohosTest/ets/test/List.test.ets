@@ -1,3 +1,4 @@
+import archiveRuntimeTest from './ArchiveRuntime.test';
 import readerSessionTest from './ReaderSession.test';
 import komgaClientTest from './KomgaClient.test';
 import coreModelsTest from './CoreModels.test';
@@ -10,6 +11,7 @@ export default function tests(): void {
   coreModelsTest();
   readerSessionTest();
   localContentTest();
+  archiveRuntimeTest();
   appUiTest();
   mindSporeRuntimeTest();
 }

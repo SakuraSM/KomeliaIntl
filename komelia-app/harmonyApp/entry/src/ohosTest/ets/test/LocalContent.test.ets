@@ -98,7 +98,7 @@ export default function localContentTest(): void {
         .assertEqual(0xcbf43926);
       const names = ['10.jpg', '__MACOSX/1.jpg', '2.jpg', '.hidden.jpg', 'text.txt'];
       const entries = names.map((name: string): LocalZipEntry =>
-        ({ name: name, method: 0, compressedSize: 1, size: 1, offset: 0, crc: 0 }));
+        ({ name: name, method: 0, compressedSize: 1, size: 1, offset: 0, directoryOffset: 100, crc: 0 }));
       expect(comicArchivePages(entries).join(',')).assertEqual('2.jpg,10.jpg');
     });
     it('merges ordered search prefixes with deduplication and stable page boundaries', 0, () => {

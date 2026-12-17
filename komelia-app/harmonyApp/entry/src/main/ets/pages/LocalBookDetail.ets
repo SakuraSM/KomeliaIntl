@@ -1,3 +1,4 @@
+import { openReaderPage } from '../core/navigation/ReaderNavigation';
 import { router } from '@kit.ArkUI';
 import { AppNavigationFrame } from '../components/AppNavigationFrame';
 import { AuthenticatedImage } from '../components/AuthenticatedImage';
@@ -42,9 +43,11 @@ struct LocalBookDetail {
   private read(): void {
     if (this.book === undefined) return;
     const book = this.book;
-    router.pushUrl({ url: book.media.mediaType === 'application/epub+zip' ? 'pages/EpubReader' : 'pages/ImageReader',
-      params: { bookId: book.id, bookTitle: book.metadata.title, seriesTitle: book.seriesTitle,
-        initialPage: Math.max(0, (book.readProgress?.page || 1) - 1) } });
+    openReaderPage(this.getUIContext(), book.media.mediaType === 'application/epub+zip', {
+      bookId: book.id, bookTitle: book.metadata.title,
+      seriesTitle: book.seriesTitle,
+      initialPage: Math.max(0, (book.readProgress?.page || 1) - 1)
+    });
   }
 
   private exclude(): void {

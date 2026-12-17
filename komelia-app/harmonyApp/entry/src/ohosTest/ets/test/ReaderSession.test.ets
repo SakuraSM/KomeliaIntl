@@ -1,7 +1,7 @@
 import { chapterFootnotes } from '../../../main/ets/domain/service/EpubReadAloudContent';
 import { moveBook, sameBooks } from '../../../main/ets/model/ReadListOrder';
 import { describe, expect, it } from '@ohos/hypium';
-import { chapterSnippet, JumpHistory, markParagraph, ReaderNote, readerBrightness } from '../../../main/ets/model/ReaderSession';
+import { chapterSnippet, JumpHistory, ReaderProgressGate, markParagraph, ReaderNote, readerBrightness } from '../../../main/ets/model/ReaderSession';
 
 export default function readerSessionTest(): void {
   describe('ReaderSession', () => {
@@ -71,6 +71,33 @@ export default function readerSessionTest(): void {
       expect(notes.length).assertEqual(2);
       expect(notes[0]).assertEqual('甲');
       expect(notes[1]).assertEqual('乙');
+    });
+    it('waits for both pages and never writes on preload or repeated completion', 0, () => {
+      const gate = new ReaderProgressGate();
+      gate.rendered(2, true);
+      expect(gate.take().length).assertEqual(0);
+      gate.select([2, 3]);
+      expect(gate.take().length).assertEqual(0);
+      gate.rendered(3, false);
+      expect(gate.take().length).assertEqual(0);
+      gate.rendered(3, true);
+      expect(gate.take().join(',')).assertEqual('2,3');
+      gate.rendered(3, true);
+      expect(gate.take().length).assertEqual(0);
+    });
+    it('ignores a late failed-page retry after navigation and forgets retired images', 0, () => {
+      const gate = new ReaderProgressGate();
+      gate.select([5]);
+      gate.rendered(5, false);
+      expect(gate.take().length).assertEqual(0);
+      gate.select([4]);
+      gate.rendered(5, true);
+      expect(gate.take().length).assertEqual(0);
+      gate.rendered(4, true);
+      expect(gate.take()[0]).assertEqual(4);
+      gate.rendered(5, false);
+      gate.select([5]);
+      expect(gate.take().length).assertEqual(0);
     });
   });
 }

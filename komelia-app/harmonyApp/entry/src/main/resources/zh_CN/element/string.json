@@ -1,5 +1,7 @@
 {
   "string": [
+    {"name":"reader_bad_crc","value":"漫画页面校验失败，请检查源文件"},
+    {"name":"reader_bad_archive","value":"漫画页面数据不完整或损坏"},
     {"name":"reader_footnotes","value":"本章脚注"},
     {"name":"list_conflict","value":"阅读列表已改变，请返回后重新编辑"},
     {"name":"list_order","value":"调整书籍顺序"},
@@ -378,9 +380,9 @@
     ,{ "name": "downloaded", "value": "已离线" }
     ,{ "name": "downloading", "value": "正在下载…" }
     ,{ "name": "download_failed_retry", "value": "重试：%s" }
-    ,{ "name": "emulator_epub_unavailable", "value": "模拟器暂不支持 EPUB" }
-    ,{ "name": "emulator_epub_message", "value": "HarmonyOS 模拟器未提供 Reader Kit。图片、漫画和 PDF 可继续验证，EPUB 阅读请连接 HarmonyOS 6 真机。" }
-    ,{ "name": "offline_epub_message", "value": "已下载的 EPUB 可在 HarmonyOS 6 真机中离线阅读。" }
+    ,{ "name": "emulator_epub_unavailable", "value": "当前设备暂不支持 EPUB" }
+    ,{ "name": "emulator_epub_message", "value": "当前设备未提供 Reader Kit。请在支持该服务的鸿蒙真机上阅读 EPUB。图片、漫画和 PDF 仍可阅读。" }
+    ,{ "name": "offline_epub_message", "value": "请在支持 Reader Kit 的鸿蒙真机上阅读已下载的 EPUB。" }
     ,{ "name": "got_it", "value": "知道了" }
     ,{ "name": "read", "value": "阅读" }
     ,{ "name": "volume_page_summary", "value": "第 %s 本 · %d 页" }

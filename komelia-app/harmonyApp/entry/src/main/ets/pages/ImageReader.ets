@@ -1,7 +1,7 @@
 import { localizedString } from '../core/i18n/LocalizedResources';
 import { shareReaderPage } from '../domain/service/ShareReaderPage';
 import { ReaderDisplay, ReaderDisplayOptions, ReaderStatus } from '../components/ReaderDisplay';
-import { JumpHistory } from '../model/ReaderSession';
+import { JumpHistory, ReaderProgressGate } from '../model/ReaderSession';
 import { common } from '@kit.AbilityKit';
 import { KomeliaColors } from '../core/design/KomeliaDesign';
 import { router } from '@kit.ArkUI';
@@ -82,8 +82,17 @@ async function createReaderPixelMap(request: ReaderPixelMapRequest): Promise<Pix
   }
 }
 
+function pageFailure(error: Error, fallback: Resource): Resource {
+  if (error.message === 'LOCAL_INVALID_ZIP_CRC') return $r('app.string.reader_bad_crc');
+  if (error.message?.startsWith('LOCAL_INVALID_ZIP') || error.message === 'LOCAL_FILE_TRUNCATED' ||
+    error.message === 'LOCAL_ARCHIVE_PAGE_MISSING') return $r('app.string.reader_bad_archive');
+  return fallback;
+}
+
 @Component
 struct RemotePage {
+  onRendered: (page: number, ready: boolean) => void = () => {};
+  @State failureText: Resource = $r('app.string.reader_page_load_failed');
   @Prop namespace: string;
   @Prop bookId: string;
   @Prop page: number;
@@ -120,6 +129,7 @@ struct RemotePage {
 
   aboutToDisappear(): void {
     this.requestToken.cancel();
+    this.onRendered(this.page, false);
     this.releaseOwnedImage();
     this.onZoomChange(false);
   }
@@ -134,18 +144,18 @@ struct RemotePage {
   }
 
   private adoptPixelMap(cacheKey: string, pixelMap: PixelMap): void {
+    const info = pixelMap.getImageInfoSync();
     this.releaseOwnedImage();
     this.ownedCacheKey = cacheKey;
     this.pixelMap = pixelMap;
-    const info = pixelMap.getImageInfoSync();
     this.imageWidth = Math.max(1, info.size.width);
     this.imageHeight = Math.max(1, info.size.height);
     this.source = pixelMap;
   }
 
-  private releaseOwnedImage(): void {
+  private releaseOwnedImage(discard: boolean = false): void {
     if (this.pixelMap !== undefined && this.ownedCacheKey.length > 0) {
-      readerPageImageCache.release(this.ownedCacheKey, this.pixelMap);
+      readerPageImageCache.release(this.ownedCacheKey, this.pixelMap, discard);
     }
     this.pixelMap = undefined;
     this.ownedCacheKey = '';
@@ -184,16 +194,11 @@ struct RemotePage {
     this.loading = true;
     this.failed = false;
     const cacheKey = this.cacheKey();
-    const cached = readerPageImageCache.acquireCached(cacheKey);
-    if (cached !== undefined) {
-      this.adoptPixelMap(cacheKey, cached);
-      this.loading = false;
-      return;
-    }
     let loadedPixelMap: PixelMap | undefined;
     let adopted: boolean = false;
     try {
-      loadedPixelMap = await readerPageImageCache.acquire(cacheKey, () => createReaderPixelMap({
+      loadedPixelMap = readerPageImageCache.acquireCached(cacheKey) ??
+        await readerPageImageCache.acquire(cacheKey, () => createReaderPixelMap({
         namespace: this.namespace, bookId: this.bookId, page: this.page, cropBorders: this.cropBorders,
         colorCorrection: this.colorCorrection, colorCorrectionRevision: this.colorCorrectionRevision,
         aiEnabled: this.aiEnabled
@@ -207,7 +212,10 @@ struct RemotePage {
       adopted = true;
       loadedPixelMap = undefined;
     } catch (error) {
-      if (!token.isCancelled()) this.failed = this.source === undefined;
+      if (!token.isCancelled()) {
+        this.failureText = pageFailure(error as Error, $r('app.string.reader_page_load_failed'));
+        this.failed = true;
+      }
     } finally {
       if (loadedPixelMap !== undefined && !adopted) readerPageImageCache.release(cacheKey, loadedPixelMap);
       if (!token.isCancelled()) this.loading = false;
@@ -244,15 +252,27 @@ struct RemotePage {
           .width(this.displayWidth()).height(this.displayHeight()).objectFit(ImageFit.Fill)
           .scale({ x: this.zoomScale, y: this.zoomScale })
           .translate({ x: this.offsetX, y: this.offsetY })
-          .opacity(this.failed ? 0 : 1)
+          .onComplete((event) => {
+            if (event?.loadingStatus === 1 && !this.requestToken.isCancelled() && !this.failed) {
+              this.onRendered(this.page, true);
+            }
+          })
+          .onError(() => {
+            if (this.requestToken.isCancelled()) return;
+            this.onRendered(this.page, false);
+            this.source = undefined;
+            this.releaseOwnedImage(true);
+            this.failureText = $r('app.string.reader_page_load_failed');
+            this.failed = true;
+          })
           .interpolation(ImageInterpolation.High).draggable(false)
       }
       if (this.loading) {
         LoadingProgress().width(36).height(36).color('#FFFFFF')
       } else if (this.failed) {
         Column({ space: 12 }) {
-          Text($r('app.string.reader_page_load_failed')).fontSize(16).fontColor(Color.White)
-          Button($r('app.string.retry')).height(44).onClick(() => this.load())
+          Text(this.failureText).fontSize(16).fontColor(Color.White)
+          Button($r('app.string.retry')).height(44).onClick(() => { if (!this.loading) this.load(); })
         }.justifyContent(FlexAlign.Center)
       }
     }
@@ -295,6 +315,8 @@ struct RemotePage {
 
 @Component
 struct PanelRemotePage {
+  onRendered: (page: number, ready: boolean) => void = () => {};
+  @State failureText: Resource = $r('app.string.panel_detection_failed');
   @Prop namespace: string;
   @Prop bookId: string;
   @Prop page: number;
@@ -327,6 +349,7 @@ struct PanelRemotePage {
 
   aboutToDisappear(): void {
     this.requestToken.cancel();
+    this.onRendered(this.page, false);
     this.releaseOwnedImage();
   }
 
@@ -340,18 +363,18 @@ struct PanelRemotePage {
   }
 
   private adoptPixelMap(cacheKey: string, pixelMap: PixelMap): void {
+    const info = pixelMap.getImageInfoSync();
     this.releaseOwnedImage();
     this.ownedCacheKey = cacheKey;
     this.pixelMap = pixelMap;
-    const info = pixelMap.getImageInfoSync();
     this.imageWidth = Math.max(1, info.size.width);
     this.imageHeight = Math.max(1, info.size.height);
     this.source = pixelMap;
   }
 
-  private releaseOwnedImage(): void {
+  private releaseOwnedImage(discard: boolean = false): void {
     if (this.pixelMap !== undefined && this.ownedCacheKey.length > 0) {
-      readerPageImageCache.release(this.ownedCacheKey, this.pixelMap);
+      readerPageImageCache.release(this.ownedCacheKey, this.pixelMap, discard);
     }
     this.pixelMap = undefined;
     this.ownedCacheKey = '';
@@ -395,8 +418,11 @@ struct PanelRemotePage {
       this.panelIndex = 0;
       this.zoomOutActive = detection.panels.length === 0;
       loadedPixelMap = undefined;
-    } catch (_) {
-      if (!token.isCancelled()) this.failed = this.source === undefined;
+    } catch (error) {
+      if (!token.isCancelled()) {
+        this.failureText = pageFailure(error as Error, $r('app.string.panel_detection_failed'));
+        this.failed = true;
+      }
     } finally {
       if (detection !== undefined && detectionCacheKey.length > 0) {
         panelDetectionCache.release(detectionCacheKey, detection);
@@ -494,7 +520,19 @@ struct PanelRemotePage {
           .width(this.displayWidth()).height(this.displayHeight()).objectFit(ImageFit.Fill)
           .scale({ x: this.focusScale(), y: this.focusScale() })
           .translate({ x: this.focusOffsetX(), y: this.focusOffsetY() })
-          .opacity(this.failed ? 0 : 1)
+          .onComplete((event) => {
+            if (event?.loadingStatus === 1 && !this.requestToken.isCancelled() && !this.failed) {
+              this.onRendered(this.page, true);
+            }
+          })
+          .onError(() => {
+            if (this.requestToken.isCancelled()) return;
+            this.onRendered(this.page, false);
+            this.source = undefined;
+            this.releaseOwnedImage(true);
+            this.failureText = $r('app.string.reader_page_load_failed');
+            this.failed = true;
+          })
           .interpolation(ImageInterpolation.High).draggable(false)
           .animation({ duration: this.reducedMotion ? 0 : 180, curve: Curve.EaseOut })
       }
@@ -505,8 +543,8 @@ struct PanelRemotePage {
         }.justifyContent(FlexAlign.Center)
       } else if (this.failed) {
         Column({ space: 12 }) {
-          Text($r('app.string.panel_detection_failed')).fontSize(16).fontColor(Color.White)
-          Button($r('app.string.retry')).height(44).onClick(() => this.load())
+          Text(this.failureText).fontSize(16).fontColor(Color.White)
+          Button($r('app.string.retry')).height(44).onClick(() => { if (!this.loading) this.load(); })
         }.justifyContent(FlexAlign.Center)
       }
       if (!this.loading && !this.failed && this.panels.length > 0) {
@@ -798,15 +836,29 @@ struct ImageReader {
     return Math.abs(index - this.currentPage) <= 1;
   }
 
+  private progressGate: ReaderProgressGate = new ReaderProgressGate();
+
+  private onRendered(page: number, ready: boolean): void {
+    this.progressGate.rendered(page, ready);
+    if (ready) this.saveRenderedProgress();
+  }
+
+  private saveRenderedProgress(): void {
+    if (!this.readerActive || !this.trackProgress) return;
+    const pages = this.progressGate.take();
+    if (pages.length === 0) return;
+    const completed = pages[pages.length - 1] === this.pageAt(this.pages.length - 1);
+    readerEngine.updateProgress(this.namespace, this.bookId, pages[0], completed);
+  }
+
   private updatePage(index: number): void {
-    if (index === this.currentPage) return;
+    if (index < 0 || index >= this.pages.length || index === this.currentPage) return;
     this.pageZoomed = false;
     this.currentPage = index;
     this.canReturn = this.history.observe({ index: index, dom: '' });
     this.schedulePrefetch(index);
-    const page = this.pageAt(index);
-    const completed = index === this.orderedPages().length - 1;
-    if (this.trackProgress) readerEngine.updateProgress(this.namespace, this.bookId, page, completed);
+    this.progressGate.select([this.pageAt(index)]);
+    this.saveRenderedProgress();
     this.triggerFlash(index);
   }
 
@@ -819,10 +871,8 @@ struct ImageReader {
     this.currentPage = spread.firstIndex;
     this.canReturn = this.history.observe({ index: spread.firstIndex, dom: '' });
     this.schedulePrefetch(spread.firstIndex);
-    const completed = spread.lastIndex === this.orderedPages().length - 1;
-    if (this.trackProgress) {
-      readerEngine.updateProgress(this.namespace, this.bookId, this.pageAt(spread.firstIndex), completed);
-    }
+    this.progressGate.select(spread.pages.map((page: KomgaBookPage) => page.number));
+    this.saveRenderedProgress();
     this.triggerFlash(spread.firstIndex);
   }
 
@@ -1186,6 +1236,7 @@ struct ImageReader {
           bookId: this.bookId,
           page: page.number,
           readingDirection: this.pagedDirection,
+          onRendered: (number: number, ready: boolean) => this.onRendered(number, ready),
           colorCorrection: this.colorCorrection,
           colorCorrectionRevision: this.colorCorrectionRevision,
           cropBorders: this.cropBorders,
@@ -1215,6 +1266,7 @@ struct ImageReader {
           Row() {
             ForEach(spread.pages, (page: KomgaBookPage, pageIndex: number) => {
               RemotePage({ namespace: this.namespace, bookId: this.bookId, page: page.number,
+                onRendered: (number: number, ready: boolean) => this.onRendered(number, ready),
                 colorCorrection: this.colorCorrection,
                 colorCorrectionRevision: this.colorCorrectionRevision,
                 cropBorders: this.cropBorders,
@@ -1255,6 +1307,7 @@ struct ImageReader {
         ListItem() {
           if (this.shouldLoadPage(index)) {
             RemotePage({ namespace: this.namespace, bookId: this.bookId, page: page.number,
+              onRendered: (number: number, ready: boolean) => this.onRendered(number, ready),
               colorCorrection: this.colorCorrection,
               colorCorrectionRevision: this.colorCorrectionRevision,
               cropBorders: this.cropBorders,

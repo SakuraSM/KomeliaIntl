@@ -7,6 +7,7 @@ interface RetainedCacheEntry<T> {
   retainCount: number;
   lastAccess: number;
   weight: number;
+  discard?: boolean;
 }
 
 interface PendingCacheEntry<T> {
@@ -63,10 +64,15 @@ export class RetainedAsyncLruCache<T> {
     return request;
   }
 
-  release(key: string, value: T): void {
+  release(key: string, value: T, discard: boolean = false): void {
     const entry = this.entries.get(key);
     if (entry === undefined || entry.value !== value) return;
     entry.retainCount = Math.max(0, entry.retainCount - 1);
+    if (discard) entry.discard = true;
+    if (entry.discard && entry.retainCount === 0) {
+      this.evict(key, entry);
+      return;
+    }
     entry.lastAccess = this.nextAccess();
     this.trim();
   }
@@ -104,6 +110,12 @@ export class RetainedAsyncLruCache<T> {
     return Math.max(0, Math.round(this.weighValue(value)));
   }
 
+  private evict(key: string, entry: RetainedCacheEntry<T>): void {
+    this.entries.delete(key);
+    this.retainedWeight = Math.max(0, this.retainedWeight - entry.weight);
+    this.disposeValue(entry.value);
+  }
+
   private trim(): void {
     while (this.entries.size > this.capacity || this.retainedWeight > this.maximumWeight) {
       let candidateKey: string | undefined = undefined;
@@ -116,11 +128,7 @@ export class RetainedAsyncLruCache<T> {
       });
       if (candidateKey === undefined) return;
       const candidate = this.entries.get(candidateKey);
-      this.entries.delete(candidateKey);
-      if (candidate !== undefined) {
-        this.retainedWeight = Math.max(0, this.retainedWeight - candidate.weight);
-        this.disposeValue(candidate.value);
-      }
+      if (candidate !== undefined) this.evict(candidateKey, candidate);
     }
   }
 }

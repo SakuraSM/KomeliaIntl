@@ -40,6 +40,8 @@ export class LocalArchiveReader {
     if (header.getUint32(0, true) !== 0x04034b50 || header.getUint16(8, true) !== entry.method ||
       (header.getUint16(6, true) & 0x41) !== 0) throw new Error('LOCAL_INVALID_ZIP');
     const dataOffset = entry.offset + 30 + header.getUint16(26, true) + header.getUint16(28, true);
+    if (entry.size === 0 || entry.compressedSize === 0 || dataOffset + entry.compressedSize > entry.directoryOffset ||
+      (entry.method === 0 && entry.compressedSize !== entry.size)) throw new Error('LOCAL_INVALID_ZIP_DATA');
     const input = await readLocalRange(path, dataOffset, entry.compressedSize);
     let output: ArrayBuffer;
     if (entry.method === 0) {
@@ -52,9 +54,14 @@ export class LocalArchiveReader {
       await zip.inflateInit2(stream, -15);
       try {
         const status = await zip.inflate(stream, zlib.CompressFlushMode.FINISH);
-        if (status !== zlib.ReturnStatus.STREAM_END || stream.totalOut !== entry.size) {
+        // ArkTS writes bytes into nextOut but returns counters via getZStream().
+        const result = await zip.getZStream();
+        if (status !== zlib.ReturnStatus.STREAM_END || result.totalOut !== entry.size ||
+          result.totalIn !== entry.compressedSize) {
           throw new Error('LOCAL_INVALID_ZIP_DATA');
         }
+      } catch (_) {
+        throw new Error('LOCAL_INVALID_ZIP_DATA');
       } finally { await zip.inflateEnd(stream); }
     }
     if (output.byteLength !== entry.size || localCrc32(output) !== entry.crc) throw new Error('LOCAL_INVALID_ZIP_CRC');

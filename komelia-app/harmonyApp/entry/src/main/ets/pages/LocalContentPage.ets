@@ -125,6 +125,8 @@ export struct LocalContentPage {
         Select([{ value: $r('app.string.local_source_all') }, { value: $r('app.string.local_source_files') },
           { value: $r('app.string.local_source_downloaded') }])
           .selected(this.source === AvailableBookSource.ALL ? 0 : this.source === AvailableBookSource.LOCAL ? 1 : 2)
+          .value(localizedString(this.source === AvailableBookSource.ALL ? $r('app.string.local_source_all') :
+            this.source === AvailableBookSource.LOCAL ? $r('app.string.local_source_files') : $r('app.string.local_source_downloaded')))
           .layoutWeight(1).height(48).id('local_source_filter')
           .onSelect(index => {
             this.source = index === 1 ? AvailableBookSource.LOCAL : index === 2 ? AvailableBookSource.DOWNLOADED : AvailableBookSource.ALL;
@@ -133,14 +135,20 @@ export struct LocalContentPage {
         Select([{ value: $r('app.string.local_sort_added') }, { value: $r('app.string.local_sort_modified') },
           { value: $r('app.string.local_sort_title') }])
           .selected(this.sort === LocalBookSort.RECENTLY_ADDED ? 0 : this.sort === LocalBookSort.FILE_MODIFIED ? 1 : 2)
+          .value(localizedString(this.sort === LocalBookSort.RECENTLY_ADDED ? $r('app.string.local_sort_added') :
+            this.sort === LocalBookSort.FILE_MODIFIED ? $r('app.string.local_sort_modified') : $r('app.string.local_sort_title')))
           .layoutWeight(1).height(48).id('local_sort')
           .onSelect(index => {
             this.sort = index === 1 ? LocalBookSort.FILE_MODIFIED : index === 2 ? LocalBookSort.TITLE : LocalBookSort.RECENTLY_ADDED;
             this.page = 0; AppPreferences.putString('local.sort', this.sort).catch(() => {});
           })
       }.width('100%')
-      Row() {
+      Row({ space: 8 }) {
         Text(localizedString($r('app.string.item_count'), this.result().totalElements)).layoutWeight(1)
+        if (!AppState.getInstance().isLocalMode) {
+          Button($r('app.string.browse_tasks')).height(48).onClick(() =>
+            router.pushUrl({ url: 'pages/OfflineDownloads', params: { downloads: true } }))
+        }
         Button($r('app.string.refresh')).height(48).enabled(!this.busy).id('local_refresh').onClick(() => this.refresh())
       }.width('100%')
       if (this.message.length > 0) Text(this.message).fontSize(13).fontColor($r('app.color.error')).width('100%')

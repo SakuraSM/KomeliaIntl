@@ -550,6 +550,12 @@ export class KomgaClient {
     return page.content;
   }
 
+  async adjacentBook(id: string, next: boolean): Promise<KomgaBook | undefined> {
+    const path = next ? 'next' : 'previous';
+    const result = await this.getJson<KomgaBook | null>(`/api/v1/books/${encodeURIComponent(id)}/${path}`);
+    return result ?? undefined;
+  }
+
   async getBook(id: string): Promise<KomgaBook> {
     return this.getJson<KomgaBook>(`/api/v1/books/${encodeURIComponent(id)}`);
   }

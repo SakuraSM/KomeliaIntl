@@ -33,6 +33,7 @@ struct SeriesDetail {
   @State isLoading: boolean = true;
   @State areaWidth: number = 360;
   @StorageLink('gridCardWidth') cardWidth: number = KomeliaGrid.defaultCardWidth;
+  @StorageLink('bookListMode') listMode: boolean = false;
   @State selecting: boolean = false;
   @State selectedBookIds: string[] = [];
   @State message: string = '';
@@ -61,6 +62,13 @@ struct SeriesDetail {
       this.errorMessage = localizedString($r('app.string.series_detail_load_failed'));
     }
     this.restoreKomfAvailability();
+  }
+
+  private shown: boolean = false;
+
+  onPageShow(): void {
+    if (this.shown && this.seriesId) this.load();
+    this.shown = true;
   }
 
   private async restoreKomfAvailability(): Promise<void> {
@@ -329,7 +337,7 @@ struct SeriesDetail {
           .maxLines(this.summaryExpanded ? 999 : 9)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .id('series_detail_summary')
-        if (this.summary().length > 260) {
+        if (this.summary().length > 180 || this.summary().split('\n').length > 9) {
           Button(this.summaryExpanded ? $r('app.string.collapse') : $r('app.string.expand'))
             .height(48).width('100%').backgroundColor(Color.Transparent)
             .fontColor($r('app.color.on_surface'))
@@ -570,6 +578,9 @@ struct SeriesDetail {
 
             Row() {
               Column() { SectionTitle($r('app.string.books'), this.books.length) }.layoutWeight(1)
+              Button(this.listMode ? $r('app.string.browse_grid') : $r('app.string.browse_list'))
+                .height(48).backgroundColor(Color.Transparent).fontColor($r('app.color.primary'))
+                .onClick(() => { this.listMode = !this.listMode; })
               Button(this.selecting ? $r('app.string.cancel') : $r('app.string.batch'))
                 .id('series_batch_toggle').height(48).constraintSize({ minWidth: 64 }).backgroundColor(Color.Transparent)
                 .fontColor($r('app.color.primary')).onClick(() => {
@@ -611,7 +622,7 @@ struct SeriesDetail {
               ForEach(this.books, (book: KomgaBook, index: number) => {
                 GridItem() {
                   Stack({ alignContent: Alignment.TopEnd }) {
-                    BookCard({ book: book, compact: this.windowClass === WindowClass.COMPACT,
+                    BookCard({ book: book, listMode: this.listMode, compact: this.windowClass === WindowClass.COMPACT,
                       onOpen: (id: string) => {
                       if (this.selecting) this.toggleBook(id);
                       else router.pushUrl({ url: bookDetailPage(book.oneshot), params: { bookId: id } });
@@ -630,7 +641,7 @@ struct SeriesDetail {
                 }.id(`series_book_card_${index}`)
               }, (book: KomgaBook) => book.id)
             }
-            .columnsTemplate(this.gridTemplate()).columnsGap(12).rowsGap(12).width('100%')
+            .columnsTemplate(this.listMode ? '1fr' : this.gridTemplate()).columnsGap(12).rowsGap(12).width('100%')
             if (this.message.length > 0) {
               Text(this.message).fontSize(13).fontColor($r('app.color.on_surface_variant')).width('100%')
             }

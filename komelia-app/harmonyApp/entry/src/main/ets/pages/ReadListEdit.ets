@@ -59,6 +59,11 @@ struct ReadListEdit {
     }
   }
 
+  private move(id: string, delta: number): void {
+    const index = this.bookIds.indexOf(id);
+    this.bookIds = moveBook(this.bookIds, index, index + delta);
+  }
+
   private async showOrder(): Promise<void> {
     if (this.loadingOrder || this.ordering || this.saving) return;
     this.loadingOrder = true;
@@ -168,18 +173,21 @@ struct ReadListEdit {
                 Button($r('app.string.list_order')).enabled(!this.loadingOrder && !this.saving)
                   .onClick(() => this.showOrder())
               } else {
+                Text($r('app.string.browse_drag')).fontSize(13).fontColor($r('app.color.on_surface_variant'))
                 List({ space: 6 }) {
-                  ForEach(this.bookIds, (id: string, index: number) => {
+                  ForEach(this.bookIds, (id: string) => {
                     ListItem() {
                       Row({ space: 6 }) {
+                        Text('☰').fontColor($r('app.color.on_surface_variant')).accessibilityText($r('app.string.browse_drag'))
                         Text(this.labels.get(id) || '').layoutWeight(1).maxLines(2)
-                        Button('↑').accessibilityText($r('app.string.move_up')).enabled(index > 0)
-                          .onClick(() => { this.bookIds = moveBook(this.bookIds, index, index - 1); })
-                        Button('↓').accessibilityText($r('app.string.move_down')).enabled(index < this.bookIds.length - 1)
-                          .onClick(() => { this.bookIds = moveBook(this.bookIds, index, index + 1); })
+                        Button('↑').accessibilityText($r('app.string.move_up')).enabled(this.bookIds[0] !== id)
+                          .onClick(() => { this.move(id, -1); })
+                        Button('↓').accessibilityText($r('app.string.move_down')).enabled(this.bookIds[this.bookIds.length - 1] !== id)
+                          .onClick(() => { this.move(id, 1); })
                       }.width('100%')
                     }
-                  }, (id: string, index: number) => index.toString() + ':' + id)
+                  }, (id: string) => id)
+                    .onMove((from: number, to: number) => { this.bookIds = moveBook(this.bookIds, from, to); })
                 }.height(280).width('100%').enabled(!this.saving)
               }
             }

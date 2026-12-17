@@ -1,3 +1,5 @@
+import { BookNavigation } from '../components/BookNavigation';
+import { AdjacentBooks, adjacentBooks } from '../model/BrowsePresentation';
 import { openReaderPage } from '../core/navigation/ReaderNavigation';
 import { KomeliaColors, KomeliaDetailCover, KomeliaDetailMetadata, KomeliaLayout,
   WindowClass } from '../core/design/KomeliaDesign';
@@ -6,7 +8,6 @@ import { common } from '@kit.AbilityKit';
 import { router } from '@kit.ArkUI';
 import measure from '@ohos.measure';
 import { AuthenticatedImage } from '../components/AuthenticatedImage';
-import { BookReadControl } from '../components/BookReadControl';
 import { ErrorState, LoadingState } from '../components/CommonUi';
 import { localizedString } from '../core/i18n/LocalizedResources';
 import { requiredRouteId } from '../core/navigation/RouteParams';
@@ -42,6 +43,7 @@ struct BookDetail {
   @State windowClass: WindowClass = WindowClass.COMPACT;
   @State pageWidth: number = 360;
   @State summaryExpanded: boolean = false;
+  @State adjacent: AdjacentBooks = {};
   private bookId: string = '';
 
   private coverWidth(): number {
@@ -64,6 +66,24 @@ struct BookDetail {
     }
   }
 
+  private shown: boolean = false;
+
+  onPageShow(): void {
+    if (this.shown && this.bookId) this.load();
+    this.shown = true;
+  }
+
+  private async loadNeighbors(book: KomgaBook): Promise<void> {
+    const state = AppState.getInstance();
+    if (!state.isOnline) {
+      this.adjacent = adjacentBooks(book, state.availableBooks.map(value => value.book));
+      return;
+    }
+    const pair = await Promise.all([komgaClient.adjacentBook(book.id, false).catch(() => undefined),
+      komgaClient.adjacentBook(book.id, true).catch(() => undefined)]);
+    if (this.book === book) this.adjacent = { previous: pair[0], next: pair[1] };
+  }
+
   private async load(): Promise<void> {
     this.isLoading = true;
     this.errorMessage = '';
@@ -76,6 +96,7 @@ struct BookDetail {
         router.replaceUrl({ url: 'pages/OneshotDetail', params: { bookId: this.bookId } });
         return;
       }
+      this.loadNeighbors(this.book);
       const key = AppState.getInstance().namespace;
       if (key !== undefined) {
         const offline = await offlineRepository.getBook(namespaceOf(key), this.bookId);
@@ -518,8 +539,6 @@ struct BookDetail {
                 }.width('100%')
                 this.readingDetails()
                 Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center }) {
-                  BookReadControl(this.book?.deleted !== true && this.book?.remoteFileUnavailable !== true,
-                    'book_detail', () => this.openReader(true), () => this.openReader(false))
                   Button() {
                     Row({ space: 3 }) {
                       Image($r('app.media.detail_download')).width(24).height(24)
@@ -568,6 +587,10 @@ struct BookDetail {
           .width('100%').justifyContent(FlexAlign.Center).alignItems(VerticalAlign.Top)
         }
         .id('book_detail_scroll').layoutWeight(1).width('100%').align(Alignment.Top)
+        if (this.book) {
+          BookNavigation({ book: this.book, adjacent: this.adjacent, read: () => this.openReader(),
+            incognito: () => this.openReader(false) })
+        }
       }
     }
     .width('100%').height('100%').align(Alignment.Top).justifyContent(FlexAlign.Start)

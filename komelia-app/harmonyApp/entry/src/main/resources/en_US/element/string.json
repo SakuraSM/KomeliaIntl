@@ -1,5 +1,14 @@
 {
   "string": [
+    {"name": "browse_resume", "value": "Continue reading"},
+    {"name": "browse_all", "value": "View all"},
+    {"name": "browse_previous", "value": "Previous book"},
+    {"name": "browse_next", "value": "Next book"},
+    {"name": "browse_list", "value": "List"},
+    {"name": "browse_grid", "value": "Grid"},
+    {"name": "browse_tasks", "value": "Download tasks"},
+    {"name": "browse_available", "value": "Local and downloaded only"},
+    {"name": "browse_drag", "value": "Long press a title to reorder"},
     {"name": "metadata_discard", "value": "Discard unsaved changes?"},
     {"name":"reader_bad_crc","value":"Page checksum mismatch. Check the original comic file."},
     {"name":"reader_bad_archive","value":"Incomplete or damaged comic page."},

@@ -1,3 +1,6 @@
+import { openReaderPage } from '../core/navigation/ReaderNavigation';
+import { AuthenticatedImage } from '../components/AuthenticatedImage';
+import { bookReadingSummary } from '../model/BookPresentation';
 import { KomeliaColors } from '../core/design/KomeliaDesign';
 import { router } from '@kit.ArkUI';
 import measure from '@ohos.measure';
@@ -18,6 +21,7 @@ import { AvailableBookSource, LocalBookSort, availableBookPage } from '../model/
 @Component
 export struct HomePage {
   @ObjectLink state: AppState;
+  private feedScroller: Scroller = new Scroller();
   @State areaWidth: number = 360;
   @StorageLink('gridCardWidth') cardWidth: number = KomeliaGrid.defaultCardWidth;
   @State groups: HomeGroup[] = defaultHomeGroups();
@@ -106,7 +110,7 @@ export struct HomePage {
 
   private booksForGroup(id: string): KomgaBook[] {
     if (id === 'local' || id === 'downloads') return availableBookPage(this.state.availableBooks,
-      id === 'local' ? AvailableBookSource.LOCAL : AvailableBookSource.DOWNLOADED, '', LocalBookSort.RECENTLY_ADDED)
+      id === 'local' ? AvailableBookSource.LOCAL : AvailableBookSource.DOWNLOADED, '', LocalBookSort.RECENTLY_ADDED, 0, this.state.availableBooks.length || 1)
       .content.map(value => value.book);
     if (id === 'keepReading') return this.state.homeFeed.keepReading;
     if (id === 'onDeck') return this.state.homeFeed.onDeck;
@@ -138,7 +142,10 @@ export struct HomePage {
       .padding({ left: 16, right: 16 })
       .backgroundColor(this.effectiveActiveGroupId() === id ? $r('app.color.primary_container') :
         KomeliaColors.surfaceContainer())
-      .onClick(() => this.activeGroupId = id)
+      .onClick(() => {
+        this.activeGroupId = id;
+        this.feedScroller.scrollEdge(Edge.Top);
+      })
   }
 
   @Builder
@@ -166,6 +173,7 @@ export struct HomePage {
               Color.Transparent)
             .onClick(() => {
               this.activeGroupId = group.id;
+              this.feedScroller.scrollEdge(Edge.Top);
               this.groupSheetVisible = false;
             })
           }
@@ -185,7 +193,8 @@ export struct HomePage {
   }
 
   private displayedBooks(group: HomeGroup): KomgaBook[] {
-    return this.booksForGroup(group.id).slice(0,
+    const start = group.id === 'keepReading' && this.effectiveActiveGroupId() === 'all' ? 1 : 0;
+    return this.booksForGroup(group.id).slice(start,
       homeOverviewItemLimit(this.gridColumnCount(), this.effectiveActiveGroupId() === 'all'));
   }
 
@@ -236,6 +245,46 @@ export struct HomePage {
   }
 
   @Builder
+  private groupHeading(group: HomeGroup) {
+    Row() {
+      Column() { SectionTitle(homeGroupLabel(group.id)) }.layoutWeight(1)
+      if (this.effectiveActiveGroupId() === 'all' && this.groupCount(group) > 1) {
+        Button($r('app.string.browse_all')).height(48).backgroundColor(Color.Transparent)
+          .fontColor($r('app.color.primary')).onClick(() => {
+            this.activeGroupId = group.id;
+            this.feedScroller.scrollEdge(Edge.Top);
+          })
+      }
+    }.width('100%')
+  }
+
+  @Builder
+  private resumeCard(book: KomgaBook) {
+    Row({ space: 14 }) {
+      AuthenticatedImage({ endpoint: `/api/v1/books/${book.id}/thumbnail?v=${book.fileLastModified || ''}` })
+        .width('31%').aspectRatio(0.703).borderRadius(12).clip(true)
+      Column({ space: 8 }) {
+        Text(book.metadata.title || book.name).fontSize(20).fontWeight(FontWeight.Bold)
+          .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
+        Text(book.seriesTitle).fontSize(13).maxLines(1).fontColor($r('app.color.on_surface_variant'))
+        if (bookReadingSummary(book) !== undefined) {
+          Text(localizedString($r('app.string.book_read_progress_value'),
+            bookReadingSummary(book)?.percentage || 0, bookReadingSummary(book)?.pagesLeft || 0)).fontSize(13)
+          Progress({ value: bookReadingSummary(book)?.percentage || 0, total: 100 }).width('100%')
+            .color($r('app.color.primary'))
+        }
+        Button($r('app.string.browse_resume')).height(48).width('100%').id('home_resume')
+          .enabled(!book.deleted && !book.remoteFileUnavailable)
+          .onClick(() => openReaderPage(this.getUIContext(), book.media.mediaType.toLowerCase().includes('epub'), {
+            bookId: book.id, initialPage: Math.max(0, (book.readProgress?.page || 1) - 1),
+            bookTitle: book.metadata.title || book.name, seriesTitle: book.seriesTitle
+          }))
+      }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+    }.width('100%').padding(12).backgroundColor(KomeliaColors.surfaceHigh()).borderRadius(18)
+      .onClick(() => router.pushUrl({ url: bookDetailPage(book.oneshot, book.id), params: { bookId: book.id } }))
+  }
+
+  @Builder
   private groupContent(group: HomeGroup) {
     if (this.isSeriesGroup(group.id)) {
       if (this.seriesForGroup(group.id).length === 0) {
@@ -244,7 +293,7 @@ export struct HomePage {
           EmptyState($r('app.string.empty'))
         }
       } else {
-        SectionTitle(homeGroupLabel(group.id))
+        this.groupHeading(group)
         this.seriesGrid(group.id, this.displayedSeries(group))
       }
     } else {
@@ -254,8 +303,13 @@ export struct HomePage {
           EmptyState($r('app.string.empty'))
         }
       } else {
-        SectionTitle(homeGroupLabel(group.id))
-        this.bookGrid(group.id, this.displayedBooks(group))
+        this.groupHeading(group)
+        if (group.id === 'keepReading' && this.effectiveActiveGroupId() === 'all') {
+          this.resumeCard(this.booksForGroup(group.id)[0])
+        }
+        if (this.displayedBooks(group).length > 0) {
+          this.bookGrid(group.id, this.displayedBooks(group))
+        }
       }
     }
   }
@@ -287,7 +341,7 @@ export struct HomePage {
         })
       }
 
-      Scroll() {
+      Scroll(this.feedScroller) {
         Column({ space: this.layout().gridSpacing }) {
           if (this.state.homeLoading && !hasHomeFeedItems(this.state.homeFeed)) {
             LoadingState()

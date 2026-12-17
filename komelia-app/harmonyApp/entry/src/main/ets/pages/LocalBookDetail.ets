@@ -1,3 +1,6 @@
+import { AppState } from '../state/AppState';
+import { BookNavigation } from '../components/BookNavigation';
+import { AdjacentBooks, adjacentBooks } from '../model/BrowsePresentation';
 import { openReaderPage } from '../core/navigation/ReaderNavigation';
 import { router } from '@kit.ArkUI';
 import { AppNavigationFrame } from '../components/AppNavigationFrame';
@@ -18,6 +21,7 @@ struct LocalBookDetail {
   @State book: KomgaBook | undefined = undefined;
   @State message: string = '';
   @State busy: boolean = false;
+  @State adjacent: AdjacentBooks = {};
   private bookId: string = '';
   aboutToAppear(): void {
     this.bookId = requiredRouteId((router.getParams() as LocalBookParams)?.bookId);
@@ -25,7 +29,10 @@ struct LocalBookDetail {
   }
   onPageShow(): void { if (this.bookId.length > 0) this.load(); }
   private async load(): Promise<void> {
-    try { this.book = await localLibraryService.book(this.bookId); }
+    try {
+      this.book = await localLibraryService.book(this.bookId);
+      this.adjacent = adjacentBooks(this.book, AppState.getInstance().availableBooks.map(value => value.book));
+    }
     catch (_) { this.message = localizedString($r('app.string.local_library_missing')); }
   }
 
@@ -64,28 +71,32 @@ struct LocalBookDetail {
 
   @Builder
   private content() {
-    Scroll() {
-      Column({ space: 16 }) {
-        Row() {
-          Button() { Image($r('app.media.navigation_back')).width(24).height(24) }.width(48).height(48)
-            .backgroundColor(Color.Transparent).accessibilityText($r('app.string.back')).onClick(() => router.back())
-          Text($r('app.string.local_source_files')).fontSize(20).layoutWeight(1)
-        }.width('100%').height(56)
-        if (this.message.length > 0) Text(this.message).fontColor($r('app.color.error'))
-        if (this.book !== undefined) {
-          AuthenticatedImage({ endpoint: `/api/v1/books/${this.book.id}/thumbnail?v=${this.book.fileLastModified || ''}` })
-            .width(180).height(256).borderRadius(16).clip(true)
-          Text(this.book.metadata.title).fontSize(24).fontWeight(FontWeight.Bold).width('100%')
-          Text(this.book.seriesTitle).fontSize(16).width('100%')
-          Text(`${this.book.media.mediaType} · ${this.book.size}`).fontSize(13).width('100%')
-          Button($r('app.string.local_read')).height(48).width('100%').id('local_book_read').onClick(() => this.read())
-          Row({ space: 12 }) {
-            Button($r('app.string.local_mark_read')).height(48).layoutWeight(1).enabled(!this.busy).onClick(() => this.markRead(true))
-            Button($r('app.string.local_mark_unread')).height(48).layoutWeight(1).enabled(!this.busy).onClick(() => this.markRead(false))
-          }.width('100%')
-          Button($r('app.string.local_exclude_book')).height(48).width('100%').enabled(!this.busy).onClick(() => this.exclude())
-        }
-      }.width('100%').padding(16).alignItems(HorizontalAlign.Start)
+    Column() {
+      Scroll() {
+        Column({ space: 16 }) {
+          Row() {
+            Button() { Image($r('app.media.navigation_back')).width(24).height(24) }.width(48).height(48)
+              .backgroundColor(Color.Transparent).accessibilityText($r('app.string.back')).onClick(() => router.back())
+            Text($r('app.string.local_source_files')).fontSize(20).layoutWeight(1)
+          }.width('100%').height(56)
+          if (this.message.length > 0) Text(this.message).fontColor($r('app.color.error'))
+          if (this.book !== undefined) {
+            AuthenticatedImage({ endpoint: `/api/v1/books/${this.book.id}/thumbnail?v=${this.book.fileLastModified || ''}` })
+              .width(180).height(256).borderRadius(16).clip(true)
+            Text(this.book.metadata.title).fontSize(24).fontWeight(FontWeight.Bold).width('100%')
+            Text(this.book.seriesTitle).fontSize(16).width('100%')
+            Text(`${this.book.media.mediaType} · ${this.book.size}`).fontSize(13).width('100%')
+            Row({ space: 12 }) {
+              Button($r('app.string.local_mark_read')).height(48).layoutWeight(1).enabled(!this.busy).onClick(() => this.markRead(true))
+              Button($r('app.string.local_mark_unread')).height(48).layoutWeight(1).enabled(!this.busy).onClick(() => this.markRead(false))
+            }.width('100%')
+            Button($r('app.string.local_exclude_book')).height(48).width('100%').enabled(!this.busy).onClick(() => this.exclude())
+          }
+        }.width('100%').padding(16).alignItems(HorizontalAlign.Start)
+      }.width('100%').layoutWeight(1).align(Alignment.Top)
+      if (this.book) {
+        BookNavigation({ book: this.book, adjacent: this.adjacent, read: () => this.read() })
+      }
     }.width('100%').height('100%').align(Alignment.Top).backgroundColor(KomeliaColors.surface()).id('local_book_detail')
   }
   build() {

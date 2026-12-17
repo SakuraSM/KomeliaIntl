@@ -1,3 +1,4 @@
+import { adjacentBooks } from '../../../main/ets/model/BrowsePresentation';
 import { describe, it, expect } from '@ohos/hypium';
 import { AvailableBook, AvailableBookSource, LocalBookInspection, LocalBookRecord, LocalBookSort,
   LocalLibraryKind, LocalLibraryRecord, LocalSourceFile, LOCAL_NAMESPACE, availableBookPage,
@@ -193,6 +194,29 @@ export default function localContentTest(): void {
       const library = fixtureLibrary(); library.excludedPaths = ['series/vol 2.cbz'];
       await indexer.scan(library); expect(storage.values.length).assertEqual(0);
       library.excludedPaths = []; await indexer.scan(library); expect(storage.values.length).assertEqual(1);
+    });
+    it('orders adjacent volumes without crossing library, series or deleted entries', 0, async () => {
+      const storage = new MemoryIndex();
+      await new LocalLibraryIndexer(storage, new FixtureSource()).scan(fixtureLibrary());
+      const first = localBookToKomga(storage.values[0]);
+      first.metadata.numberSort = 1;
+      const middle = localBookToKomga(storage.values[0]);
+      middle.id = 'middle'; middle.metadata.numberSort = 1.5;
+      const last = localBookToKomga(storage.values[0]);
+      last.id = 'last'; last.metadata.numberSort = 2;
+      const other = localBookToKomga(storage.values[0]);
+      other.id = 'outside'; other.metadata.numberSort = 1.9; other.libraryId = 'other';
+      const books = [last, other, first, middle];
+      expect(adjacentBooks(middle, books).previous?.id).assertEqual(first.id);
+      expect(adjacentBooks(middle, books).next?.id).assertEqual(last.id);
+      expect(adjacentBooks(last, books).next === undefined).assertTrue();
+      expect(adjacentBooks(first, books).previous === undefined).assertTrue();
+      other.libraryId = first.libraryId; other.seriesId = 'other';
+      expect(adjacentBooks(middle, books).next?.id).assertEqual(last.id);
+      last.deleted = true;
+      expect(adjacentBooks(middle, books).next === undefined).assertTrue();
+      expect(adjacentBooks(middle, [first]).next === undefined).assertTrue();
+      expect(books[0].id).assertEqual('last');
     });
     it('filters local/downloaded sources and deduplicates by namespace, not bare book ID', 0, async () => {
       const storage = new MemoryIndex(); const source = new FixtureSource();

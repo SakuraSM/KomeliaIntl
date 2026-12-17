@@ -24,6 +24,8 @@ enum LibrarySection { SERIES = 0, COLLECTIONS = 1, READ_LISTS = 2 }
 @Component
 export struct LibraryPage {
   @ObjectLink state: AppState;
+  @StorageLink('browseListMode') listMode: boolean = false;
+  private loadGeneration: number = 0;
   @State series: KomgaSeries[] = [];
   @State collections: KomgaCollection[] = [];
   @State readLists: KomgaReadList[] = [];
@@ -124,6 +126,7 @@ export struct LibraryPage {
   }
 
   private async load(): Promise<void> {
+    const generation = ++this.loadGeneration;
     this.isLoading = true;
     this.errorMessage = '';
     this.refreshSectionCounts();
@@ -134,18 +137,25 @@ export struct LibraryPage {
         this.message = localizedString($r('app.string.library_scope_fallback'));
       }
       if (this.selectedSection === LibrarySection.COLLECTIONS) {
-        const result = await komgaClient.getCollections(this.query, 0, 100);
+        const result = await komgaClient.getCollections('', this.seriesPage, this.pageSize);
+        if (generation !== this.loadGeneration) return;
+        this.seriesTotalPages = result.totalPages;
+        this.seriesPage = result.number;
         this.collections = result.content;
         this.collectionDataSource.replace(this.collections);
         this.collectionsCount = result.totalElements;
       } else if (this.selectedSection === LibrarySection.READ_LISTS) {
-        const result = await komgaClient.getReadLists(this.query, 0, 100);
+        const result = await komgaClient.getReadLists('', this.seriesPage, this.pageSize);
+        if (generation !== this.loadGeneration) return;
+        this.seriesTotalPages = result.totalPages;
+        this.seriesPage = result.number;
         this.readLists = result.content;
         this.readListDataSource.replace(this.readLists);
         this.readListsCount = result.totalElements;
       } else {
         const result = await catalogRepository.series(
           this.query, this.seriesPage, this.pageSize, this.seriesSearchOptions());
+        if (generation !== this.loadGeneration) return;
         this.series = result.content;
         this.seriesDataSource.replace(this.series);
         this.seriesPage = result.number;
@@ -153,8 +163,9 @@ export struct LibraryPage {
         this.seriesTotalCount = result.totalElements;
       }
     } catch (error) {
+      if (generation !== this.loadGeneration) return;
       this.errorMessage = (error as Error).message || localizedString($r('app.string.library_load_failed'));
-    } finally { this.isLoading = false; }
+    } finally { if (generation === this.loadGeneration) this.isLoading = false; }
   }
 
   private async refreshSectionCounts(): Promise<void> {
@@ -165,8 +176,8 @@ export struct LibraryPage {
         komgaClient.getCollections('', 0, 1),
         komgaClient.getReadLists('', 0, 1)
       ]);
-      this.collectionsCount = results[0].totalElements;
-      this.readListsCount = results[1].totalElements;
+      if (this.selectedSection !== LibrarySection.COLLECTIONS) this.collectionsCount = results[0].totalElements;
+      if (this.selectedSection !== LibrarySection.READ_LISTS) this.readListsCount = results[1].totalElements;
       this.sectionCountsLoaded = true;
     } catch (_) {
       // The main series result remains usable when optional section summaries fail.
@@ -289,7 +300,7 @@ export struct LibraryPage {
 
   @Builder
   private sectionButton(section: LibrarySection, label: ResourceStr) {
-    Button(label).height(48).borderRadius(14)
+    Button(label).height(48).borderRadius(14).layoutWeight(1).padding({ left: 2, right: 2 }).fontSize(14)
       .fontColor(this.selectedSection === section ? $r('app.color.primary') : $r('app.color.on_surface_variant'))
       .backgroundColor(this.selectedSection === section ? $r('app.color.primary_container') : Color.Transparent)
       .onClick(() => { this.selectedSeriesIds = []; this.selectedSection = section; this.seriesPage = 0; this.load(); })
@@ -768,7 +779,6 @@ export struct LibraryPage {
   @Builder
   private libraryToolbar() {
     Row({ space: this.layout().controlSpacing }) {
-      if (!this.supportingPane) this.libraryScopeButton()
       if (this.showSeriesSection()) {
         this.sectionButton(LibrarySection.SERIES, $r('app.string.series'))
       }
@@ -778,7 +788,6 @@ export struct LibraryPage {
       if (this.showReadListsSection()) {
         this.sectionButton(LibrarySection.READ_LISTS, $r('app.string.read_lists'))
       }
-      Blank()
       if (this.selectedSection !== LibrarySection.SERIES && this.state.canManageServer()) {
         Button($r('app.string.create')).height(40).backgroundColor($r('app.color.primary_container'))
           .fontColor($r('app.color.primary')).onClick(() => router.pushUrl({
@@ -793,10 +802,24 @@ export struct LibraryPage {
   private libraryHeader() {
     Column() {
       this.libraryToolbar()
+      if (this.selectedSection === LibrarySection.SERIES && !this.supportingPane) {
+        Row() {
+          this.libraryScopeButton()
+          Blank()
+          this.viewToggle()
+        }.width('100%')
+      }
       if (this.selectedSection === LibrarySection.SERIES && this.selectedSeriesIds.length === 0) {
         this.seriesToolbar()
       }
     }.id('library_header').width('100%').alignItems(HorizontalAlign.Start)
+  }
+
+  @Builder
+  private viewToggle() {
+    Button(this.listMode ? $r('app.string.browse_grid') : $r('app.string.browse_list'))
+      .height(48).id('library_view_toggle').backgroundColor(KomeliaColors.surfaceHigh())
+      .fontColor($r('app.color.primary')).onClick(() => { this.listMode = !this.listMode; })
   }
 
   @Builder
@@ -825,6 +848,7 @@ export struct LibraryPage {
         dragBar: true,
         showClose: false
       })
+      if (this.supportingPane) this.viewToggle()
       Select(this.pageSizeOptions())
         .id('library_page_size')
         .selected(safeLibraryPageSizeIndex(this.pageSize))
@@ -840,7 +864,7 @@ export struct LibraryPage {
   }
 
   @Builder
-  private seriesPagination() {
+  private pagination() {
     if (this.seriesTotalPages > 1) {
       Row({ space: this.layout().controlSpacing }) {
         Button($r('app.string.previous_page')).height(40).enabled(this.seriesPage > 0)
@@ -901,7 +925,7 @@ export struct LibraryPage {
           LazyForEach(this.seriesDataSource, (item: KomgaSeries, index: number) => {
             GridItem() {
               Stack({ alignContent: Alignment.TopEnd }) {
-                SeriesCard({ series: item, compact: this.compact, onOpen: (id: string) => {
+                SeriesCard({ series: item, listMode: this.listMode, compact: this.compact, onOpen: (id: string) => {
                   if (this.selectedSeriesIds.length > 0) this.toggleSeries(id);
                   else router.pushUrl({ url: seriesDetailPage(item.oneshot), params: { seriesId: id } });
                 } })
@@ -919,11 +943,10 @@ export struct LibraryPage {
                 }))
             }.id(`library_series_card_${index}`)
           }, (item: KomgaSeries) => item.id)
-        }.columnsTemplate(this.gridTemplate()).columnsGap(this.layout().gridSpacing)
+        }.columnsTemplate(this.listMode ? '1fr' : this.gridTemplate()).columnsGap(this.layout().gridSpacing)
         .rowsGap(this.layout().gridSpacing)
         .cachedCount(Math.max(2, this.gridColumnCount() * 2))
         .id('library_series_grid').layoutWeight(1).width('100%').edgeEffect(EdgeEffect.Spring)
-        this.seriesPagination()
       } else if (this.selectedSection === LibrarySection.COLLECTIONS) {
         List({ space: 8 }) {
           LazyForEach(this.collectionDataSource, (item: KomgaCollection) => {
@@ -941,6 +964,7 @@ export struct LibraryPage {
           }, (item: KomgaReadList) => item.id)
         }.layoutWeight(1).width('100%')
       }
+      if (!this.isLoading && !this.errorMessage && this.selectedSeriesIds.length === 0) this.pagination()
       if (this.message.length > 0) {
         Text(this.message).fontSize(13).fontColor($r('app.color.on_surface_variant')).width('100%')
       }

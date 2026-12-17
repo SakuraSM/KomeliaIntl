@@ -1,5 +1,14 @@
 {
   "string": [
+    {"name": "browse_resume", "value": "继续阅读"},
+    {"name": "browse_all", "value": "查看全部"},
+    {"name": "browse_previous", "value": "上一本"},
+    {"name": "browse_next", "value": "下一本"},
+    {"name": "browse_list", "value": "列表"},
+    {"name": "browse_grid", "value": "网格"},
+    {"name": "browse_tasks", "value": "下载任务"},
+    {"name": "browse_available", "value": "仅本地和已下载"},
+    {"name": "browse_drag", "value": "长按书名拖动排序"},
     {"name": "metadata_discard", "value": "放弃未保存的修改？"},
     {"name":"reader_bad_crc","value":"漫画页面校验失败，请检查源文件"},
     {"name":"reader_bad_archive","value":"漫画页面数据不完整或损坏"},

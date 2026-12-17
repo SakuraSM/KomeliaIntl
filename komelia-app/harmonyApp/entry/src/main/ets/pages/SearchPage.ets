@@ -20,7 +20,10 @@ const SEARCH_DEBOUNCE_MILLIS: number = 500;
 @Component
 export struct SearchPage {
   @State query: string = '';
-  @State selectedType: number = 0;
+  @State selectedType: number = 2;
+  @State seriesCount: number = 0;
+  @State bookCount: number = 0;
+  @State availableOnly: boolean = false;
   @State isLoading: boolean = false;
   @State series: KomgaSeries[] = [];
   @State books: KomgaBook[] = [];
@@ -33,7 +36,7 @@ export struct SearchPage {
   @State seriesCoverage: SearchCoverage = SearchCoverage.COMPLETE;
   @StorageProp('localContentRevision') @Watch('onLocalContentChanged') localRevision: number = 0;
   @State windowClass: WindowClass = WindowClass.COMPACT;
-  private preferredType: number = 0;
+  private preferredType: number = 2;
   private searchGeneration: number = 0;
   private debounceTimer: number = -1;
 
@@ -71,18 +74,22 @@ export struct SearchPage {
       const state = AppState.getInstance();
       const namespace = state.namespace === undefined ? '' : namespaceOf(state.namespace);
       const results = await Promise.all([
-        availableContentRepository.searchSeries(namespace, state.isOnline, value, 0, SEARCH_PAGE_SIZE),
-        availableContentRepository.searchBooks(namespace, state.isOnline, value, 0, SEARCH_PAGE_SIZE)
+        availableContentRepository.searchSeries(namespace, state.isOnline && !this.availableOnly, value, 0, SEARCH_PAGE_SIZE),
+        availableContentRepository.searchBooks(namespace, state.isOnline && !this.availableOnly, value, 0, SEARCH_PAGE_SIZE)
       ]);
       if (generation !== this.searchGeneration) return;
       this.series = results[0].page.content;
+      this.seriesCount = results[0].page.totalElements;
       this.seriesTotalPages = results[0].page.totalPages;
       this.seriesCoverage = results[0].coverage;
       this.books = results[1].page.content;
+      this.bookCount = results[1].page.totalElements;
       this.bookTotalPages = results[1].page.totalPages;
       this.bookCoverage = results[1].coverage;
       if (this.series.length === 0 && this.books.length > 0 && this.selectedType === 0) {
-        this.selectedType = 1;
+        this.selectedType = 2;
+      } else if (this.books.length === 0 && this.selectedType === 1) {
+        this.selectedType = 2;
       }
     } catch (error) {
       if (generation !== this.searchGeneration) return;
@@ -100,10 +107,11 @@ export struct SearchPage {
     try {
       const state = AppState.getInstance();
       const namespace = state.namespace === undefined ? '' : namespaceOf(state.namespace);
-      const result = await availableContentRepository.searchSeries(namespace, state.isOnline, this.query.trim(), page, SEARCH_PAGE_SIZE);
+      const result = await availableContentRepository.searchSeries(namespace, state.isOnline && !this.availableOnly, this.query.trim(), page, SEARCH_PAGE_SIZE);
       if (generation !== this.searchGeneration) return;
       this.series = result.page.content;
       this.seriesPage = result.page.number;
+      this.seriesCount = result.page.totalElements;
       this.seriesTotalPages = result.page.totalPages;
       this.seriesCoverage = result.coverage;
     } catch (error) {
@@ -122,10 +130,11 @@ export struct SearchPage {
     try {
       const state = AppState.getInstance();
       const namespace = state.namespace === undefined ? '' : namespaceOf(state.namespace);
-      const result = await availableContentRepository.searchBooks(namespace, state.isOnline, this.query.trim(), page, SEARCH_PAGE_SIZE);
+      const result = await availableContentRepository.searchBooks(namespace, state.isOnline && !this.availableOnly, this.query.trim(), page, SEARCH_PAGE_SIZE);
       if (generation !== this.searchGeneration) return;
       this.books = result.page.content;
       this.bookPage = result.page.number;
+      this.bookCount = result.page.totalElements;
       this.bookTotalPages = result.page.totalPages;
       this.bookCoverage = result.coverage;
     } catch (error) {
@@ -138,7 +147,10 @@ export struct SearchPage {
 
   private onLocalContentChanged(): void { this.search(); }
 
-  private coverage(): SearchCoverage { return this.selectedType === 0 ? this.seriesCoverage : this.bookCoverage; }
+  private coverage(): SearchCoverage {
+    if (this.selectedType === 2 && this.seriesCoverage !== SearchCoverage.COMPLETE) return this.seriesCoverage;
+    return this.selectedType === 0 ? this.seriesCoverage : this.bookCoverage;
+  }
 
   private hasSeries(): boolean {
     return this.series.length > 0;
@@ -165,6 +177,17 @@ export struct SearchPage {
         .enterKeyType(EnterKeyType.Search)
         .onChange((value: string) => this.scheduleSearch(value))
         .onSubmit(() => this.search())
+      if (!AppState.getInstance().isLocalMode && AppState.getInstance().isOnline) {
+        Button() {
+          Image($r('app.media.library_filter')).width(22).height(22)
+            .fillColor(this.availableOnly ? $r('app.color.primary') : $r('app.color.on_surface_variant'))
+        }.width(48).height(48).backgroundColor(this.availableOnly ? $r('app.color.primary_container') : Color.Transparent)
+          .accessibilityText($r('app.string.filters')).bindMenu([
+            { value: localizedString($r('app.string.all')), action: () => { this.availableOnly = false; this.search(); } },
+            { value: localizedString($r('app.string.browse_available')),
+              action: () => { this.availableOnly = true; this.search(); } }
+          ])
+      }
       Image($r('app.media.nav_search'))
         .width(24)
         .height(24)
@@ -183,7 +206,8 @@ export struct SearchPage {
 
   @Builder
   private searchTypeSegment(text: Resource, index: number) {
-    Button(text)
+    Button(localizedString(text) + ' ' + (index === 0 ? this.seriesCount :
+      index === 1 ? this.bookCount : this.seriesCount + this.bookCount)).padding({ left: 2, right: 2 })
       .height(48)
       .layoutWeight(1)
       .fontSize(14)
@@ -198,8 +222,9 @@ export struct SearchPage {
 
   @Builder
   private searchTypeBar() {
-    if (this.hasSeries() || this.hasBooks()) {
+    if (!this.isLoading && !this.errorMessage && (this.hasSeries() || this.hasBooks())) {
       Row({ space: this.layout().controlSpacing }) {
+        this.searchTypeSegment($r('app.string.all'), 2)
         if (this.hasSeries()) this.searchTypeSegment($r('app.string.series'), 0)
         if (this.hasBooks()) this.searchTypeSegment($r('app.string.books'), 1)
       }
@@ -362,7 +387,7 @@ export struct SearchPage {
   @Builder
   private resultsList() {
     List({ space: this.layout().itemSpacing }) {
-      if (this.selectedType === 0) {
+      if (this.selectedType !== 1 && this.hasSeries()) {
         ForEach(this.series, (item: KomgaSeries) => {
           ListItem() {
             Row() { this.seriesResult(item) }
@@ -372,7 +397,8 @@ export struct SearchPage {
         ListItem() {
           this.pagination(this.seriesPage, this.seriesTotalPages, (page: number) => this.loadSeriesPage(page))
         }
-      } else {
+      }
+      if (this.selectedType !== 0 && this.hasBooks()) {
         ForEach(this.books, (item: KomgaBook) => {
           ListItem() {
             Row() { this.bookResult(item) }
@@ -395,7 +421,7 @@ export struct SearchPage {
     Column() {
       this.searchField()
       this.searchTypeBar()
-      if (!this.isLoading && this.coverage() !== SearchCoverage.COMPLETE && !AppState.getInstance().isLocalMode) {
+      if (!this.availableOnly && !this.isLoading && this.coverage() !== SearchCoverage.COMPLETE && !AppState.getInstance().isLocalMode) {
         Text(this.coverage() === SearchCoverage.OFFLINE_ONLY ? $r('app.string.local_search_offline') :
           $r('app.string.local_search_remote')).fontSize(13).fontColor($r('app.color.on_surface_variant'))
           .width('100%').padding(12).id('search_coverage')
@@ -404,7 +430,7 @@ export struct SearchPage {
         LoadingState()
       } else if (this.errorMessage.length > 0) {
         ErrorState(this.errorMessage, () => this.search())
-      } else if ((this.selectedType === 0 ? this.series.length : this.books.length) === 0) {
+      } else if (!this.hasSeries() && !this.hasBooks()) {
         EmptyState(this.query.length === 0 ? $r('app.string.start_search') : $r('app.string.no_match_results'))
       } else {
         this.resultsList()

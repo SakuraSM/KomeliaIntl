@@ -16,6 +16,8 @@ import { downloadRuntimeEvents, DownloadRuntimeEvent,
 import { formatDateTime } from '../model/UserPresentation';
 import { AppState } from '../state/AppState';
 
+interface OfflineRoute { downloads?: boolean; }
+
 enum OfflineSettingsTab {
   ACCOUNTS = 0,
   DOWNLOADS = 1,
@@ -42,6 +44,7 @@ struct OfflineDownloads {
   };
 
   aboutToAppear(): void {
+    if ((router.getParams() as OfflineRoute | undefined)?.downloads) this.selectedTab = OfflineSettingsTab.DOWNLOADS;
     this.updateNamespace();
     downloadRuntimeEvents.subscribe(this.downloadListener);
     this.load().catch(() => {});

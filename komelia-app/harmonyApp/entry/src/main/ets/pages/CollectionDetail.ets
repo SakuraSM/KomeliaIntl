@@ -2,7 +2,7 @@ import { KomeliaColors, KomeliaGrid, KomeliaLayout, WindowClass } from '../core/
 import { AppNavigationFrame } from '../components/AppNavigationFrame';
 import { router } from '@kit.ArkUI';
 import { SeriesCard } from '../components/CoverCards';
-import { EmptyState, ErrorState, LoadingState } from '../components/CommonUi';
+import { GroupMenu, EmptyState, ErrorState, LoadingState } from '../components/CommonUi';
 import { localizedString } from '../core/i18n/LocalizedResources';
 import { seriesDetailPage } from '../core/navigation/CatalogNavigation';
 import { optionalRouteText, requiredRouteId } from '../core/navigation/RouteParams';
@@ -16,6 +16,9 @@ interface CollectionParams { collectionId: string; title: string; }
 @Component
 struct CollectionDetail {
   @State series: KomgaSeries[] = [];
+  @StorageLink('browseListMode') listMode: boolean = false;
+  @State page: number = 0;
+  @State totalPages: number = 1;
   @State loading: boolean = true;
   @State areaWidth: number = 360;
   @State windowClass: WindowClass = WindowClass.COMPACT;
@@ -41,10 +44,16 @@ struct CollectionDetail {
     this.loading = true; this.errorMessage = '';
     try {
       const values = await Promise.all([
-        komgaClient.getCollection(this.collectionId), komgaClient.getCollectionSeries(this.collectionId)
+        komgaClient.getCollection(this.collectionId), komgaClient.getCollectionSeries(this.collectionId, this.page, 100)
       ]);
       this.collection = values[0];
       this.title = values[0].name;
+      this.totalPages = Math.max(1, values[1].totalPages);
+      if (this.page >= this.totalPages) {
+        this.page = this.totalPages - 1;
+        await this.load();
+        return;
+      }
       this.series = values[1].content;
     }
     catch (error) { this.errorMessage = (error as Error).message || localizedString($r('app.string.collection_load_failed')); }
@@ -76,13 +85,12 @@ struct CollectionDetail {
         }.width(48).height(48).backgroundColor(Color.Transparent).onClick(() => router.back())
           .accessibilityText($r('app.string.back'))
         Text(this.title).fontSize(20).fontWeight(FontWeight.Bold).maxLines(1).layoutWeight(1)
-        if (AppState.getInstance().canManageServer()) {
-          Button($r('app.string.edit')).height(40).backgroundColor(Color.Transparent)
-            .fontColor($r('app.color.primary')).onClick(() => router.pushUrl({
-              url: 'pages/CollectionEdit', params: { collectionId: this.collectionId }
-            }))
-          Button($r('app.string.delete')).height(40).backgroundColor(Color.Transparent)
-            .fontColor($r('app.color.error')).onClick(() => this.confirmDelete())
+        Button(this.listMode ? $r('app.string.browse_grid') : $r('app.string.browse_list'))
+          .height(48).backgroundColor(Color.Transparent).fontColor($r('app.color.primary'))
+          .onClick(() => { this.listMode = !this.listMode; })
+        if (AppState.getInstance().canManageServer() && !this.loading && !this.errorMessage) {
+          GroupMenu(() => router.pushUrl({ url: 'pages/CollectionEdit', params: { collectionId: this.collectionId } }),
+            () => this.confirmDelete())
         }
       }.height(56).width('100%').padding({ left: 8, right: 12 })
       if (this.loading) { LoadingState() }
@@ -91,12 +99,21 @@ struct CollectionDetail {
       else {
         Grid() {
           ForEach(this.series, (item: KomgaSeries) => {
-            GridItem() { SeriesCard({ series: item, compact: this.windowClass === WindowClass.COMPACT,
+            GridItem() { SeriesCard({ series: item, listMode: this.listMode, compact: this.windowClass === WindowClass.COMPACT,
               onOpen: (id: string) => router.pushUrl({
                 url: seriesDetailPage(item.oneshot), params: { seriesId: id }
               }) }) }
           }, (item: KomgaSeries) => item.id)
-        }.columnsTemplate(this.template()).columnsGap(12).rowsGap(12).layoutWeight(1).width('100%')
+        }.columnsTemplate(this.listMode ? '1fr' : this.template()).columnsGap(12).rowsGap(12).layoutWeight(1).width('100%')
+      }
+      if (!this.loading && this.totalPages > 1) {
+        Row({ space: 8 }) {
+          Button($r('app.string.previous_page')).height(48).enabled(this.page > 0)
+            .onClick(() => { this.page--; this.load(); })
+          Text(localizedString($r('app.string.page_of'), this.page + 1, this.totalPages))
+          Button($r('app.string.next_page')).height(48).enabled(this.page + 1 < this.totalPages)
+            .onClick(() => { this.page++; this.load(); })
+        }.width('100%').justifyContent(FlexAlign.Center)
       }
     }.padding({ left: 12, right: 12, bottom: 12 }).width('100%').height('100%').align(Alignment.Top)
     .justifyContent(FlexAlign.Start)

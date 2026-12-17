@@ -1,3 +1,4 @@
+import { localizedString } from '../core/i18n/LocalizedResources';
 import { KomeliaColors } from '../core/design/KomeliaDesign';
 @Builder
 export function PageTitle(title: ResourceStr, subtitle: string = '') {
@@ -94,4 +95,15 @@ export function ErrorState(message: string, onRetry: () => void) {
   .width('100%')
   .height(240)
   .justifyContent(FlexAlign.Center)
+}
+
+@Builder
+export function GroupMenu(edit: () => void, remove: () => void) {
+  Button({ type: ButtonType.Circle }) {
+    Image($r('app.media.detail_more_vertical')).width(24).height(24).fillColor($r('app.color.on_surface'))
+  }.height(48).width(48).backgroundColor(Color.Transparent).accessibilityText($r('app.string.more'))
+    .bindMenu([
+      { value: localizedString($r('app.string.edit')), action: edit },
+      { value: localizedString($r('app.string.delete')), action: remove }
+    ])
 }

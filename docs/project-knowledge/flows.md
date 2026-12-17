@@ -233,3 +233,9 @@ The root host owns library selection so Back clears the selection before leaving
 Book, series and oneshot editors use fresh Komga responses. Each editor mounts its controls after hydration and compares its editable values, including locks, against the last loaded or successfully saved snapshot. A failed load leaves retry available. A failed write retains the draft. Oneshot updates still use separate series and book requests.
 
 Download completion and file removal notify the active account through DownloadRuntimeEvents. AppState refreshes the available catalog and home feed, then publishes the revision watched by local browsing and search. Removing only a task keeps its files available.
+
+### HarmonyOS browsing and continuation
+
+Home opens the leading in-progress item through the same guarded reader route as detail pages. The group action expands the current feed, which retains the existing server result limit. Series and book searches keep separate paging and source coverage. The combined tab adds their category counts. The availability filter skips remote requests and keeps device imports and the active account's completed downloads.
+
+Library and collection series share a view preference during the app session. Online book details request the previous and next book independently. Missing neighbors do not block reading. Local and offline adjacency stays within the available library and series. Moving to another volume replaces the detail route. Read-list drag and arrow controls update the same draft order and retain the existing explicit save and conflict check.

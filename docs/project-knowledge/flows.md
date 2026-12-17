@@ -225,3 +225,11 @@ First-party dialogs, menus, sheets and tooltips use the same `HazeInput.Sources`
 All catalog, local and download entry points use `openReaderPage` before importing the EPUB page. A missing Reader Kit can terminate the process during module loading, before a page-level exception handler can run. The existing EPUB page can retry its own route after loading.
 
 Local thumbnails and pages share `LocalArchiveReader`. Raw Deflate counters come from the native `getZStream()` result. Validate compressed and decoded lengths, directory boundaries and CRC before handing the bytes to Image Kit. A failed image is evicted after its last consumer releases it. `ReaderProgressGate` waits for successful image decoding of every target page in the current spread. Preloading or completing a superseded target cannot advance progress by itself.
+
+### HarmonyOS selection, metadata and downloads
+
+The root host owns library selection so Back clears the selection before leaving the library. Series detail handles its own book selection. Batch actions capture the selected IDs when the action starts.
+
+Book, series and oneshot editors use fresh Komga responses. Each editor mounts its controls after hydration and compares its editable values, including locks, against the last loaded or successfully saved snapshot. A failed load leaves retry available. A failed write retains the draft. Oneshot updates still use separate series and book requests.
+
+Download completion and file removal notify the active account through DownloadRuntimeEvents. AppState refreshes the available catalog and home feed, then publishes the revision watched by local browsing and search. Removing only a task keeps its files available.

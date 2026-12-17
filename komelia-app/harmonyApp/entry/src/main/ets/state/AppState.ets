@@ -1,7 +1,8 @@
+import { affectsAvailableBooks, downloadRuntimeEvents } from '../domain/service/DownloadRuntimeEvents';
 import { emptyHomeFeed, HomeFeed, KomgaLibrary, KomgaUser } from '../model/KomgaModels';
 import { AppContainer } from '../core/di/AppContainer';
 import { localizedString } from '../core/i18n/LocalizedResources';
-import { NamespaceKey } from '../data/local/DatabaseModels';
+import { NamespaceKey, namespaceOf } from '../data/local/DatabaseModels';
 import { catalogRepository, progressOutbox, sessionRepository } from '../data/repository/DefaultRepositories';
 import { downloadRecoveryService } from '../domain/service/DownloadRecoveryService';
 import { OfflineSessionProfile } from '../domain/repository/Repositories';
@@ -47,7 +48,7 @@ export class AppState {
   private homeLoadGeneration: number = 0;
   private availableLoadGeneration: number = 0;
   private remoteHomeFeed: HomeFeed = emptyHomeFeed();
-  private localObserverStarted: boolean = false;
+  private contentObserversStarted: boolean = false;
 
   static getInstance(): AppState {
     return AppState.shared;
@@ -85,8 +86,14 @@ export class AppState {
       this.reducedMotion = await AppPreferences.getBoolean('reducedMotion');
       AppStorage.setOrCreate('glassNavigation', await AppPreferences.getBoolean('glassNavigation'));
       AppStorage.setOrCreate('reduceTransparency', await AppPreferences.getBoolean('reduceTransparency'));
-      if (!this.localObserverStarted) {
-        this.localObserverStarted = true;
+      if (!this.contentObserversStarted) {
+        this.contentObserversStarted = true;
+        downloadRuntimeEvents.subscribe(event => {
+          const key = this.namespace;
+          if (this.isAuthenticated && key && affectsAvailableBooks(event, namespaceOf(key))) {
+            this.refreshAvailableContent().catch(() => {});
+          }
+        });
         localLibraryService.observe(() => this.refreshAvailableContent().catch(() => {}));
       }
       const savedDestination = await AppPreferences.getNumber('app.destination', AppDestination.HOME);
@@ -308,11 +315,11 @@ export class AppState {
   async refreshAvailableContent(): Promise<void> {
     const generation = ++this.availableLoadGeneration;
     const key = this.namespace;
-    const namespace = key === undefined ? '' : `${key.serverId}:${key.userId}`;
+    const namespace = key === undefined ? '' : namespaceOf(key);
     const available = await availableContentRepository.books(namespace);
-    if (generation !== this.availableLoadGeneration || !this.isAuthenticated) return;
+    if (generation !== this.availableLoadGeneration || !this.isAuthenticated || key !== this.namespace) return;
     this.availableBooks = available;
     this.homeFeed = mergeHomeWithAvailable(this.remoteHomeFeed, available);
-    AppStorage.setOrCreate('localContentRevision', Date.now());
+    AppStorage.setOrCreate('localContentRevision', generation);
   }
 }

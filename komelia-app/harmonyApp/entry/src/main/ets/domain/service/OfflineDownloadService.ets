@@ -113,6 +113,7 @@ export class OfflineDownloadService {
       namespace: namespace,
       jobId: jobId,
       bookId: bookId,
+      filesRemoved: deleteFiles,
       removed: true
     };
     downloadRuntimeEvents.emit(removedEvent);
@@ -243,6 +244,7 @@ export class OfflineDownloadService {
       ? record.localPath.substring(0, record.localPath.lastIndexOf('/')) : record.localPath;
     if (directory.length > 0 && fs.accessSync(directory)) fs.rmdirSync(directory);
     await offlineRepository.deleteBook(namespace, bookId);
+    downloadRuntimeEvents.emit({ namespace: namespace, bookId: bookId, jobId: '', filesRemoved: true });
   }
 
   async deleteNamespace(namespace: string): Promise<void> {

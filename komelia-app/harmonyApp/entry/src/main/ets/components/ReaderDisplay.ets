@@ -165,3 +165,28 @@ export struct ReaderStatus {
       .hitTestBehavior(HitTestMode.None)
   }
 }
+
+@Component
+export struct ReaderOverlay {
+  @Prop title: string;
+  @Prop chrome: boolean;
+  @Prop showStatus: boolean;
+  @Prop canReturn: boolean;
+  onReturn: () => void = () => {};
+  onDismiss: () => void = () => {};
+
+  build() {
+    Column({ space: 6 }) {
+      if (this.canReturn) {
+        Row({ space: 6 }) {
+          Button($r('app.string.reader_return')).height(48).onClick(this.onReturn)
+          Button('×').width(48).height(48).accessibilityText($r('app.string.reader_dismiss')).onClick(this.onDismiss)
+        }
+      }
+      if (!this.chrome && this.showStatus) {
+        ReaderStatus({ title: this.title })
+      }
+    }.width('100%').height('100%').justifyContent(FlexAlign.End)
+      .padding({ bottom: this.chrome ? 92 : 12 }).hitTestBehavior(HitTestMode.Transparent)
+  }
+}

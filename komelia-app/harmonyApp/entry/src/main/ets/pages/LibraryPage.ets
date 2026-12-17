@@ -40,8 +40,7 @@ export struct LibraryPage {
   @State areaWidth: number = 360;
   @StorageLink('gridCardWidth') cardWidth: number = KomeliaGrid.defaultCardWidth;
   @State query: string = '';
-  @State selecting: boolean = false;
-  @State selectedSeriesIds: string[] = [];
+  @Link selectedSeriesIds: string[];
   @State message: string = '';
   @State supportingPane: boolean = false;
   @State compact: boolean = true;
@@ -210,13 +209,14 @@ export struct LibraryPage {
   }
 
   private async batchSeriesAction(action: string): Promise<void> {
-    if (this.selectedSeriesIds.length === 0) return;
-    this.message = localizedString($r('app.string.processing_series'), this.selectedSeriesIds.length);
+    const selected = this.selectedSeriesIds.slice();
+    if (selected.length === 0) return;
+    this.message = localizedString($r('app.string.processing_series'), selected.length);
     try {
       const key = this.state.namespace;
       const namespace = key === undefined ? undefined : namespaceOf(key);
-      for (let index = 0; index < this.selectedSeriesIds.length; index++) {
-        const id = this.selectedSeriesIds[index];
+      for (let index = 0; index < selected.length; index++) {
+        const id = selected[index];
         if ((action === 'read' || action === 'unread') && !this.state.isOnline) {
           if (namespace === undefined) {
             throw new Error(localizedString($r('app.string.current_account_unavailable')));
@@ -243,7 +243,7 @@ export struct LibraryPage {
       if (!this.state.isOnline && (action === 'read' || action === 'unread')) {
         for (let index = 0; index < this.series.length; index++) {
           const item = this.series[index];
-          if (!this.selectedSeriesIds.includes(item.id)) continue;
+          if (!selected.includes(item.id)) continue;
           item.booksReadCount = completed ? item.booksCount : 0;
           item.booksUnreadCount = completed ? 0 : item.booksCount;
           item.booksInProgressCount = 0;
@@ -251,7 +251,6 @@ export struct LibraryPage {
         this.series = this.series.slice();
       }
       this.selectedSeriesIds = [];
-      this.selecting = false;
       if (this.state.isOnline || (action !== 'read' && action !== 'unread')) await this.load();
     } catch (error) { this.message = (error as Error).message; }
   }
@@ -278,7 +277,6 @@ export struct LibraryPage {
         }
       }
       this.selectedSeriesIds = [];
-      this.selecting = false;
       this.message = localizedString($r('app.string.downloads_queued'), bookIds.length);
       for (let index = 0; index < bookIds.length; index += 1) {
         await offlineDownloadService.download(namespaceOf(key), bookIds[index]);
@@ -294,7 +292,7 @@ export struct LibraryPage {
     Button(label).height(48).borderRadius(14)
       .fontColor(this.selectedSection === section ? $r('app.color.primary') : $r('app.color.on_surface_variant'))
       .backgroundColor(this.selectedSection === section ? $r('app.color.primary_container') : Color.Transparent)
-      .onClick(() => { this.selectedSection = section; this.seriesPage = 0; this.load(); })
+      .onClick(() => { this.selectedSeriesIds = []; this.selectedSection = section; this.seriesPage = 0; this.load(); })
   }
 
   @Builder
@@ -795,7 +793,7 @@ export struct LibraryPage {
   private libraryHeader() {
     Column() {
       this.libraryToolbar()
-      if (this.selectedSection === LibrarySection.SERIES && !this.selecting) {
+      if (this.selectedSection === LibrarySection.SERIES && this.selectedSeriesIds.length === 0) {
         this.seriesToolbar()
       }
     }.id('library_header').width('100%').alignItems(HorizontalAlign.Start)
@@ -863,7 +861,7 @@ export struct LibraryPage {
       }
       Column({ space: this.layout().itemSpacing }) {
       this.libraryHeader()
-      if (this.selecting) {
+      if (this.selectedSeriesIds.length > 0) {
         Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center }) {
           Text(localizedString($r('app.string.selected_count'), this.selectedSeriesIds.length))
             .fontSize(14).margin({ right: 8, bottom: 8 })
@@ -904,10 +902,10 @@ export struct LibraryPage {
             GridItem() {
               Stack({ alignContent: Alignment.TopEnd }) {
                 SeriesCard({ series: item, compact: this.compact, onOpen: (id: string) => {
-                  if (this.selecting) this.toggleSeries(id);
+                  if (this.selectedSeriesIds.length > 0) this.toggleSeries(id);
                   else router.pushUrl({ url: seriesDetailPage(item.oneshot), params: { seriesId: id } });
                 } })
-                if (this.selecting) {
+                if (this.selectedSeriesIds.length > 0) {
                   Text(this.selectedSeriesIds.includes(item.id) ? '✓' : '○').fontSize(18)
                     .fontColor(this.selectedSeriesIds.includes(item.id) ? Color.White : $r('app.color.primary'))
                     .width(32).height(32).textAlign(TextAlign.Center)
@@ -917,7 +915,6 @@ export struct LibraryPage {
               }.width('100%')
                 .id(`library_series_${item.oneshot ? 'oneshot' : 'standard'}_card_${index}`)
                 .gesture(LongPressGesture({ repeat: false, duration: 500 }).onAction(() => {
-                  if (!this.selecting) this.selecting = true;
                   if (!this.selectedSeriesIds.includes(item.id)) this.toggleSeries(item.id);
                 }))
             }.id(`library_series_card_${index}`)

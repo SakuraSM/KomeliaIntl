@@ -9,6 +9,14 @@ struct Index {
   @State state: AppState = AppState.getInstance();
   @StorageProp('oledMode') oledMode: boolean = false;
 
+  @State selectedSeriesIds: string[] = [];
+
+  onBackPress(): boolean {
+    if (!this.selectedSeriesIds.length) return false;
+    this.selectedSeriesIds = [];
+    return true;
+  }
+
   aboutToAppear(): void {
     this.state.bootstrap();
   }
@@ -24,7 +32,7 @@ struct Index {
         .height('100%')
         .justifyContent(FlexAlign.Center)
       } else if (this.state.isAuthenticated) {
-        MainShell({ state: this.state })
+        MainShell({ state: this.state, selectedSeriesIds: $selectedSeriesIds })
       } else {
         LoginPage({ state: this.state })
       }

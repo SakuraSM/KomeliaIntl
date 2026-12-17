@@ -432,6 +432,20 @@ export default function appUiTest(): void {
       }
       expect(openedSeries).assertTrue();
 
+      const scroll = await driver.findComponent(ON.id('series_detail_scroll'));
+      const batch = await scroll.scrollSearch(ON.id('series_batch_toggle'));
+      expect(batch !== undefined).assertTrue();
+      const bounds = await batch.getBounds();
+      const target = Math.floor(48 * display.getDefaultDisplaySync().densityPixels);
+      expect(bounds.right - bounds.left >= target).assertTrue();
+      expect(bounds.bottom - bounds.top >= target).assertTrue();
+      await batch.click();
+      expect(await waitForComponent(driver, ON.id('series_selected_count'))).assertTrue();
+      await driver.pressBack();
+      await driver.delayMs(300);
+      expect(await componentExists(driver, ON.id('series_detail_page'))).assertTrue();
+      expect(await componentExists(driver, ON.id('series_selected_count'))).assertFalse();
+
       await (await driver.findComponent(ON.id('series_detail_more'))).click();
       const progressAction = await waitForEitherComponent(driver, 'series_action_mark_read',
         'series_action_mark_unread');

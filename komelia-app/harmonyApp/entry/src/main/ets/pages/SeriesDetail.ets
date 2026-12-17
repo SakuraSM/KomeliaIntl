@@ -402,20 +402,29 @@ struct SeriesDetail {
     }.width('100%').height('100%').scrollBar(BarState.Auto).id('series_actions_scroll')
   }
 
+  onBackPress(): boolean {
+    if (!this.selecting) return false;
+    this.selectedBookIds = [];
+    this.selecting = false;
+    return true;
+  }
+
   private toggleBook(id: string): void {
     this.selectedBookIds = this.selectedBookIds.includes(id)
       ? this.selectedBookIds.filter((value: string) => value !== id)
       : this.selectedBookIds.concat([id]);
+    this.selecting = this.selectedBookIds.length > 0;
   }
 
   private async batchBookAction(action: string): Promise<void> {
-    if (this.selectedBookIds.length === 0) return;
-    this.message = localizedString($r('app.string.processing_books'), this.selectedBookIds.length);
+    const selected = this.selectedBookIds.slice();
+    if (selected.length === 0) return;
+    this.message = localizedString($r('app.string.processing_books'), selected.length);
     try {
       const key = AppState.getInstance().namespace;
       const namespace = key === undefined ? undefined : namespaceOf(key);
-      for (let index = 0; index < this.selectedBookIds.length; index++) {
-        const id = this.selectedBookIds[index];
+      for (let index = 0; index < selected.length; index++) {
+        const id = selected[index];
         if (action === 'read' || action === 'deleteProgress') {
           if (namespace === undefined) {
             throw new Error(localizedString($r('app.string.current_account_unavailable')));
@@ -487,7 +496,7 @@ struct SeriesDetail {
           Image($r('app.media.navigation_back')).width(24).height(24)
             .fillColor($r('app.color.on_surface'))
         }
-        .width(48).height(48).backgroundColor(Color.Transparent).onClick(() => router.back())
+        .width(48).height(48).backgroundColor(Color.Transparent).onClick(() => { if (!this.onBackPress()) router.back(); })
         .id('series_detail_back')
         .accessibilityText($r('app.string.back'))
         Text(this.series?.metadata?.title || this.series?.name || localizedString($r('app.string.series_detail')))
@@ -560,9 +569,9 @@ struct SeriesDetail {
             }.width('100%')
 
             Row() {
-              SectionTitle($r('app.string.books'), this.books.length)
+              Column() { SectionTitle($r('app.string.books'), this.books.length) }.layoutWeight(1)
               Button(this.selecting ? $r('app.string.cancel') : $r('app.string.batch'))
-                .height(40).backgroundColor(Color.Transparent)
+                .id('series_batch_toggle').height(48).constraintSize({ minWidth: 64 }).backgroundColor(Color.Transparent)
                 .fontColor($r('app.color.primary')).onClick(() => {
                   this.selecting = !this.selecting;
                   if (!this.selecting) this.selectedBookIds = [];
@@ -571,6 +580,7 @@ struct SeriesDetail {
             if (this.selecting) {
               Flex({ wrap: FlexWrap.Wrap }) {
                 Text(localizedString($r('app.string.selected_books_count'), this.selectedBookIds.length))
+                  .id('series_selected_count')
                   .fontSize(14).margin({ right: 8, bottom: 8 })
                 Button($r('app.string.mark_as_read')).height(40).margin({ right: 8, bottom: 8 })
                   .onClick(() => this.batchBookAction('read'))
@@ -614,6 +624,9 @@ struct SeriesDetail {
                         .borderRadius(16).margin(8).onClick(() => this.toggleBook(book.id))
                     }
                   }.width('100%')
+                    .gesture(LongPressGesture({ repeat: false, duration: 500 }).onAction(() => {
+                      if (!this.selectedBookIds.includes(book.id)) this.toggleBook(book.id);
+                    }))
                 }.id(`series_book_card_${index}`)
               }, (book: KomgaBook) => book.id)
             }

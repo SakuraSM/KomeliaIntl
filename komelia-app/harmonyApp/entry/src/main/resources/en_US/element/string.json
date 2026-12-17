@@ -1,5 +1,6 @@
 {
   "string": [
+    {"name": "metadata_discard", "value": "Discard unsaved changes?"},
     {"name":"reader_bad_crc","value":"Page checksum mismatch. Check the original comic file."},
     {"name":"reader_bad_archive","value":"Incomplete or damaged comic page."},
     {"name":"reader_footnotes","value":"Chapter notes"},

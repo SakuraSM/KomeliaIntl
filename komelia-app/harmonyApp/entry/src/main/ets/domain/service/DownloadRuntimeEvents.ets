@@ -15,6 +15,12 @@ export interface DownloadRuntimeEvent {
   errorMessage?: string;
   record?: OfflineBookRecord;
   removed?: boolean;
+  filesRemoved?: boolean;
+}
+
+export function affectsAvailableBooks(event: DownloadRuntimeEvent, namespace: string): boolean {
+  return namespace.length > 0 && event.namespace === namespace &&
+    (event.phase === TaskPhase.COMPLETED || event.filesRemoved === true);
 }
 
 export type DownloadRuntimeListener = (event: DownloadRuntimeEvent) => void;

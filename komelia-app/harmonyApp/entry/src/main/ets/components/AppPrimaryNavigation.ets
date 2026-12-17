@@ -5,6 +5,7 @@ import { AppDestination, AppState } from '../state/AppState';
 
 @Component
 export struct AppPrimaryNavigation {
+  beforeNavigate: (leave: () => void) => void = (leave: () => void) => { leave(); };
   @ObjectLink state: AppState;
   @StorageLink('appDestination') selectedDestination: number = AppDestination.HOME;
   @StorageProp('glassNavigation') glass: boolean = false;
@@ -40,7 +41,7 @@ export struct AppPrimaryNavigation {
     .animation({
       duration: KomeliaMotion.duration(KomeliaMotion.selection, this.state.reducedMotion), curve: Curve.EaseOut
     })
-    .onClick(() => this.select(destination)).accessibilityText(label)
+    .onClick(() => this.beforeNavigate(() => this.select(destination))).accessibilityText(label)
   }
 
   build() {

@@ -1,3 +1,6 @@
+import { TaskPhase } from '../../../main/ets/core/model/UiState';
+import { MetadataEditSession } from '../../../main/ets/model/MetadataEditSession';
+import { affectsAvailableBooks } from '../../../main/ets/domain/service/DownloadRuntimeEvents';
 import { describe, expect, it } from '@ohos/hypium';
 import { AppBuildInfo } from '../../../main/ets/core/AppBuildInfo';
 import { CoverCaptionVariant, KomeliaAboutLayout, KomeliaColors, KomeliaCoverCaption, KomeliaDetailCover,
@@ -1282,6 +1285,29 @@ export default function coreModelsTest(): void {
       expect(cache.weight()).assertEqual(0);
       expect(await cache.acquire('key', () => Promise.resolve('second'))).assertEqual('second');
       cache.release('key', 'second');
+    });
+    it('only saves hydrated metadata once and keeps a failed submission dirty', 0, () => {
+      const edit = new MetadataEditSession();
+      expect(edit.beginSave('empty')).assertFalse();
+      edit.loaded('original');
+      expect(edit.beginSave('original')).assertFalse();
+      expect(edit.changed('modified')).assertTrue();
+      expect(edit.changed('original')).assertFalse();
+      expect(edit.beginSave('modified')).assertTrue();
+      expect(edit.beginSave('modified')).assertFalse();
+      edit.saving = false;
+      expect(edit.changed('modified')).assertTrue();
+      expect(edit.beginSave('modified')).assertTrue();
+      edit.loaded('modified');
+      edit.saving = false;
+      expect(edit.changed('modified')).assertFalse();
+    });
+    it('invalidates available books only for completed or deleted files in the active account', 0, () => {
+      expect(affectsAvailableBooks({ namespace: 'A', jobId: '1', phase: TaskPhase.COMPLETED }, 'A')).assertTrue();
+      expect(affectsAvailableBooks({ namespace: 'A', jobId: '1', filesRemoved: true }, 'A')).assertTrue();
+      expect(affectsAvailableBooks({ namespace: 'A', jobId: '1', removed: true }, 'A')).assertFalse();
+      expect(affectsAvailableBooks({ namespace: 'A', jobId: '1', phase: TaskPhase.RUNNING }, 'A')).assertFalse();
+      expect(affectsAvailableBooks({ namespace: 'A', jobId: '1', phase: TaskPhase.COMPLETED }, 'B')).assertFalse();
     });
     it('orders and updates Android-compatible default providers', 0, () => {
       const config = JSON.parse('{"metadataProviders":{"nameMatchingMode":"EXACT",' +

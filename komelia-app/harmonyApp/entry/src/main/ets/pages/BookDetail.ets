@@ -517,7 +517,7 @@ struct BookDetail {
                   }
                 }.width('100%')
                 this.readingDetails()
-                Row({ space: 8 }) {
+                Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center }) {
                   BookReadControl(this.book?.deleted !== true && this.book?.remoteFileUnavailable !== true,
                     'book_detail', () => this.openReader(true), () => this.openReader(false))
                   Button() {
@@ -530,9 +530,9 @@ struct BookDetail {
                     .height(40).borderRadius(20).backgroundColor($r('app.color.primary_container'))
                     .id('book_detail_download')
                     .enabled((!this.downloaded || this.localDownloadOutdated) && AppState.getInstance().isOnline)
-                    .onClick(() => this.download())
+                    .margin({ top: 4, bottom: 4 }).onClick(() => this.download())
                     .responseRegion({ x: 0, y: -4, width: '100%', height: 48 })
-                }
+                }.width('100%')
               }
               .layoutWeight(1).alignItems(HorizontalAlign.Start)
             }

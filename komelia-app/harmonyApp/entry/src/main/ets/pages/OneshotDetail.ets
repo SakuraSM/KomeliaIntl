@@ -571,7 +571,7 @@ struct OneshotDetail {
                   }
                 }.width('100%')
                 this.readingDetails()
-                Row({ space: 8 }) {
+                Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center }) {
                   BookReadControl(this.series?.deleted !== true && this.book?.deleted !== true &&
                     this.book?.remoteFileUnavailable !== true, 'oneshot_detail',
                     () => this.openReader(true), () => this.openReader(false))
@@ -585,9 +585,9 @@ struct OneshotDetail {
                     .id('oneshot_detail_download')
                     .backgroundColor($r('app.color.primary_container')).fontColor($r('app.color.primary'))
                     .enabled((!this.downloaded || this.localDownloadOutdated) && AppState.getInstance().isOnline)
-                    .onClick(() => this.download())
+                    .margin({ top: 4, bottom: 4 }).onClick(() => this.download())
                     .responseRegion({ x: 0, y: -4, width: '100%', height: 48 })
-                }
+                }.width('100%')
               }.layoutWeight(1).alignItems(HorizontalAlign.Start)
             }.width('100%').alignItems(VerticalAlign.Top)
 

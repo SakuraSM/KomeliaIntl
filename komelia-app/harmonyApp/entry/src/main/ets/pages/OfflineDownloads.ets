@@ -58,6 +58,9 @@ struct OfflineDownloads {
 
   private applyDownloadEvent(event: DownloadRuntimeEvent): void {
     if (event.namespace !== undefined && event.namespace !== this.namespace) return;
+    if (event.filesRemoved && event.bookId) {
+      this.books = this.books.filter((book: OfflineBookRecord) => book.bookId !== event.bookId);
+    }
     if (event.removed === true) {
       this.jobs = this.jobs.filter((job: DownloadJobRecord) => job.jobId !== event.jobId);
       return;
@@ -283,7 +286,6 @@ struct OfflineDownloads {
 
   private async deleteBook(bookId: string): Promise<void> {
     await offlineDownloadService.delete(this.namespace, bookId);
-    this.books = this.books.filter((book: OfflineBookRecord) => book.bookId !== bookId);
   }
 
   private openBook(book: OfflineBookRecord): void {
@@ -351,7 +353,6 @@ struct OfflineDownloads {
     try {
       await offlineDownloadService.removeTask(this.namespace, job.bookId, job.jobId, deleteFiles);
       await this.refreshDownloads();
-      await AppState.getInstance().refreshAvailableContent();
     } catch (error) { this.actionMessage = (error as Error).message; }
   }
 

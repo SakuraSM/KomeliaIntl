@@ -1,8 +1,10 @@
+import { MetadataEditSession } from '../model/MetadataEditSession';
+import { leaveMetadataEdit } from '../components/MetadataEditGuard';
+import { ErrorState, LoadingState } from '../components/CommonUi';
 import { AppNavigationFrame } from '../components/AppNavigationFrame';
 import { KomeliaColors } from '../core/design/KomeliaDesign';
 import { localizedString } from '../core/i18n/LocalizedResources';
 import { requiredRouteId } from '../core/navigation/RouteParams';
-import { catalogRepository } from '../data/repository/DefaultRepositories';
 import { BookMetadataUpdateRequest, KomgaAuthor, KomgaBook, KomgaSeries,
   SeriesMetadataUpdateRequest } from '../model/KomgaModels';
 import { authorsForRole, formatAlternativeTitles, formatAuthorsForRole, formatWebLinks,
@@ -56,7 +58,7 @@ struct OneshotEdit {
   @State linksLock: boolean = false;
   @State alternateTitlesLock: boolean = false;
   @State message: string = '';
-  @State saving: boolean = false;
+  @State edit: MetadataEditSession = new MetadataEditSession();
   private seriesId: string = '';
   private bookId: string = '';
 
@@ -65,15 +67,39 @@ struct OneshotEdit {
     this.seriesId = requiredRouteId(params?.seriesId);
     this.bookId = params?.bookId || '';
     if (this.seriesId.length > 0) this.load();
+    else this.message = localizedString($r('app.string.load_failed_retry'));
+  }
+
+  private valuesSnapshot(): string {
+    return JSON.stringify([
+      this.title, this.titleSort, this.summary, this.publisher, this.language, this.readingDirection,
+      this.ageRating, this.releaseDate, this.isbn, this.writers, this.pencillers, this.inkers,
+      this.colorists, this.letterers, this.coverArtists, this.editors, this.translators, this.genres,
+      this.tags, this.sharingLabels, this.links, this.alternateTitles, this.titleLock,
+      this.titleSortLock, this.summaryLock, this.publisherLock, this.languageLock,
+      this.readingDirectionLock, this.ageRatingLock, this.releaseDateLock, this.isbnLock,
+      this.authorsLock, this.genresLock, this.tagsLock, this.sharingLabelsLock, this.linksLock,
+      this.alternateTitlesLock
+    ]);
+  }
+
+  private leave(leave: () => void): void {
+    leaveMetadataEdit(this.getUIContext(), this.edit, this.valuesSnapshot(), leave);
+  }
+
+  onBackPress(): boolean {
+    this.leave(() => router.back());
+    return true;
   }
 
   private async load(): Promise<void> {
+    this.message = '';
     try {
-      this.series = await catalogRepository.seriesDetail(this.seriesId);
+      this.series = await komgaClient.getSeries(this.seriesId);
       if (this.bookId.length > 0) {
-        this.book = await catalogRepository.bookDetail(this.bookId);
+        this.book = await komgaClient.getBook(this.bookId);
       } else {
-        const books = await catalogRepository.seriesBooks(this.seriesId);
+        const books = await komgaClient.getSeriesBooks(this.seriesId);
         this.book = books.length > 0 ? books[0] : undefined;
       }
       if (this.book === undefined) throw new Error(localizedString($r('app.string.book_detail_load_failed')));
@@ -116,8 +142,9 @@ struct OneshotEdit {
       this.sharingLabelsLock = this.series.metadata.sharingLabelsLock || false;
       this.linksLock = this.book.metadata.linksLock || false;
       this.alternateTitlesLock = this.series.metadata.alternateTitlesLock || false;
-    } catch (error) {
-      this.message = (error as Error).message || localizedString($r('app.string.book_detail_load_failed'));
+      this.edit.loaded(this.valuesSnapshot());
+    } catch (_) {
+      this.message = localizedString($r('app.string.load_failed_retry'));
     }
   }
 
@@ -138,7 +165,9 @@ struct OneshotEdit {
 
   private async save(): Promise<void> {
     if (this.series === undefined || this.book === undefined) return;
-    this.saving = true;
+    const values = this.valuesSnapshot();
+    if (!this.edit.beginSave(values)) return;
+    this.message = '';
     try {
       const seriesRequest: SeriesMetadataUpdateRequest = {
         title: this.title.trim(), titleLock: this.titleLock,
@@ -172,11 +201,13 @@ struct OneshotEdit {
       };
       await komgaClient.updateSeriesMetadata(this.seriesId, seriesRequest);
       await komgaClient.updateBookMetadata(this.bookId, bookRequest);
+      this.edit.loaded(values);
       this.message = localizedString($r('app.string.book_information_saved'));
-    } catch (error) {
-      this.message = (error as Error).message;
+    } catch (_) {
+      this.message = localizedString($r('app.string.reader_save_error'));
+      this.getUIContext().getPromptAction().showToast({ message: this.message });
     } finally {
-      this.saving = false;
+      this.edit.saving = false;
     }
   }
 
@@ -287,35 +318,43 @@ struct OneshotEdit {
       Row({ space: 8 }) {
         Button({ type: ButtonType.Circle }) {
           Image($r('app.media.navigation_back')).width(24).height(24).fillColor($r('app.color.on_surface'))
-        }.width(48).height(48).backgroundColor(Color.Transparent).onClick(() => router.back())
+        }.width(48).height(48).backgroundColor(Color.Transparent).onClick(() => this.leave(() => router.back()))
           .accessibilityText($r('app.string.back'))
         Text($r('app.string.edit_oneshot')).fontSize(22).fontWeight(FontWeight.Bold).layoutWeight(1)
-        Button(this.saving ? $r('app.string.saving') : $r('app.string.save_changes'))
-          .id('oneshot_edit_save').height(44).enabled(!this.saving && this.book !== undefined)
+        Button(this.edit.saving ? $r('app.string.saving') : $r('app.string.save_changes'))
+          .id('oneshot_edit_save').height(44).enabled(this.edit.ready && !this.edit.saving && this.edit.changed(this.valuesSnapshot()))
           .onClick(() => this.save())
       }.height(64).width('100%')
-      Row({ space: 8 }) {
-        this.tabButton($r('app.string.edit_book'), 0)
-        this.tabButton($r('app.string.author_roles'), 1)
-        this.tabButton($r('app.string.tags'), 2)
-      }.width('100%').padding({ left: 12, right: 12, bottom: 8 })
-      Scroll() {
-        Column({ space: 14 }) {
-          if (this.tab === 0) this.generalTab()
-          else if (this.tab === 1) this.authorsTab()
-          else this.classificationTab()
-          if (this.message.length > 0) {
-            Text(this.message).fontSize(13).fontColor($r('app.color.on_surface_variant')).width('100%')
-          }
-        }.padding({ left: 12, right: 12, bottom: 32 }).width('100%').constraintSize({ maxWidth: 840 })
-      }.id('oneshot_edit_scroll').layoutWeight(1).width('100%').align(Alignment.Top)
+      if (!this.edit.ready) {
+        if (this.message.length > 0) {
+          ErrorState(this.message, () => this.load())
+        } else {
+          LoadingState()
+        }
+      } else {
+        Row({ space: 8 }) {
+          this.tabButton($r('app.string.edit_book'), 0)
+          this.tabButton($r('app.string.author_roles'), 1)
+          this.tabButton($r('app.string.tags'), 2)
+        }.width('100%').padding({ left: 12, right: 12, bottom: 8 })
+        Scroll() {
+          Column({ space: 14 }) {
+            if (this.tab === 0) this.generalTab()
+            else if (this.tab === 1) this.authorsTab()
+            else this.classificationTab()
+            if (this.message.length > 0) {
+              Text(this.message).fontSize(13).fontColor($r('app.color.on_surface_variant')).width('100%')
+            }
+          }.padding({ left: 12, right: 12, bottom: 32 }).width('100%').constraintSize({ maxWidth: 840 })
+        }.id('oneshot_edit_scroll').layoutWeight(1).width('100%').align(Alignment.Top).enabled(!this.edit.saving)
+      }
     }.id('oneshot_edit_page').width('100%').height('100%').align(Alignment.Top)
       .justifyContent(FlexAlign.Start).backgroundColor(KomeliaColors.surface())
   }
 
   build() {
     Stack({ alignContent: Alignment.TopStart }) {
-      AppNavigationFrame({ content: () => { this.pageContent(); } })
+      AppNavigationFrame({ beforeNavigate: (leave: () => void) => this.leave(leave), content: () => { this.pageContent(); } })
     }.width('100%').height('100%')
   }
 }

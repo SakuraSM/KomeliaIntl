@@ -1,6 +1,6 @@
 import { chapterFootnotes, epubMarkupToSpeechText } from '../domain/service/EpubReadAloudContent';
 import { ReaderNotebook } from '../components/ReaderNotebook';
-import { ReaderDisplay, ReaderDisplayOptions, ReaderStatus } from '../components/ReaderDisplay';
+import { ReaderDisplay, ReaderDisplayOptions, ReaderOverlay } from '../components/ReaderDisplay';
 import { ChapterMatch, chapterSnippet, JumpHistory, ReadingPoint } from '../model/ReaderSession';
 import { KomeliaColors } from '../core/design/KomeliaDesign';
 /*
@@ -669,23 +669,17 @@ struct EpubReader {
       }
 
       if (!this.settingsVisible && !this.catalogVisible && !this.notesVisible && !this.openFailed && !this.isLoading) {
-        if (!this.chromeVisible && this.displayState.status) {
-          ReaderStatus({ title: this.pageInfo + '  ' + this.currentChapter }).align(Alignment.Bottom)
-        }
-        if (this.canReturn) {
-          Row({ space: 6 }) {
-            Button($r('app.string.reader_return')).onClick(() => {
-              const point = this.history.target();
-              this.history.clear();
-              this.canReturn = false;
-              if (point) this.jump(point, false);
-            })
-            Button('×').accessibilityText($r('app.string.reader_dismiss')).onClick(() => {
-              this.history.clear();
-              this.canReturn = false;
-            })
-          }.align(Alignment.Bottom).margin({ bottom: this.chromeVisible ? 92 : 28 })
-        }
+        ReaderOverlay({
+          title: this.pageInfo + '  ' + this.currentChapter,
+          chrome: this.chromeVisible, showStatus: this.displayState.status, canReturn: this.canReturn,
+          onReturn: () => {
+            const point = this.history.target();
+            this.history.clear();
+            this.canReturn = false;
+            if (point) this.jump(point, false);
+          },
+          onDismiss: () => { this.history.clear(); this.canReturn = false; }
+        })
       }
       if (this.catalogVisible) {
         Column() {

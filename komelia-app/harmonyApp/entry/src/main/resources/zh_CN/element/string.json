@@ -1,5 +1,6 @@
 {
   "string": [
+    {"name": "metadata_discard", "value": "放弃未保存的修改？"},
     {"name":"reader_bad_crc","value":"漫画页面校验失败，请检查源文件"},
     {"name":"reader_bad_archive","value":"漫画页面数据不完整或损坏"},
     {"name":"reader_footnotes","value":"本章脚注"},

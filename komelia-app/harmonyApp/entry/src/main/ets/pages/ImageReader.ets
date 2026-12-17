@@ -1,6 +1,6 @@
 import { localizedString } from '../core/i18n/LocalizedResources';
 import { shareReaderPage } from '../domain/service/ShareReaderPage';
-import { ReaderDisplay, ReaderDisplayOptions, ReaderStatus } from '../components/ReaderDisplay';
+import { ReaderDisplay, ReaderDisplayOptions, ReaderOverlay } from '../components/ReaderDisplay';
 import { JumpHistory, ReaderProgressGate } from '../model/ReaderSession';
 import { common } from '@kit.AbilityKit';
 import { KomeliaColors } from '../core/design/KomeliaDesign';
@@ -1435,23 +1435,17 @@ struct ImageReader {
         .hitTestBehavior(HitTestMode.Transparent)
       }
       if (!this.settingsVisible && this.pages.length > 0) {
-        if (!this.chromeVisible && this.displayState.status) {
-          ReaderStatus({ title: this.pageCounter() + '  ' + this.bookTitle }).align(Alignment.Bottom)
-        }
-        if (this.canReturn) {
-          Row({ space: 6 }) {
-            Button($r('app.string.reader_return')).onClick(() => {
-              const point = this.history.target();
-              this.history.clear();
-              this.canReturn = false;
-              if (point) this.goToIndex(point.index);
-            })
-            Button('×').accessibilityText($r('app.string.reader_dismiss')).onClick(() => {
-              this.history.clear();
-              this.canReturn = false;
-            })
-          }.align(Alignment.Bottom).margin({ bottom: this.chromeVisible ? 92 : 28 })
-        }
+        ReaderOverlay({
+          title: this.pageCounter() + '  ' + this.bookTitle,
+          chrome: this.chromeVisible, showStatus: this.displayState.status, canReturn: this.canReturn,
+          onReturn: () => {
+            const point = this.history.target();
+            this.history.clear();
+            this.canReturn = false;
+            if (point) this.goToIndex(point.index);
+          },
+          onDismiss: () => { this.history.clear(); this.canReturn = false; }
+        })
       }
       if (this.flashVisible) {
         Blank().width('100%').height('100%')

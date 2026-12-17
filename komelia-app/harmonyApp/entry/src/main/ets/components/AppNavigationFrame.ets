@@ -4,6 +4,7 @@ import { AppPrimaryNavigation } from './AppPrimaryNavigation';
 
 @Component
 export struct AppNavigationFrame {
+  beforeNavigate: (leave: () => void) => void = (leave: () => void) => { leave(); };
   @State state: AppState = AppState.getInstance();
   @State isWide: boolean = false;
   @BuilderParam content: () => void = this.emptyContent;
@@ -15,13 +16,13 @@ export struct AppNavigationFrame {
     Stack({ alignContent: Alignment.TopStart }) {
       if (this.isWide) {
         Row() {
-          AppPrimaryNavigation({ state: this.state, isWide: true, nested: true })
+          AppPrimaryNavigation({ state: this.state, isWide: true, nested: true, beforeNavigate: this.beforeNavigate })
           Column() { this.content() }.layoutWeight(1).height('100%')
         }.width('100%').height('100%').alignItems(VerticalAlign.Top)
       } else {
         Column() {
           Column() { this.content() }.layoutWeight(1).width('100%')
-          AppPrimaryNavigation({ state: this.state, isWide: false, nested: true })
+          AppPrimaryNavigation({ state: this.state, isWide: false, nested: true, beforeNavigate: this.beforeNavigate })
         }.width('100%').height('100%').alignItems(HorizontalAlign.Start)
       }
     }

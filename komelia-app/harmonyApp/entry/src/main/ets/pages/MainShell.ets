@@ -12,6 +12,7 @@ import { KomeliaLayout, WindowClass } from '../core/design/KomeliaDesign';
 export struct MainShell {
   @ObjectLink state: AppState;
   @StorageLink('appDestination') @Watch('onDestinationChanged') selectedDestination: number = AppDestination.HOME;
+  @Link selectedSeriesIds: string[];
   @State isWide: boolean = false;
   @State libraryVisited: boolean = false;
   @State searchVisited: boolean = false;
@@ -23,6 +24,7 @@ export struct MainShell {
   }
 
   private onDestinationChanged(): void {
+    this.selectedSeriesIds = [];
     this.markDestinationVisited();
   }
 
@@ -39,7 +41,7 @@ export struct MainShell {
       HomePage({ state: this.state })
         .visibility(this.selectedDestination === AppDestination.HOME ? Visibility.Visible : Visibility.None)
       if (this.libraryVisited && !this.state.isLocalMode) {
-        LibraryPage({ state: this.state })
+        LibraryPage({ state: this.state, selectedSeriesIds: $selectedSeriesIds })
           .visibility(this.selectedDestination === AppDestination.LIBRARY ? Visibility.Visible : Visibility.None)
       }
       if (this.searchVisited) {

@@ -1,39 +1,64 @@
 package snd.komelia.ui.library
 
-import androidx.compose.foundation.layout.Arrangement
+import snd.komelia.ui.common.components.BrowseOptionsButton
+import snd.komelia.ui.common.components.BrowseSearchHeader
+import snd.komelia.ui.common.components.BrowseScopeButton
+import snd.komelia.ui.common.components.DropdownChoiceMenu
+import snd.komelia.ui.common.components.LabeledEntry
+import snd.komelia.ui.common.components.PageSizeSelectionDropdown
+import snd.komelia.ui.series.view.SeriesFilterContent
+import org.jetbrains.compose.resources.pluralStringResource
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.browse_content_type
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.browse_page_size
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.browse_library_scope
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.browse_result_count
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.series_list_series_count
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.library_tab_collections_count
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.library_tab_readlists_count
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.library_no_series
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.library_no_series_body
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.library_no_series_matching_filters
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.library_no_series_matching_filters_body
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.search_no_results_body
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.search_no_results_title
+
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.Arrangement.spacedBy
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.browse_search_library
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material3.DropdownMenu
+import snd.komelia.ui.common.components.KomeliaDropdownMenu as DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import snd.komelia.ui.common.components.KomeliaModalBottomSheet as ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -49,39 +74,51 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import cafe.adriel.voyager.core.model.rememberScreenModel
 import cafe.adriel.voyager.core.screen.ScreenKey
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.Res
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.library_read_lists_load_failed
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.error_retry
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.actions_show_more
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.error_unknown
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.library_add
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.library_all_libraries
-import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.library_more
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.library_tab_collections
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.library_tab_readlists
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.library_tab_series
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.local_source
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.navbar_libraries
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.navbar_libraries_unavailable
+import kotlin.jvm.Transient
 import org.jetbrains.compose.resources.stringResource
+import snd.komelia.offline.local.isLocalLibrary
 import snd.komelia.ui.LoadState.Error
 import snd.komelia.ui.LoadState.Loading
 import snd.komelia.ui.LoadState.Success
 import snd.komelia.ui.LoadState.Uninitialized
+import snd.komelia.ui.LocalAppNavigationController
+import snd.komelia.ui.LocalKomeliaLayout
 import snd.komelia.ui.LocalKomgaState
 import snd.komelia.ui.LocalLibraries
-import snd.komelia.ui.LocalKomeliaLayout
 import snd.komelia.ui.LocalOfflineMode
 import snd.komelia.ui.LocalPlatform
 import snd.komelia.ui.LocalReloadEvents
 import snd.komelia.ui.LocalViewModelFactory
 import snd.komelia.ui.LocalWindowWidth
+import snd.komelia.ui.LocalMacOS
+import snd.komelia.ui.MacDesign
+import snd.komelia.ui.ReadingDesign
+import androidx.compose.runtime.CompositionLocalProvider
 import snd.komelia.ui.ReloadableScreen
 import snd.komelia.ui.collection.CollectionScreen
-import snd.komelia.ui.common.components.AppFilterChipDefaults
+import snd.komelia.ui.common.components.LocalPageTopInset
+import snd.komelia.ui.common.components.BrowsePageHeader
 import snd.komelia.ui.common.components.ErrorContent
-import snd.komelia.ui.common.components.KomeliaTopBarSurface
+import snd.komelia.ui.common.components.EmptyState
+import snd.komelia.ui.common.components.KomeliaPageScaffold
 import snd.komelia.ui.common.components.LoadingMaxSizeIndicator
 import snd.komelia.ui.common.components.komeliaTopBarScroll
 import snd.komelia.ui.common.components.rememberKomeliaTopBarScrollState
@@ -97,14 +134,13 @@ import snd.komelia.ui.platform.PlatformType.MOBILE
 import snd.komelia.ui.platform.ScreenPullToRefreshBox
 import snd.komelia.ui.platform.WindowSizeClass.FULL
 import snd.komelia.ui.readlist.ReadListScreen
+import snd.komelia.ui.search.SearchScreen
 import snd.komelia.ui.series.list.SeriesListContent
+import snd.komelia.ui.series.SeriesFilter
 import snd.komelia.ui.series.seriesScreen
 import snd.komga.client.common.KomgaAuthor
-import snd.komga.client.library.KomgaLibrary
 import snd.komga.client.library.KomgaLibraryId
 import snd.komga.client.series.KomgaSeriesStatus
-import snd.komelia.offline.local.isLocalLibrary
-import kotlin.jvm.Transient
 
 class LibraryScreen(
     val libraryId: KomgaLibraryId? = null,
@@ -133,11 +169,11 @@ class LibraryScreen(
             )
         }
         val width = LocalWindowWidth.current
+        val mac = LocalMacOS.current
         val libraryActions = remember(vm) { vm.libraryActions() }
 
         LaunchedEffect(libraryId) {
-            vm.selectTab(resolveRestoredLibraryTab(initialTab))
-            vm.initialize(seriesFilter)
+            vm.initialize(seriesFilter, resolveRestoredLibraryTab(initialTab))
             reloadEvents.collect { vm.reload() }
         }
 
@@ -167,7 +203,7 @@ class LibraryScreen(
                     }
 
                     Row {
-                        if (width == FULL) {
+                        if (width == FULL && !mac) {
                             LibrarySupportingPane(
                                 libraries = libraryScopes,
                                 selectedLibraryId = libraryId,
@@ -176,36 +212,28 @@ class LibraryScreen(
                         }
 
                         val topBarScrollState = rememberKomeliaTopBarScrollState()
-                        Column(
-                            Modifier
-                                .weight(1f)
-                                .komeliaTopBarScroll(topBarScrollState)
-                        ) {
-                            if (vm.showToolbar.collectAsState().value) {
-                                KomeliaTopBarSurface(
-                                    isContentScrolled = topBarScrollState.isContentScrolled,
-                                ) {
+                        KomeliaPageScaffold(
+                            modifier = Modifier.weight(1f).komeliaTopBarScroll(topBarScrollState),
+                            topBar = {
+                                if (vm.showToolbar.collectAsState().value) {
                                     LibraryToolBar(
-                                        library = vm.library.collectAsState().value,
+                                        viewModel = vm,
                                         libraries = libraryScopes,
-                                        showScopeSelector = width != FULL,
+                                        showScopeSelector = width != FULL || mac,
                                         selectedLibraryId = libraryId,
                                         onLibrarySelect = onScopeSelected,
-                                        currentTab = vm.currentTab,
                                         libraryActions = libraryActions,
-                                        collectionsCount = vm.collectionsCount,
-                                        readListsCount = vm.readListsCount,
-                                        onBrowseClick = vm::toBrowseTab,
-                                        onCollectionsClick = vm::toCollectionsTab,
-                                        onReadListsClick = vm::toReadListsTab
                                     )
                                 }
-                            }
-
-                            when (vm.currentTab) {
-                                SERIES -> BrowseTab(vm.seriesTabState)
-                                COLLECTIONS -> CollectionsTab(vm.collectionsTabState)
-                                READ_LISTS -> ReadListsTab(vm.readListsTabState)
+                            },
+                        ) { topInset ->
+                            val scrollingInset = if (LocalPlatform.current == MOBILE) topInset else 0.dp
+                            Box(Modifier.fillMaxSize().padding(top = topInset - scrollingInset)) {
+                                when (vm.currentTab) {
+                                    SERIES -> BrowseTab(vm.seriesTabState, scrollingInset)
+                                    COLLECTIONS -> CollectionsTab(vm.collectionsTabState, scrollingInset)
+                                    READ_LISTS -> ReadListsTab(vm.readListsTabState, scrollingInset)
+                                }
                             }
                         }
                     }
@@ -215,7 +243,7 @@ class LibraryScreen(
     }
 
     @Composable
-    private fun BrowseTab(seriesTabState: LibrarySeriesTabState) {
+    private fun BrowseTab(seriesTabState: LibrarySeriesTabState, topContentInset: Dp) {
         val navigator = LocalNavigator.currentOrThrow
         LaunchedEffect(libraryId) { seriesTabState.initialize(seriesFilter) }
         DisposableEffect(Unit) {
@@ -224,41 +252,59 @@ class LibraryScreen(
         }
 
         when (val state = seriesTabState.state.collectAsState().value) {
-            is Error -> ErrorContent(
-                exception = state.exception,
-                onReload = seriesTabState::reload
-            )
+            is Error -> Box(Modifier.padding(top = topContentInset)) {
+                ErrorContent(exception = state.exception, onReload = seriesTabState::reload)
+            }
 
             else -> {
-                val loading = state is Loading || state is Uninitialized
-                SeriesListContent(
-                    series = seriesTabState.series,
-                    seriesActions = seriesTabState.seriesMenuActions(),
-                    seriesTotalCount = seriesTabState.totalSeriesCount,
-                    onSeriesClick = { navigator.push(seriesScreen(it)) },
-
-                    editMode = seriesTabState.isInEditMode.collectAsState().value,
-                    onEditModeChange = seriesTabState::onEditModeChange,
-                    selectedSeries = seriesTabState.selectedSeries,
-                    onSeriesSelect = seriesTabState::onSeriesSelect,
-
-                    isLoading = loading,
-                    filterState = seriesTabState.filterState,
-
-                    currentPage = seriesTabState.currentSeriesPage,
-                    totalPages = seriesTabState.totalSeriesPages,
-                    pageSize = seriesTabState.pageLoadSize.collectAsState().value,
-                    onPageSizeChange = seriesTabState::onPageSizeChange,
-                    onPageChange = seriesTabState::onPageChange,
-
-                    minSize = seriesTabState.cardWidth.collectAsState().value,
-                )
+                val editMode by seriesTabState.isInEditMode.collectAsState()
+                val filter by seriesTabState.filterState.state.collectAsState()
+                val loading = state is Loading || state is Uninitialized || filter != seriesTabState.loadedFilter
+                val scrollControls = LocalPlatform.current == MOBILE && !editMode && seriesTabState.series.isNotEmpty()
+                Column(Modifier.padding(top = if (scrollControls) 0.dp else topContentInset)) {
+                    if (!scrollControls) LibraryBrowseControls(seriesTabState)
+                    CompositionLocalProvider(LocalKomeliaLayout provides LocalKomeliaLayout.current.copy(
+                        pageHorizontalPadding = if (LocalMacOS.current) MacDesign.pageInset else ReadingDesign.browseInset)) {
+                        Box(Modifier.weight(1f)) {
+                            SeriesListContent(
+                                isList = seriesTabState.isList,
+                                series = seriesTabState.series,
+                                seriesActions = seriesTabState.seriesMenuActions(),
+                                seriesTotalCount = seriesTabState.totalSeriesCount,
+                                onSeriesClick = { navigator.push(seriesScreen(it)) },
+                                editMode = editMode,
+                                onEditModeChange = seriesTabState::onEditModeChange,
+                                selectedSeries = seriesTabState.selectedSeries,
+                                onSeriesSelect = seriesTabState::onSeriesSelect,
+                                isLoading = loading,
+                                filterState = seriesTabState.filterState,
+                                currentPage = seriesTabState.currentSeriesPage,
+                                totalPages = seriesTabState.totalSeriesPages,
+                                pageSize = seriesTabState.pageLoadSize.collectAsState().value,
+                                onPageSizeChange = seriesTabState::onPageSizeChange,
+                                onPageChange = seriesTabState::onPageChange,
+                                minSize = seriesTabState.cardWidth.collectAsState().value,
+                                showToolbar = false,
+                                topContentInset = if (scrollControls) topContentInset else 0.dp,
+                                leadingContent = if (scrollControls) {
+                                    { LibraryBrowseControls(seriesTabState, insideGrid = true) }
+                                } else null,
+                            )
+                            LibrarySeriesEmptyState(
+                                loading = loading,
+                                hasResults = seriesTabState.series.isNotEmpty() || seriesTabState.totalSeriesCount > 0,
+                                editing = editMode,
+                                filter = filter,
+                            )
+                        }
+                    }
+                }
             }
         }
     }
 
     @Composable
-    private fun CollectionsTab(collectionsTabState: LibraryCollectionsTabState) {
+    private fun CollectionsTab(collectionsTabState: LibraryCollectionsTabState, topContentInset: Dp) {
         val navigator = LocalNavigator.currentOrThrow
         LaunchedEffect(libraryId) { collectionsTabState.initialize() }
         DisposableEffect(Unit) {
@@ -267,11 +313,10 @@ class LibraryScreen(
         }
 
         when (val state = collectionsTabState.state.collectAsState().value) {
-            Uninitialized -> LoadingMaxSizeIndicator()
-            is Error -> ErrorContent(
-                exception = state.exception,
-                onReload = collectionsTabState::reload
-            )
+            Uninitialized -> LoadingMaxSizeIndicator(Modifier.padding(top = topContentInset))
+            is Error -> Box(Modifier.padding(top = topContentInset)) {
+                ErrorContent(exception = state.exception, onReload = collectionsTabState::reload)
+            }
 
             else -> {
                 val loading = state is Loading
@@ -288,7 +333,9 @@ class LibraryScreen(
                     onPageChange = collectionsTabState::onPageChange,
                     onPageSizeChange = collectionsTabState::onPageSizeChange,
 
-                    minSize = collectionsTabState.cardWidth.collectAsState().value
+                    minSize = collectionsTabState.cardWidth.collectAsState().value,
+                    showToolbar = false,
+                    topContentInset = topContentInset,
                 )
 
             }
@@ -297,7 +344,7 @@ class LibraryScreen(
     }
 
     @Composable
-    private fun ReadListsTab(readListTabState: LibraryReadListsTabState) {
+    private fun ReadListsTab(readListTabState: LibraryReadListsTabState, topContentInset: Dp) {
         val navigator = LocalNavigator.currentOrThrow
         LaunchedEffect(libraryId) { readListTabState.initialize() }
         DisposableEffect(Unit) {
@@ -306,8 +353,14 @@ class LibraryScreen(
         }
 
         when (val state = readListTabState.state.collectAsState().value) {
-            Uninitialized -> LoadingMaxSizeIndicator()
-            is Error -> Text(stringResource(Res.string.error_unknown))
+            Uninitialized -> LoadingMaxSizeIndicator(Modifier.padding(top = topContentInset))
+            is Error -> Box(Modifier.fillMaxSize().padding(top = topContentInset)) {
+                ErrorContent(
+                    message = stringResource(Res.string.library_read_lists_load_failed),
+                    onReload = readListTabState::retry,
+                    reloadLabel = stringResource(Res.string.error_retry),
+                )
+            }
             else -> {
                 val loading = state is Loading
                 LibraryReadListsContent(
@@ -323,7 +376,9 @@ class LibraryScreen(
                     onPageChange = readListTabState::onPageChange,
                     onPageSizeChange = readListTabState::onPageSizeChange,
 
-                    minSize = readListTabState.cardWidth.collectAsState().value
+                    minSize = readListTabState.cardWidth.collectAsState().value,
+                    showToolbar = false,
+                    topContentInset = topContentInset,
                 )
             }
         }
@@ -337,217 +392,170 @@ class LibraryScreen(
 internal fun resolveRestoredLibraryTab(tab: LibraryTab?): LibraryTab = tab ?: SERIES
 
 @Composable
+internal fun LibrarySeriesEmptyState(
+    loading: Boolean,
+    hasResults: Boolean,
+    editing: Boolean,
+    filter: SeriesFilter,
+) {
+    if (hasResults || editing) return
+    if (loading) {
+        LoadingMaxSizeIndicator(Modifier.imePadding())
+        return
+    }
+
+    val default = SeriesFilter.DEFAULT
+    val hasFilters = filter.copy(
+        isChanged = false,
+        searchTerm = "",
+        sortOrder = default.sortOrder,
+        inclusionMode = default.inclusionMode,
+        exclusionMode = default.exclusionMode,
+    ) != default
+    val title = when {
+        filter.searchTerm.isNotBlank() -> Res.string.search_no_results_title
+        hasFilters -> Res.string.library_no_series_matching_filters
+        else -> Res.string.library_no_series
+    }
+    val body = when {
+        filter.searchTerm.isNotBlank() -> Res.string.search_no_results_body
+        hasFilters -> Res.string.library_no_series_matching_filters_body
+        else -> Res.string.library_no_series_body
+    }
+    Box(
+        Modifier.fillMaxSize().imePadding().padding(horizontal = LocalKomeliaLayout.current.pageHorizontalPadding),
+        contentAlignment = Alignment.Center,
+    ) {
+        EmptyState(title = stringResource(title), description = stringResource(body))
+    }
+}
+
+@Composable
 private fun LibraryToolBar(
-    library: KomgaLibrary?,
+    viewModel: LibraryViewModel,
     libraries: List<LibraryScopeItem>,
     showScopeSelector: Boolean,
     selectedLibraryId: KomgaLibraryId?,
     onLibrarySelect: (KomgaLibraryId?) -> Unit,
-    currentTab: LibraryTab,
     libraryActions: LibraryMenuActions,
-    collectionsCount: Int,
-    readListsCount: Int,
-    onBrowseClick: () -> Unit,
-    onCollectionsClick: () -> Unit,
-    onReadListsClick: () -> Unit,
 ) {
-
-    val layout = LocalKomeliaLayout.current
-    val chipColors = AppFilterChipDefaults.filterChipColors()
-    var showOptionsMenu by remember { mutableStateOf(false) }
+    val library = viewModel.library.collectAsState().value
+    val navigation = LocalAppNavigationController.current
     val isAdmin = LocalKomgaState.current.authenticatedUser.collectAsState().value?.roleAdmin() ?: true
     val isOffline = LocalOfflineMode.current.collectAsState().value
-    val platform = LocalPlatform.current
-
-    Column(
-        modifier = Modifier.padding(vertical = layout.controlSpacing),
-        verticalArrangement = Arrangement.spacedBy(layout.controlSpacing),
+    var showOptionsMenu by remember { mutableStateOf(false) }
+    val selectedLibraryName = libraries.firstOrNull { it.id == selectedLibraryId }?.name
+    val contentTitle = when (viewModel.currentTab) {
+        SERIES -> null
+        COLLECTIONS -> stringResource(Res.string.library_tab_collections)
+        READ_LISTS -> stringResource(Res.string.library_tab_readlists)
+    }
+    val title = listOfNotNull(contentTitle, selectedLibraryName).joinToString(" · ")
+        .ifEmpty { stringResource(Res.string.navbar_libraries) }
+    val filterState = viewModel.seriesTabState.filterState
+    val filter by filterState.state.collectAsState()
+    var otherQuery by remember(viewModel.currentTab) { mutableStateOf("") }
+    BrowseSearchHeader(
+        title = title,
+        placeholder = stringResource(Res.string.browse_search_library),
+        query = if (viewModel.currentTab == SERIES) filter.searchTerm else otherQuery,
+        onQueryChange = { if (viewModel.currentTab == SERIES) filterState.onSearchTermChange(it) else otherQuery = it },
+        onSubmit = { if (viewModel.currentTab != SERIES) navigation.open(SearchScreen(it)) },
+        compactOnAndroid = true,
+        titleActions = {
+            if (showScopeSelector) Box(Modifier.widthIn(max = 148.dp)) {
+                LibraryScopeSelector(libraries, selectedLibraryId, compact = true, onSelect = onLibrarySelect)
+            }
+        },
     ) {
-        if (showScopeSelector && platform == MOBILE) {
-            MobileLibraryScopeBar(
-                libraries = libraries,
-                selectedLibraryId = selectedLibraryId,
-                onSelect = onLibrarySelect,
-            )
-        }
-
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = layout.pageHorizontalPadding),
-            horizontalArrangement = Arrangement.spacedBy(layout.controlSpacing),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (platform != MOBILE || library != null) item {
-                if (showScopeSelector && platform != MOBILE) {
-                    LibraryScopeSelector(
-                        libraries = libraries,
-                        selectedLibraryId = selectedLibraryId,
-                        onSelect = onLibrarySelect,
-                    )
-                } else if (!showScopeSelector) {
-                    Text(library?.name ?: stringResource(Res.string.library_all_libraries))
+        BrowseOptionsButton(active = viewModel.seriesTabState.filterState?.isChanged == true || selectedLibraryId != null || viewModel.currentTab != SERIES,
+            sheetContentHeight = 492.dp) { dismiss ->
+            val tabs = buildList {
+                add(LabeledEntry(SERIES, stringResource(Res.string.library_tab_series)))
+                if (viewModel.collectionsCount > 0 || viewModel.currentTab == COLLECTIONS) {
+                    add(LabeledEntry(COLLECTIONS, stringResource(Res.string.library_tab_collections)))
                 }
-
-                if (library != null && !library.id.isLocalLibrary() && (isAdmin || isOffline)) {
-                    Box {
-                        IconButton(
-                            onClick = { showOptionsMenu = true }
-                        ) {
-                            Icon(
-                                Icons.Rounded.MoreVert,
-                                contentDescription = null,
-                            )
+                if (viewModel.readListsCount > 0 || viewModel.currentTab == READ_LISTS) {
+                    add(LabeledEntry(READ_LISTS, stringResource(Res.string.library_tab_readlists)))
+                }
+            }
+            Row(Modifier.fillMaxWidth().height(40.dp), horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (showScopeSelector) {
+                    Row(Modifier.weight(1.08f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(stringResource(Res.string.browse_library_scope), Modifier.width(57.dp), style = MaterialTheme.typography.labelMedium)
+                        Box(Modifier.weight(1f)) {
+                            LibraryScopeSelector(libraries, selectedLibraryId, formField = true) { selected -> dismiss(); onLibrarySelect(selected) }
                         }
-
-                        LibraryActionsMenu(
-                            library = library,
-                            actions = libraryActions,
-                            expanded = showOptionsMenu,
-                            onDismissRequest = { showOptionsMenu = false }
-                        )
                     }
                 }
-
-                Spacer(Modifier.width(layout.controlSpacing))
-            }
-
-            if (collectionsCount > 0 || readListsCount > 0)
-                item {
-                    FilterChip(
-                        onClick = onBrowseClick,
-                        selected = currentTab == SERIES,
-                        label = { Text(stringResource(Res.string.library_tab_series)) },
-                        colors = chipColors,
-                        border = null,
-                    )
-                }
-
-            if (collectionsCount > 0)
-                item {
-                    FilterChip(
-                        onClick = onCollectionsClick,
-                        selected = currentTab == COLLECTIONS,
-                        label = { Text(stringResource(Res.string.library_tab_collections)) },
-                        colors = chipColors,
-                        border = null,
-                    )
-                }
-
-            if (readListsCount > 0)
-                item {
-                    FilterChip(
-                        onClick = onReadListsClick,
-                        selected = currentTab == READ_LISTS,
-                        label = { Text(stringResource(Res.string.library_tab_readlists)) },
-                        colors = chipColors,
-                        border = null,
-                    )
-                }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun MobileLibraryScopeBar(
-    libraries: List<LibraryScopeItem>,
-    selectedLibraryId: KomgaLibraryId?,
-    onSelect: (KomgaLibraryId?) -> Unit,
-) {
-    val layout = LocalKomeliaLayout.current
-    val colors = AppFilterChipDefaults.filterChipColors()
-    var expanded by remember { mutableStateOf(false) }
-    var showLibraryAddDialog by remember { mutableStateOf(false) }
-    val selectedLibrary = libraries.firstOrNull { it.id == selectedLibraryId }
-    val orderedLibraries = remember(libraries, selectedLibraryId) {
-        buildList {
-            selectedLibrary?.let(::add)
-            addAll(libraries.filterNot { it.id == selectedLibraryId })
-        }
-    }
-    val visibleLibraries = remember(orderedLibraries) { orderedLibraries.take(2) }
-    val overflowLibraries = remember(orderedLibraries) { orderedLibraries.drop(2) }
-
-    if (showLibraryAddDialog) {
-        LibraryEditDialogs(library = null, onDismissRequest = { showLibraryAddDialog = false })
-    }
-
-    LazyRow(
-        contentPadding = PaddingValues(horizontal = layout.pageHorizontalPadding),
-        horizontalArrangement = Arrangement.spacedBy(layout.controlSpacing),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        item("all-libraries") {
-            FilterChip(
-                selected = selectedLibraryId == null,
-                onClick = { onSelect(null) },
-                label = { Text(stringResource(Res.string.library_all_libraries)) },
-                colors = colors,
-                border = null,
-            )
-        }
-        if (overflowLibraries.isNotEmpty()) {
-            item("more-libraries") {
-                FilterChip(
-                    selected = false,
-                    onClick = { expanded = true },
-                    leadingIcon = { Icon(Icons.Rounded.MoreHoriz, contentDescription = null) },
-                    label = { Text(stringResource(Res.string.library_more)) },
-                    colors = colors,
-                    border = null,
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(Res.string.browse_content_type), Modifier.width(61.dp), style = MaterialTheme.typography.labelMedium)
+                DropdownChoiceMenu(
+                    modifier = Modifier.weight(1f),
+                    selectedOption = tabs.first { it.value == viewModel.currentTab },
+                    options = tabs,
+                    onOptionChange = { viewModel.selectTab(it.value) },
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(4.dp),
                 )
+                }
+            }
+            LibraryViewOptions(viewModel, dismiss)
+        }
+        if (library != null && !library.id.isLocalLibrary() && (isAdmin || isOffline)) {
+            Box {
+                IconButton(onClick = { showOptionsMenu = true }) {
+                    Icon(Icons.Rounded.MoreVert, stringResource(Res.string.actions_show_more))
+                }
+                LibraryActionsMenu(library = library, actions = libraryActions, expanded = showOptionsMenu,
+                    onDismissRequest = { showOptionsMenu = false })
             }
         }
-        items(visibleLibraries, key = { it.id.value }) { item ->
-            FilterChip(
-                selected = item.id == selectedLibraryId,
-                onClick = { onSelect(item.id) },
-                label = {
-                    Text(
-                        item.name,
-                        maxLines = 1,
-                        modifier = Modifier.widthIn(max = 140.dp),
-                    )
-                },
-                colors = colors,
-                border = null,
-            )
+    }
+}
+
+@Composable
+private fun LibraryViewOptions(viewModel: LibraryViewModel, onDismiss: () -> Unit) {
+    when (viewModel.currentTab) {
+        SERIES -> {
+            val state = viewModel.seriesTabState
+            LibraryPageSizeOption(state.pageLoadSize.collectAsState().value, state::onPageSizeChange,
+                pluralStringResource(Res.plurals.series_list_series_count, state.totalSeriesCount, state.totalSeriesCount))
+            androidx.compose.material3.HorizontalDivider(Modifier.padding(top = 6.dp, bottom = 7.dp), color = MaterialTheme.colorScheme.outlineVariant)
+            state.filterState?.let {
+                SeriesFilterContent(it, onDismiss, compact = true,
+                    displayOptions = { LibraryLayoutOptions(isList = state.isList, onListChange = state::onListChange) })
+            }
+        }
+        COLLECTIONS -> {
+            val state = viewModel.collectionsTabState
+            LibraryPageSizeOption(state.pageSize, state::onPageSizeChange,
+                pluralStringResource(Res.plurals.library_tab_collections_count, state.totalCollections, state.totalCollections))
+        }
+        READ_LISTS -> {
+            val state = viewModel.readListsTabState
+            LibraryPageSizeOption(state.pageSize, state::onPageSizeChange,
+                pluralStringResource(Res.plurals.library_tab_readlists_count, state.totalReadLists, state.totalReadLists))
         }
     }
+}
 
-    if (expanded) {
-        ModalBottomSheet(onDismissRequest = { expanded = false }) {
-            Text(
-                stringResource(Res.string.navbar_libraries),
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.padding(horizontal = layout.dialogContentPadding),
-            )
-            LibraryScopeItems(
-                libraries = overflowLibraries,
-                selectedLibraryId = selectedLibraryId,
-                onSelect = {
-                    expanded = false
-                    onSelect(it)
-                },
-                onAddLibrary = {
-                    expanded = false
-                    showLibraryAddDialog = true
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 600.dp)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = layout.dialogContentPadding)
-                    .padding(bottom = layout.dialogContentPadding),
-            )
-        }
+@Composable
+private fun LibraryPageSizeOption(pageSize: Int, onChange: (Int) -> Unit, summary: String) {
+    Row(Modifier.fillMaxWidth().height(40.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(stringResource(Res.string.browse_result_count), Modifier.width(56.dp), style = MaterialTheme.typography.labelMedium)
+        Text(summary, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+        Text(stringResource(Res.string.browse_page_size), modifier = Modifier.padding(end = 8.dp), style = MaterialTheme.typography.labelMedium)
+        PageSizeSelectionDropdown(pageSize, onChange, minWidth = 86.dp, endPadding = 0.dp)
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun LibraryScopeSelector(
+internal fun LibraryScopeSelector(
     libraries: List<LibraryScopeItem>,
     selectedLibraryId: KomgaLibraryId?,
+    compact: Boolean = false,
+    formField: Boolean = false,
     onSelect: (KomgaLibraryId?) -> Unit,
 ) {
     val platform = LocalPlatform.current
@@ -562,12 +570,29 @@ private fun LibraryScopeSelector(
     }
 
     Box {
-        OutlinedButton(
+        if (compact && !formField && platform == MOBILE) {
+            BrowseScopeButton(label = selectedName, onClick = { expanded = true })
+        } else if (compact || formField) Surface(onClick = { expanded = true }, color = androidx.compose.ui.graphics.Color.Transparent,
+            modifier = (if (formField) Modifier.fillMaxWidth() else Modifier.width((132.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)).coerceAtMost(148.dp)))
+                .height(48.dp)) {
+            Box(contentAlignment = Alignment.Center) {
+                Surface(Modifier.fillMaxWidth().then(if (formField) Modifier else Modifier.padding(top = 12.dp)).height(32.dp), shape = RoundedCornerShape(if (formField) 8.dp else 16.dp),
+                    border = BorderStroke(.5.dp, MaterialTheme.colorScheme.outlineVariant), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                    Row(Modifier.padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(selectedName, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Icon(Icons.Rounded.ExpandMore, null, Modifier.size(20.dp))
+                    }
+                }
+            }
+        } else OutlinedButton(
             onClick = { expanded = true },
-            modifier = Modifier.heightIn(min = layout.minimumTouchTarget),
+            modifier = Modifier.fillMaxWidth().heightIn(min = layout.minimumTouchTarget),
+            shape = if (formField) RoundedCornerShape(8.dp) else MaterialTheme.shapes.extraLarge,
+            contentPadding = if (formField) androidx.compose.foundation.layout.PaddingValues(6.dp) else androidx.compose.material3.ButtonDefaults.ContentPadding,
         ) {
-            Text(selectedName)
-            Icon(Icons.Default.ExpandMore, contentDescription = null)
+            Text(selectedName, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                style = if (formField) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+            Icon(Icons.Rounded.ExpandMore, contentDescription = null, modifier = Modifier.size(if (formField) 18.dp else 24.dp))
         }
 
         if (platform == MOBILE) {
@@ -622,7 +647,7 @@ private fun LibraryScopeSelector(
 }
 
 @Composable
-private fun LibrarySupportingPane(
+internal fun LibrarySupportingPane(
     libraries: List<LibraryScopeItem>,
     selectedLibraryId: KomgaLibraryId?,
     onSelect: (KomgaLibraryId?) -> Unit,
@@ -636,27 +661,31 @@ private fun LibrarySupportingPane(
     Surface(
         modifier = Modifier
             .width(232.dp)
-            .fillMaxHeight(),
+            .fillMaxHeight()
+            .padding(top = LocalPageTopInset.current),
         color = MaterialTheme.colorScheme.surface,
     ) {
-        Text(
-            stringResource(Res.string.navbar_libraries),
-            style = MaterialTheme.typography.titleLarge,
-            modifier = Modifier.padding(
-                start = layout.pageHorizontalPadding,
-                end = layout.pageHorizontalPadding,
-                top = layout.pageVerticalPadding,
-            ),
-        )
-        LibraryScopeItems(
-            libraries = libraries,
-            selectedLibraryId = selectedLibraryId,
-            onSelect = onSelect,
-            onAddLibrary = { showLibraryAddDialog = true },
-            modifier = Modifier
-                .verticalScroll(rememberScrollState())
-                .padding(layout.pageHorizontalPadding),
-        )
+        Column(Modifier.fillMaxSize()) {
+            Text(
+                stringResource(Res.string.navbar_libraries),
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.padding(
+                    start = layout.pageHorizontalPadding,
+                    end = layout.pageHorizontalPadding,
+                    top = layout.pageVerticalPadding,
+                ),
+            )
+            LibraryScopeItems(
+                libraries = libraries,
+                selectedLibraryId = selectedLibraryId,
+                onSelect = onSelect,
+                onAddLibrary = { showLibraryAddDialog = true },
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(layout.pageHorizontalPadding),
+            )
+        }
     }
 }
 
@@ -691,7 +720,7 @@ private fun LibraryScopeItems(
         }
         LibraryScopeRow(
             label = stringResource(Res.string.library_add),
-            leadingIcon = Icons.Default.Add,
+            leadingIcon = Icons.Rounded.Add,
             onClick = onAddLibrary,
         )
     }
@@ -708,7 +737,7 @@ private fun LibraryScopeMenuItems(
         text = { Text(stringResource(Res.string.library_all_libraries)) },
         onClick = { onSelect(null) },
         leadingIcon = if (selectedLibraryId == null) {
-            { Icon(Icons.Default.Check, contentDescription = null) }
+            { Icon(Icons.Rounded.Check, contentDescription = null) }
         } else {
             null
         },
@@ -735,7 +764,7 @@ private fun LibraryScopeMenuItems(
             },
             onClick = { onSelect(library.id) },
             leadingIcon = if (selectedLibraryId == library.id) {
-                { Icon(Icons.Default.Check, contentDescription = null) }
+                { Icon(Icons.Rounded.Check, contentDescription = null) }
             } else {
                 null
             },
@@ -744,7 +773,7 @@ private fun LibraryScopeMenuItems(
     DropdownMenuItem(
         text = { Text(stringResource(Res.string.library_add)) },
         onClick = onAddLibrary,
-        leadingIcon = { Icon(Icons.Default.Add, contentDescription = null) },
+        leadingIcon = { Icon(Icons.Rounded.Add, contentDescription = null) },
     )
 }
 
@@ -783,7 +812,7 @@ private fun LibraryScopeRow(
         },
         leadingContent = when {
             leadingIcon != null -> ({ Icon(leadingIcon, contentDescription = null) })
-            selected -> ({ Icon(Icons.Default.Check, contentDescription = null) })
+            selected -> ({ Icon(Icons.Rounded.Check, contentDescription = null) })
             else -> null
         },
         modifier = Modifier
@@ -801,7 +830,6 @@ private fun LibraryScopeRow(
         tonalElevation = 0.dp,
     )
 }
-
 
 data class SeriesScreenFilter(
     val publicationStatus: List<KomgaSeriesStatus>? = null,

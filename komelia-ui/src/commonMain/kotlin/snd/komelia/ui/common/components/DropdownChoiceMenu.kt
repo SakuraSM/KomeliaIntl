@@ -1,17 +1,23 @@
 package snd.komelia.ui.common.components
 
+import snd.komelia.ui.common.components.KomeliaExposedDropdownMenu
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BasicTooltipBox
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -24,11 +30,13 @@ import androidx.compose.foundation.rememberBasicTooltipState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.RadioButtonChecked
-import androidx.compose.material.icons.filled.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.RadioButtonChecked
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material3.Card
-import androidx.compose.material3.DropdownMenu
+import snd.komelia.ui.common.components.KomeliaDropdownMenu as DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuAnchorType.Companion.PrimaryNotEditable
@@ -53,11 +61,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.Res
@@ -94,29 +111,43 @@ fun <T> DropdownChoiceMenu(
     modifier: Modifier = Modifier,
     label: @Composable (() -> Unit)? = null,
     inputFieldColor: Color = MaterialTheme.colorScheme.surfaceVariant,
-    contentPadding: PaddingValues = PaddingValues(10.dp)
+    contentPadding: PaddingValues = PaddingValues(10.dp),
+    enabled: Boolean = true,
+    paintedHeight: Dp? = null,
 ) {
     var isExpanded by remember { mutableStateOf(false) }
+    val anchorFocus = rememberMenuAnchorFocus(isExpanded)
+    val anchorInteraction = remember { MutableInteractionSource() }
     val selectedLabel = selectedOption?.let { localizedEnumLabel(it.value, it.label) }.orEmpty()
     ExposedDropdownMenuBox(
         modifier = modifier,
         expanded = isExpanded,
-        onExpandedChange = { isExpanded = it },
+        onExpandedChange = { if (enabled) isExpanded = it },
     ) {
         InputField(
+            interactionSource = anchorInteraction,
             value = selectedLabel,
             modifier = Modifier
-                .menuAnchor(PrimaryNotEditable)
-                .clip(RoundedCornerShape(topStart = 5.dp, topEnd = 5.dp))
+                .focusRequester(anchorFocus)
+                .onKeyEvent { event ->
+                    if (enabled && event.type == KeyEventType.KeyUp && event.key in listOf(Key.Enter, Key.Spacebar, Key.DirectionDown)) {
+                        isExpanded = true
+                        true
+                    } else false
+                }
+                .focusable(enabled = enabled, interactionSource = anchorInteraction)
+                .menuAnchor(PrimaryNotEditable, enabled = enabled)
+                .clip(RoundedCornerShape(10.dp))
                 .then(inputFieldModifier),
             label = label,
-            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = isExpanded) },
+            trailingIcon = { Icon(if (isExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null, Modifier.padding(end = 8.dp)) },
             color = inputFieldColor,
-            contentPadding = contentPadding
+            contentPadding = contentPadding,
+            paintedHeight = paintedHeight,
         )
 
         val scrollState = rememberScrollState()
-        ExposedDropdownMenu(
+        KomeliaExposedDropdownMenu(
             expanded = isExpanded,
             onDismissRequest = { isExpanded = false },
             scrollState = scrollState,
@@ -125,12 +156,15 @@ fun <T> DropdownChoiceMenu(
 
             options.forEach {
                 val optionLabel = localizedEnumLabel(it.value, it.label)
+                val isSelected = selectedOption != null && selectedOption.value == it.value
                 DropdownMenuItem(
-                    text = { Text(optionLabel) },
+                    text = { Text(optionLabel, fontWeight = if (isSelected && LocalSurfaceAppearance.current.useGlass) FontWeight.SemiBold else null) },
                     onClick = {
                         onOptionChange(it)
                         isExpanded = false
                     }, modifier = Modifier.cursorForHand()
+                        .komeliaHighlight(isSelected, MaterialTheme.shapes.small, inset = 4.dp)
+                        .semantics { selected = isSelected }
                 )
             }
         }
@@ -148,9 +182,12 @@ fun <T> DropdownMultiChoiceMenu(
     label: @Composable (() -> Unit)? = null,
     placeholder: String? = null,
     inputFieldColor: Color = MaterialTheme.colorScheme.surfaceVariant,
-    contentPadding: PaddingValues = PaddingValues(10.dp)
+    contentPadding: PaddingValues = PaddingValues(10.dp),
+    paintedHeight: Dp? = null,
 ) {
     var isExpanded by remember { mutableStateOf(false) }
+    val anchorFocus = rememberMenuAnchorFocus(isExpanded)
+    val anchorInteraction = remember { MutableInteractionSource() }
     val selectedLabels = mutableListOf<String>()
     for (option in selectedOptions) {
         selectedLabels += localizedEnumLabel(option.value, option.label)
@@ -161,21 +198,31 @@ fun <T> DropdownMultiChoiceMenu(
         onExpandedChange = { isExpanded = it },
     ) {
         InputField(
+            interactionSource = anchorInteraction,
             value = selectedLabels.joinToString().ifBlank {
                 placeholder ?: stringResource(Res.string.filter_any_value)
             },
             modifier = Modifier
+                .focusRequester(anchorFocus)
+                .onKeyEvent { event ->
+                    if (event.type == KeyEventType.KeyUp && event.key in listOf(Key.Enter, Key.Spacebar, Key.DirectionDown)) {
+                        isExpanded = true
+                        true
+                    } else false
+                }
+                .focusable(interactionSource = anchorInteraction)
                 .menuAnchor(PrimaryNotEditable)
-                .clip(RoundedCornerShape(topStart = 5.dp, topEnd = 5.dp))
+                .clip(RoundedCornerShape(10.dp))
                 .then(inputFieldModifier),
             label = label,
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = isExpanded) },
             color = inputFieldColor,
-            contentPadding = contentPadding
+            contentPadding = contentPadding,
+            paintedHeight = paintedHeight,
         )
 
         val scrollState = rememberScrollState()
-        ExposedDropdownMenu(
+        KomeliaExposedDropdownMenu(
             expanded = isExpanded,
             onDismissRequest = { isExpanded = false },
             scrollState = scrollState,
@@ -196,24 +243,33 @@ fun <T> DropdownMultiChoiceMenu(
 
 @Composable
 private fun InputField(
+    interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
     value: String,
     modifier: Modifier,
     label: @Composable (() -> Unit)? = null,
     trailingIcon: @Composable (() -> Unit),
     color: Color,
-    contentPadding: PaddingValues = PaddingValues(10.dp)
+    contentPadding: PaddingValues = PaddingValues(10.dp),
+    paintedHeight: Dp? = null,
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
+    val focused by interactionSource.collectIsFocusedAsState()
+    val shape = MaterialTheme.shapes.small
+    val fieldBorder = BorderStroke(if (focused) 2.dp else 1.dp,
+        if (focused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)
     Surface(
-        shadowElevation = 1.dp,
-        color = color,
+        shadowElevation = 0.dp,
+        shape = shape,
+        border = if (paintedHeight == null) fieldBorder else null,
+        color = if (paintedHeight == null) color else Color.Transparent,
         modifier = Modifier
+            .clip(shape)
             .cursorForHand()
             .indication(interactionSource, LocalIndication.current)
             .hoverable(interactionSource)
             .then(modifier)
+            .then(if (paintedHeight != null) Modifier.heightIn(min = 48.dp) else Modifier)
     ) {
-        Row(
+        val field: @Composable () -> Unit = { Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.horizontalScroll(rememberScrollState())
         ) {
@@ -230,6 +286,9 @@ private fun InputField(
 
             Spacer(Modifier.weight(1f))
             trailingIcon()
+        } }
+        if (paintedHeight == null) field() else Box {
+            Surface(Modifier.fillMaxWidth().height(paintedHeight).testTag("compact-dropdown-paint"), color = color, shape = shape, border = fieldBorder) { field() }
         }
     }
 }
@@ -303,10 +362,10 @@ fun <T> DropdownChoiceMenuWithSearch(
                 selectedOptions.forEach {
                     val optionLabel = localizedEnumLabel(it.value, it.label)
                     NoPaddingChip(
-                        color = MaterialTheme.colorScheme.surface,
+                        containerColor = MaterialTheme.colorScheme.surface,
                         onClick = { onOptionSelect(it) }
                     ) {
-                        Icon(Icons.Default.Close, null)
+                        Icon(Icons.Rounded.Close, null)
                         Text(optionLabel, style = MaterialTheme.typography.labelMedium)
                     }
                 }
@@ -333,7 +392,8 @@ fun <T> FilterDropdownChoice(
     options: List<LabeledEntry<T>>,
     onOptionChange: (LabeledEntry<T>) -> Unit,
     label: String?,
-    modifier: Modifier
+    modifier: Modifier,
+    paintedHeight: Dp? = null,
 ) {
     DropdownChoiceMenu(
         selectedOption = selectedOption,
@@ -343,7 +403,8 @@ fun <T> FilterDropdownChoice(
         label = label?.let { { Text(it) } },
         inputFieldColor = MaterialTheme.colorScheme.surfaceVariant,
         modifier = modifier.clip(RoundedCornerShape(5.dp)),
-        inputFieldModifier = Modifier.fillMaxWidth()
+        inputFieldModifier = Modifier.fillMaxWidth(),
+        paintedHeight = paintedHeight,
     )
 }
 
@@ -354,7 +415,8 @@ fun <T> FilterDropdownMultiChoice(
     onOptionSelect: (LabeledEntry<T>) -> Unit,
     label: String? = null,
     placeholder: String? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    paintedHeight: Dp? = null,
 ) {
     DropdownMultiChoiceMenu(
         selectedOptions = selectedOptions,
@@ -365,7 +427,8 @@ fun <T> FilterDropdownMultiChoice(
         placeholder = placeholder,
         inputFieldColor = MaterialTheme.colorScheme.surfaceVariant,
         modifier = modifier.clip(RoundedCornerShape(5.dp)),
-        inputFieldModifier = Modifier.fillMaxWidth()
+        inputFieldModifier = Modifier.fillMaxWidth(),
+        paintedHeight = paintedHeight,
     )
 }
 
@@ -392,7 +455,6 @@ fun <T> FilterDropdownMultiChoiceWithSearch(
         textFieldModifier = Modifier.fillMaxWidth()
     )
 }
-
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -696,7 +758,7 @@ private fun TagFilterChip(
 
     NoPaddingChip(
         onClick = { onSelect(tag) },
-        color = MaterialTheme.colorScheme.surface,
+        containerColor = MaterialTheme.colorScheme.surface,
         borderColor = borderColor
     ) {
         Text(
@@ -714,15 +776,20 @@ private fun <T> DropdownMultiChoiceItem(
     onOptionSelect: (LabeledEntry<T>) -> Unit,
     selected: Boolean,
 ) {
-    val color = if (selected) MaterialTheme.colorScheme.tertiary else Color.Unspecified
+    val glass = LocalSurfaceAppearance.current.useGlass
+    val color = if (selected) {
+        if (glass) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.tertiary
+    } else Color.Unspecified
     val optionLabel = localizedEnumLabel(option.value, option.label)
     DropdownMenuItem(
-        text = { Text(text = optionLabel, color = color) },
+        text = { Text(text = optionLabel, color = color, fontWeight = if (selected && glass) FontWeight.SemiBold else null) },
         onClick = { onOptionSelect(option) },
-        modifier = Modifier.cursorForHand(),
+        modifier = Modifier.cursorForHand()
+            .komeliaHighlight(selected, MaterialTheme.shapes.small, inset = 4.dp)
+            .semantics { this.selected = selected },
         leadingIcon = {
-            if (selected) Icon(Icons.Default.RadioButtonChecked, null, tint = color)
-            else Icon(Icons.Default.RadioButtonUnchecked, null)
+            if (selected) Icon(Icons.Rounded.RadioButtonChecked, null, tint = color)
+            else Icon(Icons.Rounded.RadioButtonUnchecked, null)
         }
     )
 }
@@ -764,4 +831,15 @@ data class LabeledEntry<T>(
         fun stringEntry(value: String): LabeledEntry<String> = LabeledEntry(value, value)
 
     }
+}
+
+@Composable
+private fun rememberMenuAnchorFocus(expanded: Boolean): FocusRequester {
+    val requester = remember { FocusRequester() }
+    var wasExpanded by remember { mutableStateOf(false) }
+    LaunchedEffect(expanded) {
+        if (wasExpanded && !expanded) requester.requestFocus()
+        wasExpanded = expanded
+    }
+    return requester
 }

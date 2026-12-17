@@ -101,7 +101,7 @@ fun BoxScope.PagedReaderContent(
         ScalableContainer(scaleState = screenScaleState) {
             val transitionPage = pagedReaderState.transitionPage.collectAsState().value
             if (transitionPage != null) {
-                TransitionPage(transitionPage)
+                TransitionPage(transitionPage, pagedReaderState.readerState)
             } else {
                 when (layout) {
                     SINGLE_PAGE -> pages.firstOrNull()?.let {
@@ -124,7 +124,7 @@ fun BoxScope.PagedReaderContent(
 
 
 @Composable
-private fun TransitionPage(page: TransitionPage) {
+private fun TransitionPage(page: TransitionPage, readerState: snd.komelia.ui.reader.image.ReaderState) {
     Column(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.Center,
@@ -141,33 +141,12 @@ private fun TransitionPage(page: TransitionPage) {
                 }
                 Spacer(Modifier.size(50.dp))
 
-                if (page.nextBook != null) {
-                    Column {
-                        Text(stringResource(Res.string.reader_next_book), style = MaterialTheme.typography.bodyMedium)
-                        Text(
-                            page.nextBook.metadata.title,
-                            style = MaterialTheme.typography.titleLarge
-                        )
-                    }
-                } else {
-                    Text(stringResource(Res.string.reader_no_next_book))
-                }
+                snd.komelia.ui.reader.image.common.ReaderSiblingContent(readerState, next = true)
 
             }
 
             is BookStart -> {
-                if (page.previousBook != null) {
-                    Column {
-                        Text(stringResource(Res.string.reader_previous_book), style = MaterialTheme.typography.bodyMedium)
-                        Text(
-                            page.previousBook.metadata.title,
-                            style = MaterialTheme.typography.titleLarge
-                        )
-                    }
-                } else {
-                    Text(stringResource(Res.string.reader_no_previous_book))
-
-                }
+                snd.komelia.ui.reader.image.common.ReaderSiblingContent(readerState, next = false)
                 Spacer(Modifier.size(50.dp))
                 Column {
                     Text(stringResource(Res.string.reader_current_book), style = MaterialTheme.typography.bodyMedium)
@@ -249,7 +228,7 @@ private fun DoublePageLayout(
     }
 }
 
-private fun pagedReaderOnKeyEvents(
+internal fun pagedReaderOnKeyEvents(
     event: KeyEvent,
     readingDirection: PagedReadingDirection,
     layoutOffset: Boolean,
@@ -279,8 +258,7 @@ private fun pagedReaderOnKeyEvents(
     var consumed = true
     when (event.key) {
         Key.DirectionLeft -> {
-            previousPage()
-            if (event.isAltPressed) consumed = false
+            if (event.isAltPressed) consumed = false else previousPage()
         }
 
         Key.DirectionRight -> nextPage()
@@ -291,8 +269,8 @@ private fun pagedReaderOnKeyEvents(
         Key.C -> if (event.isAltPressed) consumed = false else onScaleTypeCycle()
         Key.D -> onLayoutCycle()
         Key.O -> onChangeLayoutOffset(!layoutOffset)
-        Key.VolumeUp -> if (volumeKeysNavigation) previousPage() else consumed = false
-        Key.VolumeDown -> if (volumeKeysNavigation) nextPage() else consumed = false
+        Key.VolumeUp -> if (volumeKeysNavigation) onMoveToPrevPage() else consumed = false
+        Key.VolumeDown -> if (volumeKeysNavigation) onMoveToNextPage() else consumed = false
         else -> consumed = false
     }
     return consumed

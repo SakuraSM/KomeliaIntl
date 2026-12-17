@@ -30,6 +30,7 @@ import snd.komelia.db.color.ExposedColorCurvesPresetRepository
 import snd.komelia.db.color.ExposedColorLevelsPresetRepository
 import snd.komelia.db.fonts.ExposedUserFontsRepository
 import snd.komelia.db.homescreen.ExposedHomeScreenFilterRepository
+import snd.komelia.db.reader.ExposedReaderAnnotationRepository
 import snd.komelia.db.offline.ExposedLogJournalRepository
 import snd.komelia.db.offline.ExposedMediaRepository
 import snd.komelia.db.offline.ExposedOfflineBookMetadataAggregationRepository
@@ -195,7 +196,8 @@ class DesktopAppModule(
                         saveSettings = repository::putFilters
                     )
                 )
-            }
+            },
+            readerAnnotationRepository = ExposedReaderAnnotationRepository(databases.app),
         )
     }
 
@@ -288,7 +290,7 @@ class DesktopAppModule(
     override fun createOnnxRuntimeInstaller(updateClient: UpdateClient) = DesktopOnnxRuntimeInstaller(updateClient)
 
     override fun createOnnxModelDownloader(updateClient: UpdateClient) =
-        DesktopOnnxModelDownloader(updateClient, appNotifications)
+        DesktopOnnxModelDownloader(updateClient)
 
     override fun createOnnxRuntime(): OnnxRuntime? {
         if (!OnnxRuntimeSharedLibraries.isAvailable) {
@@ -383,7 +385,9 @@ fun loadWebviewLibraries() {
 fun loadVipsLibraries() {
     measureTime {
         try {
-            VipsSharedLibraries.load()
+            VipsSharedLibraries.load(
+                systemGlibLoaded = DesktopPlatform.Current == DesktopPlatform.Linux && WebviewSharedLibraries.isAvailable
+            )
         } catch (e: UnsatisfiedLinkError) {
             logger.error(e) { "Couldn't load libvips. Vips decoder will not work" }
         }

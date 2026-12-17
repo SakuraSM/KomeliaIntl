@@ -61,16 +61,25 @@ import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.Res
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.password_hide
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.password_show
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
+import org.jetbrains.compose.resources.stringResource
 import snd.komelia.formatDecimal
 
 @Composable
@@ -85,7 +94,8 @@ fun PasswordTextField(
 ) {
     var passwordVisible by remember { mutableStateOf(false) }
 
-    TextField(
+    OutlinedTextField(
+        shape = RoundedCornerShape(10.dp),
         value = value,
         onValueChange = onValueChange,
         enabled = enabled,
@@ -100,7 +110,7 @@ fun PasswordTextField(
                 Icons.Rounded.Visibility
             else Icons.Rounded.VisibilityOff
 
-            val description = if (passwordVisible) "Hide password" else "Show password"
+            val description = stringResource(if (passwordVisible) Res.string.password_hide else Res.string.password_show)
 
             IconButton(
                 onClick = { passwordVisible = !passwordVisible },
@@ -138,7 +148,6 @@ fun Modifier.withTextFieldNavigation(onEnterPress: (() -> Unit)? = null): Modifi
     )
 }
 
-
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
 fun NoPaddingTextField(
@@ -147,11 +156,14 @@ fun NoPaddingTextField(
     onTextChange: (String) -> Unit,
     shape: Shape = RoundedCornerShape(8.dp),
     colors: TextFieldColors = OutlinedTextFieldDefaults.colors(),
+    leadingIcon: (@Composable () -> Unit)? = null,
     trailingIcon: @Composable () -> Unit = {},
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
     modifier: Modifier = Modifier,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
+    horizontalContentPadding: Dp = 16.dp,
+    paintedHeight: Dp? = null,
 ) {
     val isFocused = interactionSource.collectIsFocusedAsState()
     val textColor =
@@ -179,19 +191,25 @@ fun NoPaddingTextField(
             singleLine = true,
             visualTransformation = VisualTransformation.None,
             interactionSource = interactionSource,
+            leadingIcon = leadingIcon,
             trailingIcon = trailingIcon,
             contentPadding = TextFieldDefaults.contentPaddingWithoutLabel(
+                start = horizontalContentPadding,
+                end = horizontalContentPadding,
                 top = 0.dp,
                 bottom = 0.dp
             ),
             container = {
+                Box(contentAlignment = Alignment.Center) {
                 OutlinedTextFieldDefaults.Container(
                     enabled = true,
                     isError = false,
                     interactionSource = interactionSource,
                     colors = colors,
-                    shape = shape
+                    shape = shape,
+                    modifier = if (paintedHeight == null) Modifier.fillMaxSize() else Modifier.fillMaxWidth().height(paintedHeight)
                 )
+                }
             }
         )
     }
@@ -215,6 +233,7 @@ fun HttpTextField(
     val httpText = derivedStateOf { if (isHttps) "https://" else "http://" }
     val interactionSource = remember { MutableInteractionSource() }
     TextField(
+        shape = MaterialTheme.shapes.small,
         value = strippedValue,
         onValueChange = {
             onValueChange(httpText.value + it.replace(httpRegex, ""))
@@ -307,7 +326,6 @@ private fun HttpPrefixButton(
     }
 }
 
-
 @Composable
 fun NumberField(
     value: Int?,
@@ -363,7 +381,6 @@ fun NumberField(
         colors = colors
     )
 }
-
 
 @Composable
 fun NumberFieldWithIncrements(

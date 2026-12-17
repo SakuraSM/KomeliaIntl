@@ -4,7 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
-import androidx.compose.material3.DropdownMenu
+import snd.komelia.ui.common.components.KomeliaDropdownMenu as DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -37,6 +37,7 @@ import snd.komelia.AppNotification
 import snd.komelia.AppNotificationMessageKey
 import snd.komelia.AppNotifications
 import snd.komelia.komga.api.KomgaSeriesApi
+import snd.komelia.komga.api.model.KomeliaSeries
 import snd.komelia.offline.tasks.OfflineTaskEmitter
 import snd.komelia.ui.LocalKomfIntegration
 import snd.komelia.ui.LocalKomgaState
@@ -48,16 +49,16 @@ import snd.komelia.ui.dialogs.komf.identify.KomfIdentifyDialog
 import snd.komelia.ui.dialogs.komf.reset.KomfResetSeriesMetadataDialog
 import snd.komelia.ui.dialogs.permissions.DownloadNotificationRequestDialog
 import snd.komelia.ui.dialogs.series.edit.SeriesEditDialog
-import snd.komga.client.series.KomgaSeries
 
 @Composable
 fun SeriesActionsMenu(
-    series: KomgaSeries,
+    series: KomeliaSeries,
     actions: SeriesMenuActions,
     expanded: Boolean,
     showEditOption: Boolean,
     showDownloadOption: Boolean,
     onDismissRequest: () -> Unit,
+    extraContent: @Composable () -> Unit = {},
 ) {
     val isAdmin = LocalKomgaState.current.authenticatedUser.collectAsState().value?.roleAdmin() ?: true
     val isOffline = LocalOfflineMode.current.collectAsState().value
@@ -88,27 +89,6 @@ fun SeriesActionsMenu(
         })
     }
 
-    var showKomfDialog by remember { mutableStateOf(false) }
-    if (showKomfDialog) {
-        KomfIdentifyDialog(
-            series = series,
-            onDismissRequest = {
-                showKomfDialog = false
-                onDismissRequest()
-            }
-        )
-    }
-    var showKomfResetDialog by remember { mutableStateOf(false) }
-    if (showKomfResetDialog) {
-        KomfResetSeriesMetadataDialog(
-            series = series,
-            onDismissRequest = {
-                showKomfResetDialog = false
-                onDismissRequest()
-            }
-        )
-    }
-
     var showAddToCollectionDialog by remember { mutableStateOf(false) }
     if (showAddToCollectionDialog) {
         AddToCollectionDialog(
@@ -134,8 +114,6 @@ fun SeriesActionsMenu(
 
     val showDropdown = derivedStateOf {
         expanded &&
-                !showKomfDialog &&
-                !showKomfResetDialog &&
                 !showEditDialog &&
                 !showAddToCollectionDialog
     }
@@ -143,6 +121,7 @@ fun SeriesActionsMenu(
         expanded = showDropdown.value,
         onDismissRequest = onDismissRequest
     ) {
+        extraContent()
         if (isAdmin && !isOffline) {
             DropdownMenuItem(
                 text = { Text(stringResource(Res.string.series_analyze)) },
@@ -218,31 +197,18 @@ fun SeriesActionsMenu(
             )
 
         }
-
-        val komfIntegration = LocalKomfIntegration.current.collectAsState(false)
-        if (komfIntegration.value) {
-            DropdownMenuItem(
-                text = { Text(stringResource(Res.string.series_identify)) },
-                onClick = { showKomfDialog = true },
-            )
-
-            DropdownMenuItem(
-                text = { Text(stringResource(Res.string.series_reset_metadata)) },
-                onClick = { showKomfResetDialog = true },
-            )
-        }
     }
 }
 
 data class SeriesMenuActions(
-    val analyze: (KomgaSeries) -> Unit,
-    val refreshMetadata: (KomgaSeries) -> Unit,
-    val addToCollection: (KomgaSeries) -> Unit,
-    val markAsRead: (KomgaSeries) -> Unit,
-    val markAsUnread: (KomgaSeries) -> Unit,
-    val delete: (KomgaSeries) -> Unit,
-    val download: (KomgaSeries) -> Unit,
-    val deleteDownloaded: (KomgaSeries) -> Unit,
+    val analyze: (KomeliaSeries) -> Unit,
+    val refreshMetadata: (KomeliaSeries) -> Unit,
+    val addToCollection: (KomeliaSeries) -> Unit,
+    val markAsRead: (KomeliaSeries) -> Unit,
+    val markAsUnread: (KomeliaSeries) -> Unit,
+    val delete: (KomeliaSeries) -> Unit,
+    val download: (KomeliaSeries) -> Unit,
+    val deleteDownloaded: (KomeliaSeries) -> Unit,
 ) {
     constructor(
         seriesApi: KomgaSeriesApi,

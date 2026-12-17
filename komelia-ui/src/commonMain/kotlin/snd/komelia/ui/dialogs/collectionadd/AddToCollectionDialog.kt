@@ -9,7 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -39,15 +39,15 @@ import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.series_add_to_c
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
+import snd.komelia.komga.api.model.KomeliaSeries
 import snd.komelia.ui.LocalViewModelFactory
 import snd.komelia.ui.dialogs.AppDialog
 import snd.komelia.ui.platform.cursorForHand
 import snd.komga.client.collection.KomgaCollection
-import snd.komga.client.series.KomgaSeries
 
 @Composable
 fun AddToCollectionDialog(
-    series: List<KomgaSeries>,
+    series: List<KomeliaSeries>,
     onDismissRequest: () -> Unit,
 ) {
     val viewModelFactory = LocalViewModelFactory.current
@@ -77,7 +77,7 @@ private fun Header(onDismissRequest: () -> Unit) {
         ) {
             Text(stringResource(Res.string.series_add_to_collection), style = MaterialTheme.typography.titleLarge)
             Spacer(Modifier.weight(1f))
-            IconButton(onClick = onDismissRequest) { Icon(Icons.Default.Close, null) }
+            IconButton(onClick = onDismissRequest) { Icon(Icons.Rounded.Close, null) }
         }
         HorizontalDivider()
     }
@@ -85,7 +85,7 @@ private fun Header(onDismissRequest: () -> Unit) {
 
 @Composable
 private fun DialogContent(
-    series: List<KomgaSeries>,
+    series: List<KomeliaSeries>,
     collections: List<KomgaCollection>,
     onCreateNewCollection: suspend (name: String) -> Unit,
     onAddToCollection: suspend (KomgaCollection) -> Unit,
@@ -100,6 +100,7 @@ private fun DialogContent(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             TextField(
+                shape = MaterialTheme.shapes.small,
                 value = query,
                 onValueChange = { query = it },
                 label = { Text(stringResource(Res.string.collection_search_or_create)) },

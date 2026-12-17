@@ -159,25 +159,25 @@ class CurvesState(
 
     suspend fun initialize() {
         bookCurvesRepository.getCurve(bookId).first()?.let { points ->
-            val channels = points.channels
-            colorCurve.setPoints(channels.colorCurvePoints)
-            redCurve.setPoints(channels.redCurvePoints)
-            greenCurve.setPoints(channels.greenCurvePoints)
-            blueCurve.setPoints(channels.blueCurvePoints)
+            setChannels(points.channels)
         }
 
         presetsState.initialize()
     }
 
-    fun onKeyEvent(event: KeyEvent) {
-        if (event.type == KeyEventType.KeyUp && event.key == Key.Delete) {
-            val curve = selectedCurve.value
-            val selectedPoint = this.selectedPoint.value
-            if (selectedPoint != null) {
-                curve.removePoint(selectedPoint.index)
-                this.selectedPoint.value = null
-            }
-        }
+    fun setChannels(channels: ColorCurvePoints) {
+        colorCurve.setPoints(channels.colorCurvePoints)
+        redCurve.setPoints(channels.redCurvePoints)
+        greenCurve.setPoints(channels.greenCurvePoints)
+        blueCurve.setPoints(channels.blueCurvePoints)
+    }
+
+    fun onKeyEvent(event: KeyEvent): Boolean {
+        if (event.type != KeyEventType.KeyUp || event.key != Key.Delete) return false
+        val point = selectedPoint.value ?: return false
+        selectedCurve.value.removePoint(point.index)
+        selectedPoint.value = null
+        return true
     }
 
     fun onPointerEvent(event: PointerEvent) {
@@ -341,5 +341,4 @@ data class SelectedPoint(
     val isMoving: Boolean,
     val isRemoved: Boolean,
 )
-
 

@@ -62,11 +62,13 @@ kotlin {
             api(libs.compose.material3)
             api(libs.compose.materialIconsExtended)
             api(libs.compose.resources)
+            implementation(libs.haze.glass)
 
             implementation(libs.kotlin.logging)
             implementation(libs.kotlinx.datetime)
             implementation(libs.kotlinx.coroutines.core)
             implementation(libs.kotlinx.serialization.core)
+            implementation(libs.kotlinx.serialization.json)
 
             implementation(libs.cache4k)
             implementation(libs.coil)
@@ -83,6 +85,7 @@ kotlin {
             implementation(libs.ktor.serialization.kotlinx.json)
             implementation(libs.ksoup)
             implementation(libs.markdown)
+            implementation(libs.markdown.renderer.m3)
             implementation(libs.reorderable)
             implementation(libs.richEditor.compose.get().toString()){
                 exclude(group = "org.jetbrains.compose.material", module = "material")
@@ -114,6 +117,7 @@ kotlin {
 
         jvmTest.dependencies {
             implementation(compose.desktop.uiTestJUnit4)
+            implementation(projects.komeliaInfra.database.shared)
         }
 
         jvmMain.dependencies {
@@ -139,6 +143,12 @@ kotlin {
         wasmJsMain.dependencies {
             api(libs.ktor.client.js)
             implementation(projects.komeliaInfra.imageDecoder.wasmImageWorker)
+        }
+        wasmJsTest.dependencies {
+            implementation(projects.komeliaInfra.database.wasm)
+            implementation(projects.komeliaInfra.database.shared)
+            implementation(libs.indexeddb)
+            implementation(libs.kotlinx.browser)
         }
     }
 

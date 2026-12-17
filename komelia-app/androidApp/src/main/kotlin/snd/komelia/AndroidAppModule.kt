@@ -35,6 +35,7 @@ import snd.komelia.db.color.ExposedColorCurvesPresetRepository
 import snd.komelia.db.color.ExposedColorLevelsPresetRepository
 import snd.komelia.db.fonts.ExposedUserFontsRepository
 import snd.komelia.db.homescreen.ExposedHomeScreenFilterRepository
+import snd.komelia.db.reader.ExposedReaderAnnotationRepository
 import snd.komelia.db.offline.ExposedLogJournalRepository
 import snd.komelia.db.offline.ExposedMediaRepository
 import snd.komelia.db.offline.ExposedOfflineBookMetadataAggregationRepository
@@ -149,7 +150,7 @@ class AndroidAppModule(
             settingsRepository = ExposedSettingsRepository(databases.app).let { repository ->
                 SettingsRepositoryWrapper(
                     SettingsStateWrapper(
-                        settings = repository.get() ?: AppSettings(cardWidth = 150),
+                        settings = repository.get() ?: AppSettings(cardWidth = snd.komelia.settings.model.DEFAULT_MOBILE_CARD_WIDTH),
                         saveSettings = repository::save
                     )
                 )
@@ -190,7 +191,8 @@ class AndroidAppModule(
                         saveSettings = repository::putFilters
                     )
                 )
-            }
+            },
+            readerAnnotationRepository = ExposedReaderAnnotationRepository(databases.app),
         )
     }
 
@@ -301,6 +303,8 @@ class AndroidAppModule(
     }
 
     override fun createWindowState() = AndroidWindowState(mainActivity)
+    override fun createPageShareService(): snd.komelia.image.PageShareService =
+        snd.komelia.sharing.AndroidPageShareService(context, mainActivity)
 
     override fun createCoilContext() = context
 
@@ -309,7 +313,6 @@ class AndroidAppModule(
     override fun createOnnxModelDownloader(updateClient: UpdateClient) =
         AndroidOnnxModelDownloader(
             updateClient = updateClient,
-            appNotifications = appNotifications,
             dataDir = context.filesDir.resolve("onnx").toPath().createDirectories()
         )
 

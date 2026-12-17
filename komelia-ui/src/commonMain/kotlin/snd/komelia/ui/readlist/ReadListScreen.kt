@@ -79,7 +79,7 @@ class ReadListScreen(val readListId: KomgaReadListId) : ReloadableScreen {
                             editMode = vm.isInEditMode,
                             onEditModeChange = vm::setEditMode,
                             onReorder = vm::onBookReorder,
-                            onReorderDragStateChange = vm::onSeriesReorderDragStateChange,
+                            onReorderDragStateChange = vm::onReorderDragStateChange,
 
                             totalPages = vm.totalBookPages,
                             currentPage = vm.currentBookPage,

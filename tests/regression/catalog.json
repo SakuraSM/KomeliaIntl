@@ -1,0 +1,928 @@
+{
+  "schemaVersion": 1,
+  "checks": {
+    "guard": {
+      "cwd": ".",
+      "argv": [
+        "node",
+        "scripts/check-harness.mjs"
+      ]
+    },
+    "harness": {
+      "cwd": ".",
+      "argv": [
+        "node",
+        "--test",
+        "scripts/check-harness.test.mjs"
+      ]
+    },
+    "runner": {
+      "cwd": ".",
+      "argv": [
+        "node",
+        "--test",
+        "scripts/regression.test.mjs",
+        "tests/regression/fixtures.test.mjs"
+      ]
+    },
+    "core": {
+      "cwd": ".",
+      "argv": [
+        "./gradlew",
+        ":komelia-ui:allTests",
+        ":komelia-domain:core:allTests",
+        ":komelia-app:shared:allTests",
+        "--no-configuration-cache"
+      ],
+      "reports": [
+        "komelia-ui/build/test-results",
+        "komelia-domain/core/build/test-results",
+        "komelia-app/shared/build/test-results"
+      ]
+    },
+    "offline": {
+      "cwd": ".",
+      "argv": [
+        "./gradlew",
+        ":komelia-domain:offline:allTests",
+        ":komelia-infra:database:sqlite:allTests",
+        "--no-configuration-cache"
+      ],
+      "reports": [
+        "komelia-domain/offline/build/test-results",
+        "komelia-infra/database/sqlite/build/test-results"
+      ]
+    },
+    "epub": {
+      "cwd": "komelia-epub-reader/komga-webui",
+      "argv": [
+        "npm",
+        "test"
+      ],
+      "requires": [
+        "komelia-epub-reader/komga-webui/node_modules/typescript/package.json"
+      ]
+    },
+    "ttu": {
+      "cwd": "komelia-epub-reader/ttu-ebook-reader",
+      "argv": [
+        "npm",
+        "run",
+        "check"
+      ],
+      "requires": [
+        "komelia-epub-reader/ttu-ebook-reader/node_modules/svelte/package.json"
+      ]
+    },
+    "build": {
+      "cwd": ".",
+      "argv": [
+        "./gradlew",
+        "androidDebug",
+        "desktopJar",
+        "komfWebUI",
+        "--no-configuration-cache"
+      ]
+    },
+    "policy": {
+      "cwd": ".",
+      "argv": [
+        "bash",
+        "scripts/test-release-policy.sh"
+      ]
+    }
+  },
+  "profiles": {
+    "guard": [
+      "guard",
+      "harness",
+      "runner"
+    ],
+    "core": [
+      "guard",
+      "core"
+    ],
+    "login": [
+      "guard",
+      "core"
+    ],
+    "reader": [
+      "guard",
+      "core",
+      "epub",
+      "ttu"
+    ],
+    "offline": [
+      "guard",
+      "core",
+      "offline"
+    ],
+    "premerge": [
+      "guard",
+      "harness",
+      "runner",
+      "core",
+      "offline",
+      "epub",
+      "ttu",
+      "build"
+    ],
+    "release": [
+      "guard",
+      "harness",
+      "runner",
+      "core",
+      "offline",
+      "epub",
+      "ttu",
+      "build",
+      "policy"
+    ]
+  },
+  "cases": [
+    {
+      "id": "READER-HINT-01",
+      "title": "阅读模式提示与旋转恢复",
+      "area": "reader",
+      "issues": [74],
+      "mode": "manual",
+      "preconditions": ["API35、API37；最终debug APK；书籍已停在非首页"],
+      "steps": ["首次打开阅读器，等待首次提示消失；横竖屏往返10轮；主动切换模式和方向；重复选择相同值；退出重开、换书、重启应用；关闭模式与方向提示并立即退出设置，再进入阅读与切换方向；重新开启后再次进入"],
+      "expected": ["首次就绪和实际模式/方向变化各提示一次；同一配置跨书籍、会话和应用重启不重复；旋转、重组、语言变化、重复选择不提示；关闭后全部模式提示停用，重新开启后下一次进入或配置变化提示一次；页码保持；提示去重不阻止默认阅读偏好保存；其他通知不受影响"],
+      "profiles": ["core", "reader", "premerge", "release"],
+      "evidence": ["APK SHA256与设备/API", "旋转截图及实际方向", "提示出现/未出现证据", "前后页码"],
+      "automatedTests": ["ReaderModeHintEffectTest", "ReaderModeHintSettingsIntegrationTest", "ReaderModeHintBrowserStorageTest", "ReaderModeHintPreferenceTest"]
+    },
+    {
+      "id": "CONTINUOUS-01",
+      "title": "连续长图的有界可见窗口",
+      "area": "reader",
+      "issues": [62],
+      "mode": "manual",
+      "preconditions": ["高长宽比合成长图及授权原始webtoon；Lanczos3放大、Mitchell缩小"],
+      "steps": ["慢滚、快滚、反向滚动与停留；横竖屏切换；测试垂直、水平LTR/RTL，以及章节头之后首次进入图片；以相同偏移切页并改变可见页尺寸"],
+      "expected": ["请求沿滚动方向限制为可见窗口；RTL从图片右端计算；清晰图块覆盖可见区域；不生成整页尾部图块；预渲染预算仍为32MiB"],
+      "profiles": ["reader", "premerge", "release"],
+      "evidence": ["样本摘要、尺寸及设置", "相同条件下的渲染日志与截图", "前景完成和图块数量；原始分镜问题独立验收"],
+      "automatedTests": ["ContinuousViewportTest", "ContinuousViewportChangesTest"]
+    },
+    {
+      "id": "SHARE-01",
+      "title": "Android 当前页原图分享",
+      "area": "reader",
+      "issues": [72],
+      "mode": "manual",
+      "preconditions": ["最终 debug APK；本地合成 CBZ；在线测试书可用时补充在线来源"],
+      "steps": ["停在非首页；打开阅读控制并分享当前页；等待系统分享面板后取消；继续翻页并再次分享；中英文与横竖屏检查；不实际发送"],
+      "expected": ["分享点击时的原始页字节和正确 MIME；准备时不重复请求；只授予单个 content URI 的读权限；取消后仍能阅读；错误后可重试；非 Android 不出现不可用入口"],
+      "profiles": ["reader", "premerge", "release"],
+      "evidence": ["APK 哈希、设备/API、语言和布局", "系统分享面板及取消后页码", "原图字节、MIME 和 URI 权限测试"],
+      "automatedTests": ["ReaderPageShareStateTest", "PageShareButtonTest", "AndroidPageShareTest"]
+    },
+    {
+      "id": "READ-01",
+      "title": "核心阅读与进度冒烟",
+      "area": "smoke",
+      "issues": [],
+      "mode": "manual",
+      "preconditions": ["已导入合成漫画、PDF 和 EPUB；独立测试安装"],
+      "steps": ["分别打开三种格式，阅读到非首页，返回、重进，再重启应用"],
+      "expected": ["内容正常渲染；Back 返回正确位置；保存的阅读进度恢复；无崩溃"],
+      "profiles": ["core", "login", "reader", "offline", "premerge", "release"],
+      "evidence": ["最终 APK 哈希或 Web 构建标识", "三种格式的截图、保存与恢复进度", "设备/API 与执行时间"]
+    },
+    {
+      "id": "APP-01",
+      "title": "冷启动与返回",
+      "area": "smoke",
+      "issues": [],
+      "mode": "manual",
+      "preconditions": [
+        "API 35、API 37；独立测试安装"
+      ],
+      "steps": [
+        "冷启动，进入各主导航，再返回和重进；返回退出后在进程仍存活时重新打开"
+      ],
+      "expected": [
+        "无白屏、崩溃或重复页面栈；配置保持"
+      ],
+      "profiles": [
+        "core",
+        "login",
+        "reader",
+        "offline",
+        "premerge",
+        "release"
+      ],
+      "evidence": [
+        "最终 APK 哈希或 Web 构建标识",
+        "设备/API/语言/屏幕规格",
+        "脱敏截图或日志",
+        "执行人和时间"
+      ],
+      "automatedTests": ["AndroidWarmRelaunchTest"]
+    },
+    {
+      "id": "AUTH-01",
+      "title": "登录及地址切换",
+      "area": "login",
+      "issues": [],
+      "mode": "manual",
+      "preconditions": [
+        "受控 Komga 服务；两套不同服务器数据"
+      ],
+      "steps": [
+        "登录 A，切换 B；模拟慢 LAN 探测和过期响应"
+      ],
+      "expected": [
+        "只呈现 B 的用户和书库；A 的迟到结果不能覆盖"
+      ],
+      "profiles": [
+        "login",
+        "premerge",
+        "release"
+      ],
+      "evidence": [
+        "最终 APK 哈希或 Web 构建标识",
+        "设备/API/语言/屏幕规格",
+        "脱敏截图或日志",
+        "执行人和时间"
+      ]
+    },
+    {
+      "id": "AUTH-02",
+      "title": "超时、取消与离线",
+      "area": "login",
+      "issues": [],
+      "mode": "manual",
+      "preconditions": [
+        "服务可延迟、断开、返回 401/503"
+      ],
+      "steps": [
+        "分别触发错误，取消等待，进入离线模式，再尝试登录"
+      ],
+      "expected": [
+        "等待有界；401 不重试凭据；取消后不导航；离线仍可用"
+      ],
+      "profiles": [
+        "login",
+        "premerge",
+        "release"
+      ],
+      "evidence": [
+        "最终 APK 哈希或 Web 构建标识",
+        "设备/API/语言/屏幕规格",
+        "脱敏截图或日志",
+        "执行人和时间"
+      ]
+    },
+    {
+      "id": "AUTH-03",
+      "title": "Web API Key 隔离",
+      "area": "web",
+      "issues": [],
+      "mode": "manual",
+      "preconditions": [
+        "浏览器；两个受控服务器；仅假密钥"
+      ],
+      "steps": [
+        "登录 A，切换 B，刷新，再退出"
+      ],
+      "expected": [
+        "B 请求不携带 A 密钥；退出删除当前服务器密钥"
+      ],
+      "profiles": [
+        "login",
+        "premerge",
+        "release"
+      ],
+      "evidence": [
+        "最终 APK 哈希或 Web 构建标识",
+        "设备/API/语言/屏幕规格",
+        "脱敏截图或日志",
+        "执行人和时间"
+      ]
+    },
+    {
+      "id": "LAN-01",
+      "title": "系统权限授予与拒绝",
+      "area": "android",
+      "issues": [
+        73
+      ],
+      "mode": "manual",
+      "preconditions": [
+        "API 37；target 37 APK；权限未授予；受控 LAN 服务"
+      ],
+      "steps": [
+        "点击登录与说明确认；拒绝；再次登录并允许"
+      ],
+      "expected": [
+        "真实系统弹窗出现；拒绝时无 LAN 请求；允许后请求到达"
+      ],
+      "profiles": [
+        "login",
+        "premerge",
+        "release"
+      ],
+      "evidence": [
+        "最终 APK 哈希或 Web 构建标识",
+        "设备/API/语言/屏幕规格",
+        "脱敏截图或日志",
+        "执行人和时间"
+      ]
+    },
+    {
+      "id": "LAN-02",
+      "title": "撤销权限与本地入口",
+      "area": "android",
+      "issues": [
+        73
+      ],
+      "mode": "manual",
+      "preconditions": [
+        "API 37；先授权；保留应用数据"
+      ],
+      "steps": [
+        "在系统设置撤销权限，重启，使用本地书库"
+      ],
+      "expected": [
+        "提示可理解；本地书库不被网络授权阻断；无循环弹窗"
+      ],
+      "profiles": [
+        "login",
+        "offline",
+        "premerge",
+        "release"
+      ],
+      "evidence": [
+        "最终 APK 哈希或 Web 构建标识",
+        "设备/API/语言/屏幕规格",
+        "脱敏截图或日志",
+        "执行人和时间"
+      ]
+    },
+    {
+      "id": "LOCAL-01",
+      "title": "本地导入与格式识别",
+      "area": "local",
+      "issues": [
+        58,
+        67
+      ],
+      "mode": "manual",
+      "preconditions": [
+        "合成 CBZ、RAR、7z、改名归档、损坏归档；SAF 文件夹"
+      ],
+      "steps": [
+        "通过系统选目录导入；打开首、中、末页；触发解析失败",
+        "选择非 root 的服务器离线账号；从系列入口分别打开本地单书系列和多书系列；检查分页、筛选和重进"
+      ],
+      "expected": [
+        "页数与内容正确；错误明确；源文件不被修改；旧进度保留",
+        "本地书籍不被服务器账号过滤；其他服务器下载仍隔离；空系列可重试和退出，不抛空列表异常"
+      ],
+      "profiles": [
+        "offline",
+        "premerge",
+        "release"
+      ],
+      "evidence": [
+        "最终 APK 哈希或 Web 构建标识",
+        "设备/API/语言/屏幕规格",
+        "脱敏截图或日志",
+        "执行人和时间"
+      ]
+    },
+    {
+      "id": "LOCAL-02",
+      "title": "外部删除与重新扫描",
+      "area": "local",
+      "issues": [
+        51
+      ],
+      "mode": "manual",
+      "preconditions": [
+        "至少两本有已保存进度的合成漫画"
+      ],
+      "steps": [
+        "在测试文件夹外部删除一本；扫描并重启"
+      ],
+      "expected": [
+        "无外键异常；缺失记录移除；另一书进度不变"
+      ],
+      "profiles": [
+        "offline",
+        "premerge",
+        "release"
+      ],
+      "evidence": [
+        "最终 APK 哈希或 Web 构建标识",
+        "设备/API/语言/屏幕规格",
+        "脱敏截图或日志",
+        "执行人和时间"
+      ]
+    },
+    {
+      "id": "EPUB-01",
+      "title": "目录和旧数据迁移",
+      "area": "epub",
+      "issues": [
+        58
+      ],
+      "mode": "manual",
+      "preconditions": [
+        "EPUB2 NCX、EPUB3 nav、旧索引书籍与锁定元数据"
+      ],
+      "steps": [
+        "扫描旧书；打开目录；跳章；退出重进"
+      ],
+      "expected": [
+        "目录可用；近似进度正确；身份、锁定元数据和旧进度保留"
+      ],
+      "profiles": [
+        "reader",
+        "offline",
+        "premerge",
+        "release"
+      ],
+      "evidence": [
+        "最终 APK 哈希或 Web 构建标识",
+        "设备/API/语言/屏幕规格",
+        "脱敏截图或日志",
+        "执行人和时间"
+      ]
+    },
+    {
+      "id": "EPUB-02",
+      "title": "滚动接续与短章",
+      "area": "epub",
+      "issues": [
+        60
+      ],
+      "mode": "manual",
+      "preconditions": [
+        "长章、连续短章、含图片 EPUB；滚动模式"
+      ],
+      "steps": [
+        "慢拖、快滑、惯性滚动、反向翻章、双指和取消"
+      ],
+      "expected": [
+        "有效手势接续一次；实际滚动已到边界时不等待 SDK 状态或额外手势；短章不自行跳过；双指不误翻章"
+      ],
+      "profiles": [
+        "reader",
+        "premerge",
+        "release"
+      ],
+      "evidence": [
+        "最终 APK 哈希或 Web 构建标识",
+        "设备/API/语言/屏幕规格",
+        "脱敏截图或日志",
+        "执行人和时间"
+      ]
+    },
+    {
+      "id": "EPUB-03",
+      "title": "相邻书失败与重试",
+      "area": "epub",
+      "issues": [],
+      "mode": "manual",
+      "preconditions": [
+        "受控 A/B/C EPUB 服务；下一书返回 503/延迟"
+      ],
+      "steps": [
+        "重试多次；等待；检查进度；切书"
+      ],
+      "expected": [
+        "失败区别于末尾；请求去重；重试不重置进度；旧结果被丢弃"
+      ],
+      "profiles": [
+        "reader",
+        "premerge",
+        "release"
+      ],
+      "evidence": [
+        "最终 APK 哈希或 Web 构建标识",
+        "设备/API/语言/屏幕规格",
+        "脱敏截图或日志",
+        "执行人和时间"
+      ]
+    },
+    {
+      "id": "EPUB-04",
+      "title": "退出后的迟到响应",
+      "area": "epub",
+      "issues": [],
+      "mode": "manual",
+      "preconditions": [
+        "受控延迟下一书响应，能记录请求"
+      ],
+      "steps": [
+        "确认重试请求已到服务端；Back；立即重开 B；等待延迟结束"
+      ],
+      "expected": [
+        "不会请求或打开 C；新页面可继续阅读；最后进度允许保存"
+      ],
+      "profiles": [
+        "reader",
+        "premerge",
+        "release"
+      ],
+      "evidence": [
+        "最终 APK 哈希或 Web 构建标识",
+        "设备/API/语言/屏幕规格",
+        "脱敏截图或日志",
+        "执行人和时间"
+      ]
+    },
+    {
+      "id": "IMAGE-01",
+      "title": "缩放、裁边和旋转",
+      "area": "image",
+      "issues": [
+        49,
+        54,
+        56,
+        62
+      ],
+      "mode": "manual",
+      "preconditions": [
+        "高分辨率透明/不透明合成漫画"
+      ],
+      "steps": [
+        "裁边开关，快速翻页，放大到极限后捏合，旋转，退出重进"
+      ],
+      "expected": [
+        "位图不提前回收；预览补齐空隙；缩放/布局恢复；无崩溃"
+      ],
+      "profiles": [
+        "reader",
+        "premerge",
+        "release"
+      ],
+      "evidence": [
+        "最终 APK 哈希或 Web 构建标识",
+        "设备/API/语言/屏幕规格",
+        "脱敏截图或日志",
+        "执行人和时间"
+      ]
+    },
+    {
+      "id": "PANEL-01",
+      "title": "分镜预渲染",
+      "area": "panel",
+      "issues": [
+        62
+      ],
+      "mode": "manual",
+      "preconditions": [
+        "合成多页漫画；真实检测模型；记录模型与采样设置"
+      ],
+      "steps": [
+        "比较预渲染 0/1/2；同页及跨页；改变采样；重启"
+      ],
+      "expected": [
+        "日志证明缓存复用；设置持久化；内存受限；当前阅读优先"
+      ],
+      "profiles": [
+        "reader",
+        "premerge",
+        "release"
+      ],
+      "evidence": [
+        "最终 APK 哈希或 Web 构建标识",
+        "设备/API/语言/屏幕规格",
+        "脱敏截图或日志",
+        "执行人和时间"
+      ]
+    },
+    {
+      "id": "PANEL-02",
+      "title": "报告者原始样本",
+      "area": "reporter",
+      "issues": [
+        62
+      ],
+      "mode": "manual",
+      "preconditions": [
+        "经授权的原始漫画与报告者设备/模型；不得入库"
+      ],
+      "steps": [
+        "按 issue 最新反馈复现失败分镜，比较修复前后"
+      ],
+      "expected": [
+        "原始失败分镜达到验收要求；缺样本标 blocked，不能由合成用例代替"
+      ],
+      "profiles": [
+        "release"
+      ],
+      "evidence": [
+        "最终 APK 哈希或 Web 构建标识",
+        "设备/API/语言/屏幕规格",
+        "脱敏截图或日志",
+        "执行人和时间"
+      ]
+    },
+    {
+      "id": "UI-01",
+      "title": "语言、尺寸与系统栏",
+      "area": "ui",
+      "issues": [
+        61,
+        68
+      ],
+      "mode": "manual",
+      "preconditions": [
+        "中英文；Light/Dark/OLED；手机/平板"
+      ],
+      "steps": [
+        "调整海报大小；旋转；阅读器显示/隐藏控制栏；Back"
+      ],
+      "expected": [
+        "设置保存；布局无截断；系统栏正确恢复；触摸区域可用"
+      ],
+      "profiles": [
+        "core",
+        "reader",
+        "premerge",
+        "release"
+      ],
+      "evidence": [
+        "最终 APK 哈希或 Web 构建标识",
+        "设备/API/语言/屏幕规格",
+        "脱敏截图或日志",
+        "执行人和时间"
+      ]
+    },
+    {
+      "id": "COLOR-01",
+      "title": "全局默认颜色校正与单书覆盖",
+      "area": "reader",
+      "issues": [71],
+      "mode": "manual",
+      "preconditions": ["最终 debug APK；两本合成漫画；已保存的曲线或色阶预设"],
+      "steps": ["默认关闭；选择全局预设；检查无单书设置的书籍与已有自定义书籍", "本书关闭、恢复继承、修改全局设置；冷启动后重进；切换中英文"],
+      "expected": ["画面与有效设置一致；单书覆盖和关闭优先；预设副本独立持久化；进度不变"],
+      "profiles": ["reader", "premerge", "release"],
+      "evidence": ["最终 APK SHA256", "设备/API/语言/屏幕规格", "设置与实际图像截图", "执行人和时间"]
+    },
+    {
+      "id": "RC-01",
+      "title": "签名包覆盖升级",
+      "area": "release",
+      "issues": [],
+      "mode": "manual",
+      "preconditions": [
+        "前一正式签名包；最终候选签名包；仅合成数据"
+      ],
+      "steps": [
+        "保留本地书籍、进度、设置；覆盖安装；冷启动；阅读重进"
+      ],
+      "expected": [
+        "签名/身份正确；数据无损；记录最终 APK SHA256；不以 debug 代替"
+      ],
+      "profiles": [
+        "release"
+      ],
+      "evidence": [
+        "最终 APK 哈希或 Web 构建标识",
+        "设备/API/语言/屏幕规格",
+        "脱敏截图或日志",
+        "执行人和时间"
+      ]
+    },
+    {
+      "id": "RC-02",
+      "title": "原生与服务端兼容",
+      "area": "release",
+      "issues": [],
+      "mode": "manual",
+      "preconditions": [
+        "声明支持的设备/API；真实测试 Komga/Komf；桌面和 Web"
+      ],
+      "steps": [
+        "执行登录、图片/PDF/EPUB阅读和受影响的服务器设置"
+      ],
+      "expected": [
+        "按平台/服务端版本分别记录；构建通过不代替运行验收"
+      ],
+      "profiles": [
+        "release"
+      ],
+      "evidence": [
+        "最终 APK 哈希或 Web 构建标识",
+        "设备/API/语言/屏幕规格",
+        "脱敏截图或日志",
+        "执行人和时间"
+      ]
+    },
+    {
+      "id": "APPEARANCE-01",
+      "title": "经典与玻璃外观的升级、保存和会话保持",
+      "area": "settings",
+      "issues": [],
+      "mode": "manual",
+      "preconditions": [
+        "V17或V18应用数据；保留旧主题、账户、下载和非首页阅读进度；最终debug APK"
+      ],
+      "steps": [
+        "保留数据升级；切换经典/玻璃、浅色/深色/OLED和减少透明效果；连续快速切换并重启；模拟保存失败后重试；阅读中返回并重新进入"
+      ],
+      "expected": [
+        "旧数据默认经典；V19追加且V1–V18校验值不变；选择保存后生效；失败保留已保存值并提供重试；正文样式和阅读进度不变"
+      ],
+      "profiles": [
+        "core",
+        "reader",
+        "premerge",
+        "release"
+      ],
+      "evidence": [
+        "APK SHA256、数据版本与平台",
+        "外观前后截图",
+        "保存失败/重启/页码证据"
+      ],
+      "automatedTests": [
+        "SurfaceStyleIntegrationTest",
+        "SurfaceStyleBrowserStorageTest",
+        "SurfaceAppearanceTest",
+        "AppearancePreferenceTest"
+      ]
+    },
+    {
+      "id": "APPEARANCE-02",
+      "title": "响应布局、键盘、读屏与减少动态效果",
+      "area": "ui",
+      "issues": [],
+      "mode": "manual",
+      "preconditions": [
+        "360、412、600、840dp和桌面宽屏；中英文；大字体；TalkBack或桌面读屏"
+      ],
+      "steps": [
+        "走查页面和弹层；Tab/Enter/Space/Esc与Back；菜单关闭后继续读屏导航；切换系统减少动态效果；打开阅读控件后等待超过默认自动隐藏时间"
+      ],
+      "expected": [
+        "触控目标至少48dp，指针目标至少40dp；无截断遮挡；菜单恢复焦点；动态效果遵循系统设置；读屏用户有足够时间操作阅读控件；框架已知缺陷记录为失败而非通过"
+      ],
+      "profiles": [
+        "core",
+        "reader",
+        "premerge",
+        "release"
+      ],
+      "evidence": [
+        "页面/平台/状态清单",
+        "焦点、布局和读屏截图",
+        "已知框架阻塞及版本"
+      ],
+      "automatedTests": [
+        "DropdownChoiceFocusTest",
+        "ReducedMaterialMotionTest",
+        "SettingsScreenLayoutTest",
+        "KomeliaPageScaffoldTest",
+        "GlassContrastTest"
+      ]
+    },
+    {
+      "id": "APPEARANCE-03",
+      "title": "玻璃采样、滚动预算和资源释放",
+      "area": "ui",
+      "issues": [],
+      "mode": "manual",
+      "preconditions": [
+        "同设备、同APK、同内容；经典/玻璃分别预热；记录渲染器和刷新率"
+      ],
+      "steps": [
+        "重复首页滚动、搜索、菜单和快速阅读；分别保存原始帧统计；等待控件隐藏后测空闲帧；重复进出页面并记录内存；触发低内存回退"
+      ],
+      "expected": [
+        "P95增幅不超过20%，卡顿比例增加不超过2个百分点；超标时缩减采样或实色回退；滚动停止250ms后恢复采样，连续手势不反复重建；隐藏阅读控件时不持续绘制；退出释放所属资源"
+      ],
+      "profiles": [
+        "reader",
+        "premerge",
+        "release"
+      ],
+      "evidence": [
+        "双方原始数据、预热和样本数",
+        "P95、卡顿口径和内存趋势",
+        "模拟器与真机结论分开"
+      ],
+      "automatedTests": [
+        "GlassScrollBudgetTest",
+        "SearchGlassSamplingTest",
+        "SurfaceAppearanceTest",
+        "ReaderSystemBarsEffectTest"
+      ]
+    },
+    {
+      "id": "EPUB-IMPL-01",
+      "title": "同一本书切换EPUB实现并保留进度",
+      "area": "reader",
+      "issues": [],
+      "mode": "manual",
+      "preconditions": [
+        "一份合成EPUB；Komga和TTU两套阅读器均可用"
+      ],
+      "steps": [
+        "打开EPUB并前进到非首页；返回设置切换阅读器；重新打开同一本书；反向切换；更换材质后再进入"
+      ],
+      "expected": [
+        "阅读器选择立即用于下次进入，同类型继续复用；旧实现资源释放；材质变化不重建正文会话；保存进度仍可恢复"
+      ],
+      "profiles": [
+        "reader",
+        "premerge",
+        "release"
+      ],
+      "evidence": [
+        "前后阅读器控件与页码/进度",
+        "退出、重进及重复切换记录"
+      ],
+      "automatedTests": [
+        "RetainedEpubReaderTest",
+        "EpubReaderSessionTest",
+        "chrome-appearance.test.mjs"
+      ]
+    },
+    {
+      "id": "HOME-RECENT-01",
+      "title": "首页最近阅读与返回刷新",
+      "area": "home",
+      "issues": [],
+      "mode": "manual",
+      "preconditions": ["最终 debug APK；受控合成在线书库；至少两本不同阅读时间的书籍，其中一本已读完"],
+      "steps": ["检查首页先显示最近阅读和可继续阅读的书籍；打开非末页继续阅读，返回首页后再次进入；检查已读完书籍仍出现在最近阅读；切换已有自定义分组后返回全部；冷启动检查同一账户记录"],
+      "expected": ["按实际阅读时间显示，已读完与未读完均保留；返回后的进度和续读位置更新；自定义分组的查询、顺序和选择范围不变；不混入其他账户记录"],
+      "profiles": ["core", "premerge", "release"],
+      "evidence": ["最终 APK SHA256、源代码指纹、模拟器/API", "最近阅读及完成状态截图", "返回、重进和冷启动的进度证据"],
+      "automatedTests": ["HomeFeaturedBookTest", "RecentlyReadBooksTest", "ReadingOverviewFilterTest", "HomeGroupPickerLayoutTest"]
+    },
+    {
+      "id": "GLASS-OVERLAY-01",
+      "title": "原生玻璃弹层、底栏选中态与圆角",
+      "area": "settings",
+      "issues": [],
+      "mode": "manual",
+      "preconditions": ["最终 debug APK；受控图文内容；专用 Android 模拟器"],
+      "steps": ["在图文内容上打开并关闭对话框、选择菜单和底部面板；用返回键关闭且继续操作原页面；切换五个底部目的地；检查浅色、深色、OLED、降低透明度，以及中英文；检查 360dp、840dp 和大字体布局；在圆角输入框中输入并取消"],
+      "expected": ["玻璃弹层显示真实模糊背景，降低透明度使用实心回退；控件、焦点和关闭行为可用；当前底栏项目有明确的圆角位置标记和加粗标签；图标和控件圆角一致，文字与触控区域不溢出"],
+      "profiles": ["core", "reader", "premerge", "release"],
+      "evidence": ["最终 APK SHA256、源代码指纹和环境", "各类弹层与三种主题截图", "目的地切换、返回、输入取消和尺寸验证"],
+      "automatedTests": ["NavigationSelectionTest", "PopupSemanticsBrowserTest", "DropdownChoiceFocusTest", "GlassContrastTest", "ModalSheetLayoutTest"]
+    },
+    {
+      "id": "BROWSE-HEADER-01",
+      "title": "单行标题栏与浏览选项",
+      "area": "ui",
+      "issues": [],
+      "mode": "manual",
+      "preconditions": ["最终 debug APK；合成书库含系列、合集、阅读列表和空书库；手机与平板宽度"],
+      "steps": ["检查首页、书库、本地、搜索、设置的标题与操作保持一行；切换书库范围和内容类型；修改并恢复每页数量与筛选；切换本地来源和排序；展开搜索、输入、清空并退出；切换全局搜索结果类型；检查中英文、大字体、Back/Escape 与焦点恢复"],
+      "expected": ["筛选等操作从标题行进入，内容区没有重复工具栏；原有查询、分页、权限入口与选择范围保留；搜索不增加第二行，键盘操作与焦点恢复正常；空数据状态仍能切换选项"],
+      "profiles": ["core", "premerge", "release"],
+      "evidence": ["最终 APK SHA256与源码指纹", "各主入口、选项面板、查询和分页结果", "手机/平板、语言、字号与输入方式"],
+      "automatedTests": ["BrowseHeaderLayoutTest", "BrowsePageHeaderTest", "DestinationResponseTest"]
+    },
+    {
+      "id": "READING-LAYOUT-01",
+      "title": "紧凑阅读页面与主从布局",
+      "area": "ui",
+      "issues": [],
+      "mode": "manual",
+      "preconditions": ["最终 debug APK；受控书库含 EPUB、漫画、PDF、长标题与缺失卷册"],
+      "steps": ["检查首页、书库、书籍与单册详情、本地、搜索和设置；详情隐藏主导航，只保留一个阅读主操作；在丛书中切换列表与网格、筛选和分页；从宽屏详情进入阅读、返回并缩窄，再返回列表；检查 360dp、130% 字号、840dp、桌面宽度、浅色、深色、OLED、中英文"],
+      "expected": ["封面保持完整比例，头部和续读操作不重叠；缺失的远程卷册不抢占可读卷册的续读入口，已缓存副本仍可读；返回保留来源筛选与滚动位置；宽屏目录与详情并排，阅读进入独立页面；原有管理与批量入口保留"],
+      "profiles": ["core", "reader", "premerge", "release"],
+      "evidence": ["最终 APK SHA256与源码指纹", "页面、浮层、宽窄切换与大字号截图", "筛选、分页、返回与下载任务操作结果"],
+      "automatedTests": ["SeriesReadingHeaderLayoutTest", "SeriesReadingTargetTest", "ReaderHostNavigationTest", "BookAvailabilityTest", "ContinueReadingHeroLayoutTest", "KomeliaPageScaffoldTest"]
+    },
+    {
+      "id": "MAC-01",
+      "title": "macOS 安装包与阅读器",
+      "area": "reader",
+      "issues": [],
+      "mode": "manual",
+      "preconditions": ["分别准备 Apple Silicon 和 Intel 安装包；合成漫画、PDF 与含图片和样式表的 EPUB"],
+      "steps": ["从 DMG 复制并启动应用；导入本地书库；打开漫画、PDF 和两种 EPUB 阅读器；翻页、切换章节、关闭并重进；验证图片、样式、进度和 CPU 模型推理"],
+      "expected": ["应用完成初始化；原生依赖不要求本机安装 Homebrew；正文和图片正常显示；阅读进度可恢复；模型加载失败后可重试"],
+      "profiles": ["premerge", "release"],
+      "evidence": ["架构、系统版本和 DMG SHA256", "启动日志和合成书籍的实际阅读结果", "签名及公证状态"],
+      "automatedTests": ["MacWebviewIntegrationTest", "MacResourceUrlMapperTest", "DesktopLocalPdfTest", "DesktopNativeSmoke", "DesktopOnnxSmoke"]
+    },
+    {
+      "id": "EPUB-CHAPTER-01",
+      "title": "从书籍详情进入指定 EPUB 章节",
+      "area": "reader",
+      "issues": [],
+      "mode": "manual",
+      "preconditions": ["最终 debug APK；EPUB 2/3 含嵌套目录与片段定位；分别选择 Komga 和 TTU"],
+      "steps": ["在详情展开目录节点，再选择章节标题；检查目标正文和当前位置；关闭阅读后重进；打开设置与目录，检查主题样例、选中态、Escape/Back、键盘焦点和阅读位置"],
+      "expected": ["展开按钮只展开；章节标题进入对应资源及片段；选择章节本身不提前写入服务端进度，阅读后的保存保持原有规则；设置和目录使用应用材质，正文保留独立主题；选项可读且可操作"],
+      "profiles": ["reader", "premerge", "release"],
+      "evidence": ["章节 href、正文、返回与重进结果", "两种 EPUB 实现的原生画面", "设置和目录的键盘、字号与主题记录"],
+      "automatedTests": ["EpubChapterNavigationTest", "ttu-ebook-reader/tests/reader-settings.test.mjs"]
+    }
+  ]
+}

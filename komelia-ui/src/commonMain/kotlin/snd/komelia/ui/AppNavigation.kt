@@ -1,5 +1,8 @@
 package snd.komelia.ui
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import cafe.adriel.voyager.core.annotation.InternalVoyagerApi
 import cafe.adriel.voyager.core.screen.Screen
 import cafe.adriel.voyager.navigator.Navigator
 import snd.komelia.ui.library.LibraryScreen
@@ -13,6 +16,15 @@ enum class AppDestination {
     SEARCH,
     SETTINGS,
 }
+
+/** Display order is independent of destination ordinals and saved navigation keys. */
+internal val primaryDestinationOrder = listOf(
+    AppDestination.HOME,
+    AppDestination.LIBRARY,
+    AppDestination.LOCAL,
+    AppDestination.SEARCH,
+    AppDestination.SETTINGS,
+)
 
 internal fun interface AppNavigationController {
     fun open(screen: Screen)
@@ -61,6 +73,20 @@ internal fun screenTransitionAction(
 internal fun immersiveScreenSaveableStateKey(screenKey: String): String =
     "immersive-screen:$screenKey"
 
+@OptIn(kotlin.uuid.ExperimentalUuidApi::class)
+internal fun newReaderSessionId(): String = kotlin.uuid.Uuid.random().toString()
+
+@OptIn(InternalVoyagerApi::class)
+@Composable
+internal fun ImmersiveScreen(navigator: Navigator, screen: Screen) {
+    DisposableEffect(navigator, screen) {
+        onDispose {
+            if (navigator.items.none { it.key == screen.key }) navigator.dispose(screen)
+        }
+    }
+    navigator.saveableState(immersiveScreenSaveableStateKey(screen.key), screen) { screen.Content() }
+}
+
 internal fun <T> outermostNavigationTarget(
     current: T,
     parentOf: (T) -> T?,
@@ -73,6 +99,11 @@ internal fun <T> outermostNavigationTarget(
 
 internal fun Navigator.appRootNavigator(): Navigator =
     outermostNavigationTarget(this) { it.parent }
+
+/** Reading leaves every list/detail pane while retaining the selected destination stack. */
+internal fun Navigator.readerHostNavigator(): Navigator =
+    generateSequence(this) { it.parent }.firstOrNull { it.lastItem is AppTab } ?: appRootNavigator()
+
 
 fun destinationSelection(
     current: AppDestination,

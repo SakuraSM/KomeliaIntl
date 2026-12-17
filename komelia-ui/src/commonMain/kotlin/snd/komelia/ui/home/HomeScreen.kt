@@ -9,13 +9,18 @@ import cafe.adriel.voyager.core.model.rememberScreenModel
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import snd.komelia.ui.LoadState
+import snd.komelia.ui.LocalAppNavigationController
+import snd.komelia.ui.library.LibraryScreen
+import snd.komelia.ui.local.LocalContentScreen
 import snd.komelia.ui.LocalKomgaState
 import snd.komelia.ui.LocalOfflineMode
 import snd.komelia.ui.LocalReloadEvents
 import snd.komelia.ui.LocalViewModelFactory
 import snd.komelia.ui.ReloadableScreen
+import snd.komelia.ui.SignalFirstScreenReady
 import snd.komelia.ui.book.bookScreen
 import snd.komelia.ui.common.components.ErrorContent
+import snd.komelia.ui.common.components.LoadingMaxSizeIndicator
 import snd.komelia.ui.platform.ScreenPullToRefreshBox
 import snd.komelia.ui.reader.readerScreen
 import snd.komelia.ui.series.seriesScreen
@@ -26,7 +31,7 @@ class HomeScreen(private val libraryId: KomgaLibraryId? = null) : ReloadableScre
     @Composable
     override fun Content() {
         val viewModelFactory = LocalViewModelFactory.current
-        val isOffline = LocalOfflineMode.current.value
+        val isOffline = LocalOfflineMode.current.collectAsState().value
         val serverUrl = LocalKomgaState.current.serverUrl.value
 
         val vmKey = remember(libraryId, isOffline, serverUrl) {
@@ -39,6 +44,7 @@ class HomeScreen(private val libraryId: KomgaLibraryId? = null) : ReloadableScre
         val vm = rememberScreenModel(vmKey) { viewModelFactory.getHomeViewModel() }
         val navigator = LocalNavigator.currentOrThrow
         val reloadEvents = LocalReloadEvents.current
+        val navigation = LocalAppNavigationController.current
 
         LaunchedEffect(Unit) {
             vm.initialize()
@@ -51,15 +57,25 @@ class HomeScreen(private val libraryId: KomgaLibraryId? = null) : ReloadableScre
         }
 
         ScreenPullToRefreshBox(screenState = vm.state, onRefresh = vm::reload) {
-            when (val state = vm.state.collectAsState().value) {
-                is LoadState.Error -> ErrorContent(
+            val state = vm.state.collectAsState().value
+            val filters = vm.currentFilters.collectAsState().value
+            val recentlyRead = vm.recentlyReadBooks.collectAsState().value
+            val hasSnapshot = filters.isNotEmpty() || recentlyRead.isNotEmpty()
+            val loadingInitialContent = !hasSnapshot && (state == LoadState.Loading || state == LoadState.Uninitialized)
+            when {
+                loadingInitialContent -> LoadingMaxSizeIndicator()
+
+                state is LoadState.Error && !hasSnapshot -> ErrorContent(
                     exception = state.exception,
                     onReload = vm::reload
                 )
 
                 else ->
                     HomeContent(
-                        filters = vm.currentFilters.collectAsState().value,
+                        filters = filters,
+                        recentlyReadBooks = recentlyRead,
+                        isOffline = isOffline,
+                        onBrowse = { navigation.open(if (isOffline) LocalContentScreen() else LibraryScreen()) },
                         activeFilterNumber = vm.activeFilterNumber.collectAsState().value,
                         onFilterChange = vm::onFilterChange,
                         cardWidth = vm.cardWidth.collectAsState().value,
@@ -73,6 +89,9 @@ class HomeScreen(private val libraryId: KomgaLibraryId? = null) : ReloadableScre
                     )
 
             }
+            // Give the first batch a chance to arrive, but make the navigation
+            // and loading indicator available if the server is still responding.
+            SignalFirstScreenReady(waitMillis = if (loadingInitialContent) 700 else 0)
         }
     }
 }

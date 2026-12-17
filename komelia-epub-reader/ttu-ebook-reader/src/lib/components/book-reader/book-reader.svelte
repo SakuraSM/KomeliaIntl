@@ -254,7 +254,12 @@
     The reader is currently blurred due to an external application (e. g. exstatic)
   </div>
 {/if}
-<div bind:this={$containerEl$} class="{pxReader} py-8">
+<div
+    bind:this={$containerEl$}
+    class="{pxReader} py-8"
+    style:padding-top="calc(var(--komelia-safe-top, 0px) + 2rem)"
+    style:padding-bottom="calc(var(--komelia-safe-bottom, 0px) + 2rem)"
+>
   {#if viewMode === ViewMode.Continuous}
     <BookReaderContinuous
         {htmlContent}

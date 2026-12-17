@@ -1,13 +1,13 @@
 package snd.komelia.ui.common.menus.bulk
 
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
-import androidx.compose.material.icons.filled.BookmarkAdd
-import androidx.compose.material.icons.filled.BookmarkRemove
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Extension
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.BookmarkRemove
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -35,6 +35,7 @@ import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 import snd.komelia.AppNotifications
 import snd.komelia.komga.api.KomgaSeriesApi
+import snd.komelia.komga.api.model.KomeliaSeries
 import snd.komelia.offline.tasks.OfflineTaskEmitter
 import snd.komelia.ui.LocalKomfIntegration
 import snd.komelia.ui.LocalKomgaState
@@ -49,12 +50,10 @@ import snd.komelia.ui.dialogs.series.editbulk.SeriesBulkEditDialog
 import snd.komf.api.KomfServerLibraryId
 import snd.komf.api.KomfServerSeriesId
 import snd.komf.client.KomfMetadataClient
-import snd.komga.client.series.KomgaSeries
-
 
 @Composable
 fun SeriesBulkActionsContent(
-    series: List<KomgaSeries>,
+    series: List<KomeliaSeries>,
     compact: Boolean
 ) {
     val state = rememberSeriesBulkActionsState(series)
@@ -138,7 +137,7 @@ fun SeriesBulkActionDialogs(
 
 @Composable
 fun rememberSeriesBulkActionsState(
-    series: List<KomgaSeries>,
+    series: List<KomeliaSeries>,
 ): SeriesBulkActionsState {
     val coroutineScope = rememberCoroutineScope()
     val factory = LocalViewModelFactory.current
@@ -161,7 +160,7 @@ fun rememberSeriesBulkActionsState(
 }
 
 data class SeriesBulkActionsState(
-    val series: List<KomgaSeries>,
+    val series: List<KomeliaSeries>,
     val actions: SeriesBulkActions,
     private val coroutineScope: CoroutineScope,
     private val isOffline: Boolean,
@@ -181,14 +180,14 @@ data class SeriesBulkActionsState(
         add(
             BulkActionButtonData(
                 description = Res.string.series_mark_read,
-                icon = Icons.Default.BookmarkAdd,
+                icon = Icons.Rounded.BookmarkAdd,
                 onClick = { coroutineScope.launch { actions.markAsRead(series) } }
             )
         )
         add(
             BulkActionButtonData(
                 description = Res.string.series_mark_unread,
-                icon = Icons.Default.BookmarkRemove,
+                icon = Icons.Rounded.BookmarkRemove,
                 onClick = { coroutineScope.launch { actions.markAsUnread(series) } }
             )
         )
@@ -196,14 +195,14 @@ data class SeriesBulkActionsState(
             add(
                 BulkActionButtonData(
                     description = Res.string.series_edit,
-                    icon = Icons.Default.Edit,
+                    icon = Icons.Rounded.Edit,
                     onClick = { showEditDialog = true }
                 )
             )
             add(
                 BulkActionButtonData(
                     description = Res.string.series_add_to_collection,
-                    icon = Icons.AutoMirrored.Default.PlaylistAdd,
+                    icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
                     onClick = { showAddToCollectionDialog = true }
                 )
             )
@@ -213,7 +212,7 @@ data class SeriesBulkActionsState(
             add(
                 BulkActionButtonData(
                     description = Res.string.series_download,
-                    icon = Icons.Default.Download,
+                    icon = Icons.Rounded.Download,
                     onClick = { showDownloadDialog = true }
                 )
             )
@@ -223,7 +222,7 @@ data class SeriesBulkActionsState(
             add(
                 BulkActionButtonData(
                     description = Res.string.series_delete_downloaded,
-                    icon = Icons.Default.Delete,
+                    icon = Icons.Rounded.Delete,
                     onClick = { showDeleteDownloadedDialog = true }
                 )
             )
@@ -232,7 +231,7 @@ data class SeriesBulkActionsState(
             add(
                 BulkActionButtonData(
                     description = Res.string.series_auto_identify,
-                    icon = Icons.Default.Extension,
+                    icon = Icons.Rounded.Extension,
                     onClick = { showKomfIdentifyDialog = true }
                 )
             )
@@ -241,12 +240,12 @@ data class SeriesBulkActionsState(
 }
 
 data class SeriesBulkActions(
-    val markAsRead: suspend (List<KomgaSeries>) -> Unit,
-    val markAsUnread: suspend (List<KomgaSeries>) -> Unit,
-    val delete: suspend (List<KomgaSeries>) -> Unit,
-    val download: suspend (List<KomgaSeries>) -> Unit,
-    val deleteDownloaded: suspend (List<KomgaSeries>) -> Unit,
-    val komfIdentify: suspend (List<KomgaSeries>) -> Unit,
+    val markAsRead: suspend (List<KomeliaSeries>) -> Unit,
+    val markAsUnread: suspend (List<KomeliaSeries>) -> Unit,
+    val delete: suspend (List<KomeliaSeries>) -> Unit,
+    val download: suspend (List<KomeliaSeries>) -> Unit,
+    val deleteDownloaded: suspend (List<KomeliaSeries>) -> Unit,
+    val komfIdentify: suspend (List<KomeliaSeries>) -> Unit,
 ) {
 
     constructor(

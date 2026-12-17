@@ -99,10 +99,11 @@ class LibraryViewModel(
     val showToolbar = seriesTabState.isInEditMode.map { !it }
         .stateIn(screenModelScope, SharingStarted.Eagerly, true)
 
-    fun initialize(seriesFilter: SeriesScreenFilter? = null) {
+    fun initialize(seriesFilter: SeriesScreenFilter? = null, initialTab: LibraryTab = SERIES) {
         if (state.value !is Uninitialized) return
 
-        if (seriesFilter != null) toBrowseTab()
+        currentTab = if (seriesFilter == null) initialTab else SERIES
+        mutableState.value = Loading
 
         screenModelScope.launch { loadItemCounts() }
         startKomgaEventListener()
@@ -136,8 +137,6 @@ class LibraryViewModel(
             collectionsCount = collectionApi.getAll(libraryIds = libraryIds, pageRequest = pageRequest).totalElements
             readListsCount = readListsApi.getAll(libraryIds = libraryIds, pageRequest = pageRequest).totalElements
 
-            if (collectionsCount == 0 && currentTab == COLLECTIONS) currentTab = SERIES
-            if (readListsCount == 0 && currentTab == READ_LISTS) currentTab = SERIES
             mutableState.value = Success(Unit)
         }.onFailure { mutableState.value = Error(it) }
     }

@@ -1,7 +1,6 @@
 package snd.komelia.ui.reader.image.settings
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -18,17 +17,20 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.Help
-import androidx.compose.material.icons.automirrored.filled.MenuBook
-import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.Book
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Help
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.rounded.ArrowDropDown
+import androidx.compose.material.icons.rounded.Book
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -36,6 +38,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -66,6 +69,7 @@ import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.reader_pages_in
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.reader_type
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.reader_zoom
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.settings_image_onnxruntime
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import org.jetbrains.compose.resources.stringResource
 import snd.komelia.image.ReduceKernel
@@ -81,12 +85,16 @@ import snd.komelia.settings.model.ReaderType.CONTINUOUS
 import snd.komelia.settings.model.ReaderType.PAGED
 import snd.komelia.settings.model.ReaderType.PANELS
 import snd.komelia.ui.LocalPlatform
+import snd.komelia.ui.LocalMacOS
 import snd.komelia.ui.common.components.DropdownChoiceMenu
 import snd.komelia.ui.common.components.LabeledEntry
 import snd.komelia.ui.common.components.NumberFieldWithIncrements
 import snd.komelia.ui.common.components.SwitchWithLabel
+import snd.komelia.ui.common.components.KomeliaChromeContent
+import snd.komelia.ui.common.components.komeliaChrome
 import snd.komelia.ui.platform.PlatformType
 import snd.komelia.ui.platform.cursorForHand
+import snd.komelia.ui.reader.image.PageShareAction
 import snd.komelia.ui.reader.image.continuous.ContinuousReaderState
 import snd.komelia.ui.reader.image.paged.PagedReaderState
 import snd.komelia.ui.reader.image.panels.PanelsReaderState
@@ -97,7 +105,6 @@ import snd.komelia.ui.settings.imagereader.onnxruntime.UpscaleModeSelector
 import snd.komelia.ui.settings.imagereader.onnxruntime.isOnnxRuntimeInstalled
 import snd.komelia.ui.strings.AppStrings
 import snd.komelia.ui.strings.stringLabels
-import kotlin.math.roundToInt
 
 @Composable
 fun SettingsSideMenuOverlay(
@@ -139,16 +146,32 @@ fun SettingsSideMenuOverlay(
 
     onBackPress: () -> Unit,
     onShowHelpMenu: () -> Unit,
-) {
+    onSettingsDialogVisibilityChange: (Boolean) -> Unit = {},
+    pageShareAction: PageShareAction? = null,
+    modeHintPreference: snd.komelia.ui.settings.imagereader.ReaderModeHintPreference? = null,
+    volumeKeys: Boolean = false,
+    onVolumeKeysChange: ((Boolean) -> Unit)? = null,
+    immersionContent: (@Composable () -> Unit)? = null,
+) = KomeliaChromeContent {
+    val mac = LocalMacOS.current
+    var showMacSettings by remember { mutableStateOf(false) }
+    if (mac) DisposableEffect(Unit) {
+        onDispose { onSettingsDialogVisibilityChange(false) }
+    }
     Column(modifier = Modifier.fillMaxSize()) {
-        Spacer(
+        if (mac) ImageReaderToolbar(book, onBackPress, onSettingsClick = {
+            showMacSettings = !showMacSettings
+            onSettingsDialogVisibilityChange(showMacSettings)
+        }, pageShareAction = pageShareAction) else Spacer(
             Modifier.fillMaxWidth()
-                .background(MaterialTheme.colorScheme.surfaceVariant)
-                .windowInsetsPadding(WindowInsets.statusBars)
+                .komeliaChrome(RoundedCornerShape(0.dp), MaterialTheme.colorScheme.surface)
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
         )
-        Column(
+        if (!mac || showMacSettings) Column(
             modifier = Modifier
-                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+                .padding(start = 12.dp, end = 12.dp, bottom = 12.dp)
+                .komeliaChrome(RoundedCornerShape(24.dp), MaterialTheme.colorScheme.surface)
                 .width(350.dp)
                 .padding(horizontal = 10.dp)
                 .imePadding()
@@ -162,16 +185,18 @@ fun SettingsSideMenuOverlay(
                     onClick = { onBackPress() },
                     modifier = Modifier.pointerHoverIcon(PointerIcon.Hand)
                 ) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, null)
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, null)
                     Spacer(Modifier.width(3.dp))
                     Text(stringResource(Res.string.reader_close_book))
                 }
                 Spacer(Modifier.weight(1f))
-                IconButton(onClick = { onShowHelpMenu() }) { Icon(Icons.AutoMirrored.Default.Help, null) }
+                pageShareAction?.let { PageShareButton(it) }
+                IconButton(onClick = { onShowHelpMenu() }) { Icon(Icons.AutoMirrored.Rounded.Help, null) }
             }
             if (book != null) {
                 BookTitles(book)
             }
+            ReaderHintControls(modeHintPreference, volumeKeys, onVolumeKeysChange)
 
             HorizontalDivider(modifier = Modifier.padding(top = 10.dp))
             val zoomPercentage = remember(zoom) { (zoom * 100).roundToInt() }
@@ -198,6 +223,10 @@ fun SettingsSideMenuOverlay(
                                 readingDirection = panelsReaderState.readingDirection.collectAsState().value,
                                 onReadingDirectionChange = panelsReaderState::onReadingDirectionChange
                             )
+                            PanelPrerenderSettings(
+                                panelsReaderState.prerenderCount.collectAsState().value,
+                                panelsReaderState::onPrerenderCountChange,
+                            )
                         }
                     }
 
@@ -216,7 +245,7 @@ fun SettingsSideMenuOverlay(
                 Text(stringResource(Res.string.reader_image_settings))
                 Spacer(Modifier.weight(1f))
                 Icon(
-                    Icons.Filled.ArrowDropDown,
+                    Icons.Rounded.ArrowDropDown,
                     null,
                     Modifier.rotate(if (showImageSettings) 180f else 0f)
                 )
@@ -267,7 +296,7 @@ fun SettingsSideMenuOverlay(
                     Text(stringResource(Res.string.settings_image_onnxruntime))
                     Spacer(Modifier.weight(1f))
                     Icon(
-                        Icons.Filled.ArrowDropDown,
+                        Icons.Rounded.ArrowDropDown,
                         null,
                         Modifier.rotate(if (showOnnxRuntimeSettings) 180f else 0f)
                     )
@@ -326,7 +355,7 @@ fun SettingsSideMenuOverlay(
                         Text(stringResource(Res.string.reader_pages_info))
                         Spacer(Modifier.weight(1f))
                         Icon(
-                            Icons.Filled.ArrowDropDown,
+                            Icons.Rounded.ArrowDropDown,
                             null,
                             Modifier.rotate(if (showPagesInfo) 180f else 0f)
                         )
@@ -342,12 +371,16 @@ fun SettingsSideMenuOverlay(
                 }
             }
 
+            immersionContent?.let { content ->
+                HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                content()
+            }
+
             Spacer(Modifier.padding(bottom = 60.dp).navigationBarsPadding())
         }
     }
 
 }
-
 
 @Composable
 private fun ColumnScope.ContinuousReaderSettingsContent(state: ContinuousReaderState) {
@@ -487,7 +520,7 @@ private fun BookTitles(book: KomeliaBook) {
         if (!book.oneshot) {
             Row(verticalAlignment = Alignment.Top) {
                 Icon(
-                    imageVector = Icons.AutoMirrored.Default.MenuBook,
+                    imageVector = Icons.AutoMirrored.Rounded.MenuBook,
                     contentDescription = null,
                     modifier = Modifier.size(35.dp).padding(end = 10.dp)
                 )
@@ -501,7 +534,7 @@ private fun BookTitles(book: KomeliaBook) {
 
         Row(verticalAlignment = Alignment.Top) {
             Icon(
-                imageVector = Icons.Default.Book,
+                imageVector = Icons.Rounded.Book,
                 contentDescription = null,
                 modifier = Modifier.size(35.dp).padding(end = 10.dp)
             )
@@ -554,7 +587,6 @@ private fun SamplingModeSettings(
                 inputFieldColor = MaterialTheme.colorScheme.surfaceVariant
             )
         }
-
 
         val platform = LocalPlatform.current
         if (platform != PlatformType.WEB_KOMF) {

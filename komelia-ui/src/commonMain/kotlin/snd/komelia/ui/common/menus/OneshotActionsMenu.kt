@@ -4,10 +4,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
-import androidx.compose.material3.DropdownMenu
+import snd.komelia.ui.common.components.KomeliaDropdownMenu as DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import snd.komelia.ui.dialogs.oneshot.OneshotEditDialog
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.book_edit
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -18,6 +20,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.Res
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.book_add_to_readlist
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.book_read_button
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.book_read_button_incognito
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.book_analyze
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.book_delete_confirm_body
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.book_delete_confirm_title
@@ -31,6 +35,7 @@ import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.series_reset_me
 import org.jetbrains.compose.resources.stringResource
 import snd.komelia.komga.api.model.KomeliaBook
 import snd.komelia.offline.local.isLocalLibrary
+import snd.komelia.komga.api.model.KomeliaSeries
 import snd.komelia.ui.LocalKomfIntegration
 import snd.komelia.ui.LocalKomgaState
 import snd.komelia.ui.LocalOfflineMode
@@ -39,18 +44,21 @@ import snd.komelia.ui.dialogs.collectionadd.AddToCollectionDialog
 import snd.komelia.ui.dialogs.komf.identify.KomfIdentifyDialog
 import snd.komelia.ui.dialogs.komf.reset.KomfResetSeriesMetadataDialog
 import snd.komelia.ui.dialogs.readlistadd.AddToReadListDialog
-import snd.komga.client.series.KomgaSeries
 
 @Composable
 fun OneshotActionsMenu(
-    series: KomgaSeries,
+    series: KomeliaSeries,
     book: KomeliaBook,
     actions: BookMenuActions,
     expanded: Boolean,
     onDismissRequest: () -> Unit,
+    onReadClick: ((Boolean) -> Unit)? = null,
 ) {
     val isAdmin = LocalKomgaState.current.authenticatedUser.collectAsState().value?.roleAdmin() ?: true
     val isOffline = LocalOfflineMode.current.collectAsState().value
+    var showEditDialog by remember { mutableStateOf(false) }
+    if (showEditDialog) OneshotEditDialog(seriesId = series.id, series = series, book = book,
+        onDismissRequest = { showEditDialog = false })
     var showDeleteDownloadedDialog by remember { mutableStateOf(false) }
     if (showDeleteDownloadedDialog) {
         ConfirmationDialog(
@@ -119,7 +127,16 @@ fun OneshotActionsMenu(
         expanded = showDropdown.value,
         onDismissRequest = onDismissRequest
     ) {
+        if (onReadClick != null) {
+            DropdownMenuItem(text = { Text(stringResource(Res.string.book_read_button)) },
+                onClick = { onDismissRequest(); onReadClick(true) })
+            DropdownMenuItem(text = { Text(stringResource(Res.string.book_read_button_incognito)) },
+                onClick = { onDismissRequest(); onReadClick(false) })
+        }
         if (isAdmin && !isOffline) {
+            DropdownMenuItem(text = { Text(stringResource(Res.string.book_edit)) },
+                onClick = { showEditDialog = true; onDismissRequest() })
+
             DropdownMenuItem(
                 text = { Text(stringResource(Res.string.book_analyze)) },
                 onClick = {

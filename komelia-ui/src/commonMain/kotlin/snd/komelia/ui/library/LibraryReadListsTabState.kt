@@ -46,11 +46,13 @@ class LibraryReadListsTabState(
     var pageSize by mutableStateOf(50)
         private set
 
+    private var requestedPage = 1
     private val reloadEventsEnabled = MutableStateFlow(true)
     private val readListsReloadJobsFlow = MutableSharedFlow<Unit>(1, 0, BufferOverflow.DROP_OLDEST)
 
     fun initialize() {
         if (state.value !is Uninitialized) return
+        mutableState.value = LoadState.Loading
         screenModelScope.launch { loadReadLists(1) }
         startKomgaEventListener()
 
@@ -63,6 +65,12 @@ class LibraryReadListsTabState(
 
     fun reload() {
         screenModelScope.launch { loadReadLists(1) }
+    }
+
+    fun retry() {
+        if (state.value !is LoadState.Error) return
+        mutableState.value = LoadState.Loading
+        screenModelScope.launch { loadReadLists(requestedPage) }
     }
 
     fun onReadListDelete(readListId: KomgaReadListId) {
@@ -81,6 +89,7 @@ class LibraryReadListsTabState(
     }
 
     private suspend fun loadReadLists(page: Int) {
+        requestedPage = page
         appNotifications.runCatchingToNotifications {
 
             if (totalReadLists > pageSize) mutableState.value = Loading

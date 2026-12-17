@@ -26,6 +26,7 @@
     map,
     skip,
     Subject,
+    type Subscription,
     switchMap,
     take,
     takeUntil,
@@ -34,11 +35,14 @@
   import Fa from 'svelte-fa';
   import {swipe, type SwipePointerEventDetail} from 'svelte-gestures';
   import type {BookmarkManager, PageManager} from '../types';
+  import {getParagraphNodes} from '../get-paragraph-nodes';
   import {BookmarkManagerPaginated} from './bookmark-manager-paginated';
   import {PageManagerPaginated} from './page-manager-paginated';
   import {SectionCharacterStatsCalculator} from './section-character-stats-calculator';
   import {createEventDispatcher, onDestroy, onMount} from 'svelte';
   import type {Font} from "$lib/data/fonts";
+  import {immersionState$} from '$lib/data/immersion';
+  import {getStudyNavigationSuppressUntil, shouldBlockReaderNavigation} from '../../../../../../shared/annotation-utils.mjs';
 
   export let htmlContent: string;
 
@@ -137,6 +141,40 @@
   let fontLoadingAdded = false;
 
   let currentSectionId = '';
+  let dragOffsetX = 0;
+  let isDraggingHorizontally = false;
+  let flipOffsetX = 0;
+  let flipOpacity = 1;
+  let flipAnimateTransition = false;
+  let touchStartX = 0;
+  let touchStartY = 0;
+  let touchAxisLock: 'h' | 'v' | null = null;
+  let activeTouchId: number | null = null;
+  let lastAnimatedDirection: 1 | -1 = 1;
+  let prevScrollPositionForAnim = 0;
+  let flipRafId: number | undefined;
+  let flipClearTimer: number | undefined;
+  let hadSelectionAtTouchStart = false;
+  let selectionResetTimer: number | undefined;
+
+  function isStudyNavigationBlocked(target?: EventTarget | null): boolean {
+    const isBlockedTarget = target instanceof Element && Boolean(
+      target.closest('[data-komelia-study-ui], [data-komelia-chrome], [data-komelia-popup], [role="toolbar"], [role="dialog"], [role="menu"]')
+    );
+    return shouldBlockReaderNavigation({
+      studyUiOpen: document.documentElement.dataset.komeliaStudyActive === 'true',
+      hasSelection: Boolean(window.getSelection()?.toString().trim()),
+      hadSelectionAtGestureStart: hadSelectionAtTouchStart,
+      isStudyTarget: isBlockedTarget,
+      suppressUntil: getStudyNavigationSuppressUntil(),
+    });
+  }
+
+  function prefersReducedMotion(): boolean {
+    return typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  }
 
   const width$ = new Subject<number>();
 
@@ -159,6 +197,7 @@
   const gap = 40;
 
   const destroy$ = new Subject<void>();
+  let pendingChapterNavigation: Subscription | undefined;
 
   $: bookmarkData.then((data) => {
     useExploredCharCount = false;
@@ -242,7 +281,19 @@
   $: updateAfterCustomReadingPointUpdate(customReadingPointRange);
 
   /** Experimental Code - May be removed any time without warning */
-  onMount(() => document.addEventListener('ttu-action', handleAction, false));
+  onMount(() => {
+    document.addEventListener('ttu-action', handleAction, false);
+    pageChange$.pipe(takeUntil(destroy$)).subscribe((isUser) => {
+      const currentPos = virtualScrollPos$.getValue();
+      if (currentPos !== prevScrollPositionForAnim) {
+        lastAnimatedDirection = currentPos > prevScrollPositionForAnim ? 1 : -1;
+        prevScrollPositionForAnim = currentPos;
+      }
+      if (isUser && $immersionState$.pageTurnAnimation && !prefersReducedMotion()) {
+        triggerPageTurnAnimation(lastAnimatedDirection);
+      }
+    });
+  });
 
   async function handleAction({detail}: any) {
     if (!detail.type || !calculator || !concretePageManager) {
@@ -319,7 +370,86 @@
 
   /** Experimental Code - May be removed any time without warning */
 
+  function onTouchStart(ev: TouchEvent) {
+    if (selectionResetTimer !== undefined) {
+      window.clearTimeout(selectionResetTimer);
+      selectionResetTimer = undefined;
+    }
+    hadSelectionAtTouchStart = Boolean(window.getSelection()?.toString().trim());
+    if ($skipKeyDownListener$ || isStudyNavigationBlocked(ev.target)) {
+      activeTouchId = null;
+      return;
+    }
+    if (!$immersionState$.pageTurnAnimation || prefersReducedMotion()) return;
+    if (ev.touches.length !== 1) return;
+    const touch = ev.touches[0];
+    activeTouchId = touch.identifier;
+    touchStartX = touch.clientX;
+    touchStartY = touch.clientY;
+    touchAxisLock = null;
+    isDraggingHorizontally = false;
+    dragOffsetX = 0;
+  }
+
+  function onTouchMove(ev: TouchEvent) {
+    if (activeTouchId === null) return;
+    if (isStudyNavigationBlocked(ev.target)) {
+      activeTouchId = null;
+      touchAxisLock = null;
+      isDraggingHorizontally = false;
+      dragOffsetX = 0;
+      return;
+    }
+    const touch = Array.from(ev.touches).find((t) => t.identifier === activeTouchId);
+    if (!touch) return;
+    const dx = touch.clientX - touchStartX;
+    const dy = touch.clientY - touchStartY;
+    if (!touchAxisLock) {
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      touchAxisLock = Math.abs(dx) > Math.abs(dy) * 1.15 ? 'h' : 'v';
+    }
+    if (touchAxisLock === 'h') {
+      isDraggingHorizontally = true;
+      const damped = dx * 0.28;
+      dragOffsetX = Math.max(-42, Math.min(42, damped));
+    }
+  }
+
+  function resetTouchDrag() {
+    activeTouchId = null;
+    touchAxisLock = null;
+    isDraggingHorizontally = false;
+    dragOffsetX = 0;
+    if (selectionResetTimer !== undefined) window.clearTimeout(selectionResetTimer);
+    selectionResetTimer = window.setTimeout(() => {
+      hadSelectionAtTouchStart = false;
+      selectionResetTimer = undefined;
+    }, 0);
+  }
+
+  function triggerPageTurnAnimation(direction: 1 | -1) {
+    if (flipRafId !== undefined) cancelAnimationFrame(flipRafId);
+    if (flipClearTimer !== undefined) window.clearTimeout(flipClearTimer);
+    const signedOffset = (verticalMode ? -direction : direction) * 18;
+    flipAnimateTransition = false;
+    flipOffsetX = signedOffset;
+    flipOpacity = 0.9;
+    flipRafId = requestAnimationFrame(() => {
+      flipRafId = requestAnimationFrame(() => {
+        flipAnimateTransition = true;
+        flipOffsetX = 0;
+        flipOpacity = 1;
+        flipClearTimer = window.setTimeout(() => {
+          flipAnimateTransition = false;
+        }, 220);
+      });
+    });
+  }
+
   onDestroy(() => {
+    if (flipRafId !== undefined) cancelAnimationFrame(flipRafId);
+    if (flipClearTimer !== undefined) window.clearTimeout(flipClearTimer);
+    if (selectionResetTimer !== undefined) window.clearTimeout(selectionResetTimer);
     document.removeEventListener('ttu-action', handleAction, false);
 
     document.body.classList.remove(cssClassOverflowHidden);
@@ -414,7 +544,7 @@
 
   fromEvent<WheelEvent>(document.body, 'wheel', {passive: true})
     .pipe(
-      filter(() => !$disableWheelNavigation$ && !$skipKeyDownListener$),
+      filter((ev) => !$disableWheelNavigation$ && !$skipKeyDownListener$ && !isStudyNavigationBlocked(ev.target)),
       throttleTime(50),
       takeUntil(destroy$)
     )
@@ -585,10 +715,11 @@
   }
 
   function onSwipe(ev: CustomEvent<SwipePointerEventDetail>) {
-    if (!concretePageManager || $skipKeyDownListener$) return;
+    if (!concretePageManager || $skipKeyDownListener$ || isStudyNavigationBlocked(ev.target)) return;
     if (ev.detail.direction !== 'left' && ev.detail.direction !== 'right') return;
     const swipeLeft = ev.detail.direction === 'left';
     const nextPage = verticalMode ? !swipeLeft : swipeLeft;
+    lastAnimatedDirection = nextPage ? 1 : -1;
     concretePageManager.flipPage(nextPage ? 1 : -1);
   }
 
@@ -596,6 +727,8 @@
     if (
       !concretePageManager ||
       $skipKeyDownListener$ ||
+      isStudyNavigationBlocked(ev.target) ||
+      (ev.target instanceof HTMLElement && (ev.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(ev.target.tagName))) ||
       ev.altKey ||
       ev.ctrlKey ||
       ev.shiftKey ||
@@ -620,19 +753,62 @@
     }
   }
 
-  nextChapter$.pipe(takeUntil(destroy$)).subscribe((chapterId) => {
-    const normalizedChapterId = chapterId.split('#')[0];
-    const nextSectionIndex = sections.findIndex(
-      (section) => section.id === chapterId ||
-        section.id === normalizedChapterId ||
-        section.querySelector(`[id="${chapterId}"]`) ||
-        section.querySelector(`[id="${normalizedChapterId}"]`)
-    );
+  function findElementById(root: Element | undefined, id: string): Element | undefined {
+    if (!root || !id) return undefined;
+    if (root.id === id) return root;
+    return Array.from(root.querySelectorAll('[id]')).find(element => element.id === id);
+  }
 
-    if (nextSectionIndex > -1) {
-      sectionIndex$.next(nextSectionIndex);
-      concretePageManager?.scrollTo(0, true);
+  function decodeAnchorId(value: string): string {
+    try { return decodeURIComponent(value); } catch { return value; }
+  }
+
+  nextChapter$.pipe(takeUntil(destroy$)).subscribe((chapterId) => {
+    pendingChapterNavigation?.unsubscribe();
+    const resource = chapterId.split('#')[0];
+    let anchorId = chapterId.includes('#') ? decodeAnchorId(chapterId.slice(resource.length + 1)) : '';
+    let nextSectionIndex = sections.findIndex(section => section.id === resource);
+    if (nextSectionIndex < 0 && !anchorId) {
+      anchorId = decodeAnchorId(chapterId);
+      nextSectionIndex = sections.findIndex(section => !!findElementById(section, anchorId));
     }
+    if (nextSectionIndex < 0 || !concretePageManager) return;
+
+    const section = sections[nextSectionIndex];
+    const sourceAnchor = findElementById(section, anchorId);
+    if (!sourceAnchor || sourceAnchor === section) {
+      if (sectionIndex$.getValue() !== nextSectionIndex) sectionIndex$.next(nextSectionIndex);
+      concretePageManager.scrollTo(0, true);
+      return;
+    }
+
+    const navigateToAnchor = (readyCalculator: SectionCharacterStatsCalculator) => {
+      const anchor = findElementById(contentEl, anchorId);
+      if (!anchor || !contentEl || !concretePageManager) return;
+      const textNodes = getParagraphNodes(contentEl);
+      const targetNode = textNodes.find(node => node === anchor ||
+        !!(anchor.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING)) ?? textNodes[textNodes.length - 1];
+      if (!targetNode) {
+        concretePageManager.scrollTo(0, true);
+        return;
+      }
+      const range = document.createRange();
+      range.selectNode(targetNode);
+      const characterCount = readyCalculator.calcExploredCharCount(range);
+      const position = readyCalculator.getScrollPosByCharCount(characterCount);
+      if (position >= 0) concretePageManager.scrollTo(position, true);
+    };
+
+    if (sectionIndex$.getValue() === nextSectionIndex && calculator && findElementById(contentEl, anchorId)) {
+      navigateToAnchor(calculator);
+      return;
+    }
+    pendingChapterNavigation = sectionReady$.pipe(
+      filter(() => sectionIndex$.getValue() === nextSectionIndex && !!findElementById(contentEl, anchorId)),
+      take(1),
+      takeUntil(destroy$),
+    ).subscribe(navigateToAnchor);
+    if (sectionIndex$.getValue() !== nextSectionIndex) sectionIndex$.next(nextSectionIndex);
   });
 </script>
 
@@ -676,6 +852,13 @@
     class:book-content--furigana-style-toggle={furiganaStyle === FuriganaStyle.Toggle}
     class:book-content--furigana-style-full={furiganaStyle === FuriganaStyle.Full}
     class="book-content m-auto"
+    style:transform={isDraggingHorizontally ? `translate3d(${dragOffsetX}px, 0, 0)` : flipOffsetX !== 0 ? `translate3d(${flipOffsetX}px, 0, 0)` : 'translate3d(0, 0, 0)'}
+    style:opacity={flipOpacity}
+    style:transition={isDraggingHorizontally ? 'none' : flipAnimateTransition ? 'transform 190ms cubic-bezier(0.22, 1, 0.36, 1), opacity 190ms ease-out' : 'transform 160ms ease-out'}
+    on:touchstart|passive={onTouchStart}
+    on:touchmove|passive={onTouchMove}
+    on:touchend|passive={resetTouchDrag}
+    on:touchcancel|passive={resetTouchDrag}
     use:swipe={{ timeframe: 500, minSwipeDistance: $swipeThreshold$, touchAction: 'pan-y' }}
     on:swipe={onSwipe}
 >

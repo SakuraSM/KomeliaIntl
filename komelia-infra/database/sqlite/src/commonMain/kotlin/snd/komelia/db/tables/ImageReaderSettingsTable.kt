@@ -1,16 +1,23 @@
 package snd.komelia.db.tables
 
 import org.jetbrains.exposed.v1.core.Table
+import org.jetbrains.exposed.v1.json.json
+import snd.komelia.color.DefaultColorCorrection
+import snd.komelia.db.JsonDbDefault
 
 object ImageReaderSettingsTable : Table("ImageReaderSettings") {
     val bookId = text("book_id")
+    val defaultColorCorrection = json<DefaultColorCorrection>("default_color_correction", JsonDbDefault).nullable()
 
     val readerType = text("reader_type")
+    val readerModeHintsEnabled = bool("reader_mode_hints_enabled")
+    val lastReaderModeHintSignature = text("last_reader_mode_hint_signature").nullable()
     val stretchToFit = bool("stretch_to_fit")
 
     val pagedScaleType = text("paged_scale_type")
     val pagedReadingDirection = text("paged_reading_direction")
     val pagedPageLayout = text("paged_page_layout")
+    val panelPrerenderCount = integer("panel_prerender_count")
 
     val continuousReadingDirection = text("continuous_reading_direction")
     val continuousPadding = float("continuous_padding")

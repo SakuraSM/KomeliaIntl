@@ -5,11 +5,11 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -38,9 +38,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.Res
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.local_source
@@ -48,12 +50,13 @@ import org.jetbrains.compose.resources.stringResource
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.ReorderableLazyGridState
 import snd.komelia.ui.LocalPlatform
+import snd.komelia.ui.ReadingDesign
 import snd.komelia.ui.common.components.OutlinedText
 import snd.komelia.ui.platform.PlatformType
 import snd.komelia.ui.platform.WindowSizeClass
 import snd.komelia.ui.platform.cursorForHand
 
-const val defaultCardWidth = 240
+const val defaultCardWidth = snd.komelia.settings.model.DEFAULT_MOBILE_CARD_WIDTH
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -62,19 +65,25 @@ fun ItemCard(
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLowest,
     onClick: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
+    coverWidth: Dp? = null,
+    coverAspectRatio: Float = 2f / 3f,
+    isHighlighted: Boolean = false,
     image: @Composable () -> Unit,
     content: @Composable ColumnScope.() -> Unit = {},
 ) {
-    Card(
-        shape = MaterialTheme.shapes.medium,
+    Column(
         modifier = modifier
             .combinedClickable(onClick = onClick ?: {}, onLongClick = onLongClick)
             .then(if (onClick != null || onLongClick != null) Modifier.cursorForHand() else Modifier),
-        colors = CardDefaults.cardColors(containerColor = containerColor),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
     ) {
-        Box(modifier = Modifier.aspectRatio(0.703f)) { image() }
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+            Box((if (coverWidth == null) Modifier.fillMaxWidth() else Modifier.widthIn(max = coverWidth).fillMaxWidth()).aspectRatio(coverAspectRatio)
+                .clip(ReadingDesign.coverShape)
+                .background(containerColor)
+                .border(if (isHighlighted) 2.dp else 0.5.dp,
+                    if (isHighlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                    ReadingDesign.coverShape)) { image() }
+        }
         content()
     }
 }
@@ -168,13 +177,13 @@ fun CoverCardCaption(
 ) {
     val platform = LocalPlatform.current
     val isMobile = platform == PlatformType.MOBILE
-    val captionHeight = coverCaptionHeight(variant, platform)
+    val captionHeight = coverCaptionHeight(variant, platform) * LocalDensity.current.fontScale.coerceAtLeast(1f)
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(captionHeight)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
-        contentAlignment = Alignment.CenterStart,
+            .padding(horizontal = 1.dp, vertical = 6.dp),
+        contentAlignment = Alignment.TopStart,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
@@ -272,7 +281,6 @@ fun CardGradientOverlay() {
 @Composable
 fun overlayBorderModifier() =
     Modifier.border(BorderStroke(3.dp, MaterialTheme.colorScheme.primary), MaterialTheme.shapes.medium)
-
 
 @Composable
 fun CardOutlinedText(

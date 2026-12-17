@@ -1,6 +1,7 @@
 import org.apache.commons.io.IOUtils
 import org.apache.tools.ant.taskdefs.condition.Os
 import org.gradle.api.file.DuplicatesStrategy.EXCLUDE
+import org.gradle.api.attributes.Usage
 import java.io.FileOutputStream
 import java.util.zip.GZIPOutputStream
 
@@ -15,6 +16,42 @@ plugins {
     alias(libs.plugins.jetbrainsCompose) apply false
     alias(libs.plugins.compose.compiler) apply false
     alias(libs.plugins.parcelize) apply false
+}
+
+// Keep the Web semantics fix scoped to Wasm; native targets retain the upstream 1.12.1 stack.
+// Remove this override once a stable shared version includes CMP-9368 / CMP-10623.
+val composeWebVersion = libs.versions.compose.web.get()
+val skikoWebVersion = libs.versions.skiko.web.get()
+val composeWebGroups = setOf(
+    "org.jetbrains.compose.animation",
+    "org.jetbrains.compose.foundation",
+    "org.jetbrains.compose.runtime",
+    "org.jetbrains.compose.ui",
+    "org.jetbrains.compose.components",
+)
+subprojects {
+    configurations.configureEach {
+        if (name.startsWith("wasmJs", ignoreCase = true)) {
+            resolutionStrategy.eachDependency {
+                val isMaterial = requested.group == "org.jetbrains.compose.material" &&
+                    !requested.name.startsWith("material-icons")
+                if (requested.group in composeWebGroups || isMaterial) {
+                    useVersion(composeWebVersion)
+                    because("Restore the main Web accessibility tree after popup and dialog dismissal (CMP-9368)")
+                } else if (requested.group == "org.jetbrains.skiko") {
+                    useVersion(skikoWebVersion)
+                    because("Keep Wasm bindings and the Skiko JavaScript runtime at the same version")
+                }
+            }
+        } else if (name == "COMPOSE_SKIKO_JS_WASM_RUNTIME" &&
+            project.configurations.findByName("wasmJsRuntimeClasspath") != null
+        ) {
+            // Skiko 0.153 publishes this as a variant of skiko-wasm-js, replacing the old
+            // skiko-js-wasm-runtime module requested by the 1.12 Compose Gradle plugin.
+            attributes.attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage::class.java, "skiko-runtime"))
+            dependencies.add(project.dependencies.create("org.jetbrains.skiko:skiko-wasm-js:$skikoWebVersion"))
+        }
+    }
 }
 
 val linuxBuildDir = "$projectDir/cmake/build"
@@ -138,6 +175,9 @@ val windowsLibs = setOf(
 interface Injected {
     @get:Inject
     val objectFactory: ObjectFactory
+
+    @get:Inject
+    val fs: FileSystemOperations
 }
 
 tasks.register<Sync>("linux-x86_64_copyJniLibs") {
@@ -246,6 +286,7 @@ tasks.register<Exec>("komgaNpmInstall") {
     workingDir(epubReaderKomga)
     inputs.file("$epubReaderKomga/package.json")
     outputs.dir("$epubReaderKomga/node_modules")
+    environment("NPM_CONFIG_ALLOW_GIT", "all")
     commandLine(
         if (Os.isFamily(Os.FAMILY_WINDOWS)) {
             "npm.cmd"
@@ -261,6 +302,7 @@ tasks.register<Exec>("komgaNpmBuild") {
     dependsOn("komgaNpmInstall")
     workingDir(epubReaderKomga)
     inputs.dir(epubReaderKomga)
+    inputs.dir("$epubReader/shared")
     outputs.dir("$epubReaderKomga/dist")
     commandLine(
         if (Os.isFamily(Os.FAMILY_WINDOWS)) {
@@ -293,6 +335,7 @@ tasks.register<Exec>("ttsuNpmBuild") {
     dependsOn("ttsuNpmInstall")
     workingDir(epubReaderTtsu)
     inputs.dir(epubReaderTtsu)
+    inputs.dir("$epubReader/shared")
     outputs.dir("$epubReaderTtsu/dist")
     commandLine(
         if (Os.isFamily(Os.FAMILY_WINDOWS)) {
@@ -370,7 +413,19 @@ tasks.register("komeliaBuildNonJvmDependencies") {
 val releaseVersionCheck = tasks.register<Exec>("releaseVersionCheck") {
     description = "verify all release version declarations are synchronized"
     group = "verification"
-    commandLine("bash", "$rootDir/scripts/check-release-version.sh")
+    val configuredBash = providers.gradleProperty("komelia.bashExecutable").orNull
+    val bash = configuredBash ?: if (Os.isFamily(Os.FAMILY_WINDOWS)) {
+        // Windows' System32/bash.exe starts WSL, which cannot run this Windows checkout.
+        val gitBash = listOfNotNull(
+            providers.environmentVariable("ProgramFiles").orNull,
+            providers.environmentVariable("ProgramFiles(x86)").orNull,
+            providers.environmentVariable("LOCALAPPDATA").orNull?.let { "$it/Programs" },
+        ).map { File(it, "Git/bin/bash.exe") }.firstOrNull { it.isFile }
+        requireNotNull(gitBash) {
+            "Install Git for Windows or set -Pkomelia.bashExecutable to its bash.exe path."
+        }.absolutePath
+    } else "bash"
+    commandLine(bash, rootProject.file("scripts/check-release-version.sh").invariantSeparatorsPath)
 }
 
 tasks.register("desktopRun") {
@@ -543,11 +598,15 @@ tasks.register<DefaultTask>("komfWebUI") {
             injected.objectFactory.fileTree().from(appInput).matching {
                 include("*.wasm")
                 include("*.js")
-                include("*.html")
                 include("*.css")
             },
             output
         )
+        injected.fs.copy {
+            from(appInput)
+            into(output)
+            include("index.html")
+        }
         gzipFiles(
             injected.objectFactory.fileTree().from(webWorkerInput).matching {
                 include("*.wasm")
@@ -561,6 +620,10 @@ tasks.register<DefaultTask>("komfWebUI") {
                 include("*.html")
             },
             "$output/composeResources/io.github.snd_r.komelia.ui.komelia_ui.generated.resources/files"
+        )
+        gzipFiles(
+            injected.objectFactory.fileTree().from("$appResourcesInput/drawable"),
+            "$output/composeResources/io.github.snd_r.komelia.ui.komelia_ui.generated.resources/drawable"
         )
         File(appResourcesInput).listFiles()
             ?.filter { it.isDirectory && it.name.startsWith("values") }

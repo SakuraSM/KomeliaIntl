@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
@@ -23,6 +24,7 @@ import kotlinx.coroutines.launch
 import snd.komelia.AppNotifications
 import snd.komelia.komga.api.KomgaCollectionsApi
 import snd.komelia.komga.api.KomgaSeriesApi
+import snd.komelia.komga.api.model.KomeliaSeries
 import snd.komelia.offline.tasks.OfflineTaskEmitter
 import snd.komelia.ui.LoadState
 import snd.komelia.ui.LoadState.Loading
@@ -35,7 +37,6 @@ import snd.komga.client.collection.KomgaCollectionId
 import snd.komga.client.collection.KomgaCollectionUpdateRequest
 import snd.komga.client.common.KomgaPageRequest
 import snd.komga.client.common.PatchValue.Some
-import snd.komga.client.series.KomgaSeries
 import snd.komga.client.sse.KomgaEvent
 import snd.komga.client.sse.KomgaEvent.CollectionChanged
 import snd.komga.client.sse.KomgaEvent.ReadProgressSeriesChanged
@@ -56,7 +57,7 @@ class CollectionViewModel(
 
     var collection by mutableStateOf<KomgaCollection?>(null)
     val cardWidth = cardWidthFlow.stateIn(screenModelScope, SharingStarted.Eagerly, defaultCardWidth.dp)
-    var series by mutableStateOf<List<KomgaSeries>>(emptyList())
+    var series by mutableStateOf<List<KomeliaSeries>>(emptyList())
         private set
     var totalSeriesPages by mutableStateOf(1)
         private set
@@ -68,9 +69,10 @@ class CollectionViewModel(
         private set
     var isInEditMode by mutableStateOf(false)
         private set
-    var selectedSeries by mutableStateOf<List<KomgaSeries>>(emptyList())
+    var selectedSeries by mutableStateOf<List<KomeliaSeries>>(emptyList())
         private set
 
+    private var requestedSeriesPage = 1
     private var isAnyItemDragging = MutableStateFlow(false)
 
     private val reloadEventsEnabled = MutableStateFlow(true)
@@ -78,14 +80,14 @@ class CollectionViewModel(
     fun initialize() {
         if (state.value !is Uninitialized) return
 
+        mutableState.value = Loading
         screenModelScope.launch {
-            loadCollection()
-            loadSeriesPage(1)
+            if (loadCollection()) loadSeriesPage(1)
         }
 
-
         isAnyItemDragging
-            .filter { isDragging -> !isDragging && state.value != Uninitialized }
+            .drop(1)
+            .filter { isDragging -> !isDragging && state.value is Success }
             .onEach {
                 notifications.runCatchingToNotifications {
                     collectionApi.updateOne(
@@ -106,9 +108,10 @@ class CollectionViewModel(
     suspend fun reload() {
         isAnyItemDragging.first { !it } // suspend while drag is in progress
 
-        loadCollection()
+        mutableState.value = Loading
+        if (!loadCollection()) return
         if (isInEditMode) loadAllSeries()
-        else loadSeriesPage(currentSeriesPage)
+        else loadSeriesPage(requestedSeriesPage)
 
         if (selectedSeries.isNotEmpty()) {
             val selectedIds = selectedSeries.map { it.id }
@@ -146,7 +149,7 @@ class CollectionViewModel(
 
     }
 
-    fun onSeriesSelect(series: KomgaSeries) {
+    fun onSeriesSelect(series: KomeliaSeries) {
         if (selectedSeries.any { it.id == series.id }) {
             selectedSeries = selectedSeries.filter { it.id != series.id }
         } else this.selectedSeries += series
@@ -165,13 +168,13 @@ class CollectionViewModel(
         isAnyItemDragging.value = isDragging
     }
 
-    private suspend fun loadCollection() {
+    private suspend fun loadCollection(): Boolean =
         notifications.runCatchingToNotifications {
             collection = collectionApi.getOne(collectionId)
-        }.onFailure { mutableState.value = LoadState.Error(it) }
-    }
+        }.onFailure { mutableState.value = LoadState.Error(it) }.isSuccess
 
     private suspend fun loadSeriesPage(page: Int) {
+        requestedSeriesPage = page
         loadSeries(
             KomgaPageRequest(pageIndex = page - 1, size = pageLoadSize)
         )
@@ -182,8 +185,6 @@ class CollectionViewModel(
     }
 
     private suspend fun loadSeries(pageRequest: KomgaPageRequest) {
-        if (state.value is Error) return
-
         notifications.runCatchingToNotifications {
             mutableState.value = Loading
             val collectionPage = collectionApi.getSeriesForCollection(collectionId, pageRequest = pageRequest)

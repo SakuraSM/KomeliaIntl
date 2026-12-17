@@ -11,6 +11,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.launchIn
@@ -22,11 +23,13 @@ import snd.komelia.image.BookImageLoader
 import snd.komelia.image.KomeliaPanelDetector
 import snd.komelia.image.KomeliaUpscaler
 import snd.komelia.image.ReaderImageFactory
+import snd.komelia.image.PageShareService
 import snd.komelia.komga.api.KomgaBookApi
 import snd.komelia.komga.api.KomgaReadListApi
 import snd.komelia.komga.api.KomgaSeriesApi
 import snd.komelia.komga.api.model.KomeliaBook
 import snd.komelia.onnxruntime.OnnxRuntime
+import snd.komelia.settings.CommonSettingsRepository
 import snd.komelia.settings.ImageReaderSettingsRepository
 import snd.komelia.settings.model.ReaderType.CONTINUOUS
 import snd.komelia.settings.model.ReaderType.PAGED
@@ -60,7 +63,30 @@ class ReaderViewModel(
     private val panelDetector: KomeliaPanelDetector?,
     private val upscaler: KomeliaUpscaler?,
     val colorCorrectionIsActive: Flow<Boolean>,
+    pageShareService: PageShareService? = null,
+    commonSettingsRepository: CommonSettingsRepository? = null,
 ) : ScreenModel {
+    val pageShareState = pageShareService?.let {
+        ReaderPageShareState(bookApi, it, appNotifications, screenModelScope)
+    }
+
+    val modeHintPreference = snd.komelia.ui.settings.imagereader.ReaderModeHintPreference(readerSettingsRepository, appNotifications, screenModelScope)
+    private var modeChoiceGeneration = 0
+    val modeActions = snd.komelia.ui.reader.image.settings.ReaderModeActions(
+        selectType = { type -> modeChoiceGeneration++; readerState.onReaderTypeChange(type) },
+        selectPagedLayout = { layout ->
+            val generation = ++modeChoiceGeneration
+            screenModelScope.launch {
+                appNotifications.runCatchingToNotifications { readerSettingsRepository.putPagedReaderDisplayLayout(layout) }
+                    .onSuccess {
+                        if (generation == modeChoiceGeneration) {
+                            if (readerState.readerType.value == PAGED) pagedReaderState.onLayoutChange(layout)
+                            else readerState.onReaderTypeChange(PAGED)
+                        }
+                    }
+            }
+        },
+    )
     val screenScaleState = ScreenScaleState()
     private val pageChangeFlow = MutableSharedFlow<Unit>(
         extraBufferCapacity = 1,
@@ -93,6 +119,7 @@ class ReaderViewModel(
         bookSiblingsContext = bookSiblingsContext,
         colorCorrectionRepository = colorCorrectionRepository,
         pageChangeFlow = pageChangeFlow,
+        commonSettingsRepository = commonSettingsRepository,
     )
 
     val pagedReaderState = PagedReaderState(
@@ -138,6 +165,7 @@ class ReaderViewModel(
         screenScaleState.areaSize.takeWhile { it == IntSize.Zero }.collect()
 
         readerState.readerType.onEach {
+            readerState.initializedReaderType.value = null
             stopAllReaderModeStates()
             when (it) {
                 PAGED -> pagedReaderState.initialize()
@@ -145,12 +173,13 @@ class ReaderViewModel(
                 PANELS -> {
                     if (panelsReaderState == null) {
                         logger.warn { "onnx runtime was not provided. Falling back to paged reader" }
-                        readerState.onReaderTypeChange(PAGED)
+                        readerState.onReaderTypeChange(PAGED, notify = false)
                     } else {
                         panelsReaderState.initialize()
                     }
                 }
             }
+            if (readerState.readerType.value == it) readerState.initializedReaderType.value = it
         }.launchIn(screenModelScope)
     }
 
@@ -159,6 +188,11 @@ class ReaderViewModel(
         continuousReaderState.stop()
         panelsReaderState?.stop()
 
+    }
+
+    fun shareCurrentPage() {
+        val currentBook = readerState.booksState.value?.currentBook ?: return
+        pageShareState?.share(currentBook.id, readerState.readProgressPage.value)
     }
 
     override fun onDispose() {

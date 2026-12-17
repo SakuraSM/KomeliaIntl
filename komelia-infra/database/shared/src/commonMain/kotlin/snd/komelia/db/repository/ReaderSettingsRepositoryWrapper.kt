@@ -2,6 +2,7 @@ package snd.komelia.db.repository
 
 import io.github.vinceglb.filekit.PlatformFile
 import kotlinx.coroutines.flow.Flow
+import snd.komelia.color.DefaultColorCorrection
 import snd.komelia.db.ImageReaderSettings
 import snd.komelia.db.SettingsStateWrapper
 import snd.komelia.image.ReduceKernel
@@ -18,6 +19,11 @@ import snd.komelia.settings.model.ReaderType
 class ReaderSettingsRepositoryWrapper(
     private val wrapper: SettingsStateWrapper<ImageReaderSettings>,
 ) : ImageReaderSettingsRepository {
+    override fun getDefaultColorCorrection(): Flow<DefaultColorCorrection?> = wrapper.mapState { it.defaultColorCorrection }
+
+    override suspend fun putDefaultColorCorrection(correction: DefaultColorCorrection?) {
+        wrapper.transform { it.copy(defaultColorCorrection = correction) }
+    }
 
     override fun getReaderType(): Flow<ReaderType> {
         return wrapper.mapState { it.readerType }
@@ -25,6 +31,34 @@ class ReaderSettingsRepositoryWrapper(
 
     override suspend fun putReaderType(type: ReaderType) {
         wrapper.transform { settings -> settings.copy(readerType = type) }
+    }
+
+    override fun getReaderModeHintsEnabled(): Flow<Boolean> = wrapper.mapState { it.readerModeHintsEnabled }
+
+    override suspend fun putReaderModeHintsEnabled(enabled: Boolean) {
+        wrapper.transform { settings ->
+            settings.copy(
+                readerModeHintsEnabled = enabled,
+                lastReaderModeHintSignature = if (enabled && !settings.readerModeHintsEnabled) null
+                    else settings.lastReaderModeHintSignature,
+            )
+        }
+    }
+
+    override suspend fun consumeReaderModeHint(signature: String): Boolean {
+        val current = wrapper.state.value
+        if (!current.readerModeHintsEnabled || current.lastReaderModeHintSignature == signature) return false
+        var consumed = false
+        wrapper.transform { settings ->
+            if (!settings.readerModeHintsEnabled || settings.lastReaderModeHintSignature == signature) settings
+            else {
+                consumed = true
+                settings.copy(lastReaderModeHintSignature = signature)
+            }
+        }
+        // A setting change can arrive while the previous write is suspended.
+        val saved = wrapper.state.value
+        return consumed && saved.readerModeHintsEnabled && saved.lastReaderModeHintSignature == signature
     }
 
     override fun getStretchToFit(): Flow<Boolean> {
@@ -65,6 +99,12 @@ class ReaderSettingsRepositoryWrapper(
 
     override suspend fun putPagedReaderDisplayLayout(layout: PageDisplayLayout) {
         wrapper.transform { it.copy(pagedPageLayout = layout) }
+    }
+
+    override fun getPanelPrerenderCount(): Flow<Int> = wrapper.mapState { it.panelPrerenderCount.coerceIn(0, 2) }
+
+    override suspend fun putPanelPrerenderCount(count: Int) {
+        wrapper.transform { it.copy(panelPrerenderCount = count.coerceIn(0, 2)) }
     }
 
     override fun getContinuousReaderReadingDirection(): Flow<ContinuousReadingDirection> {

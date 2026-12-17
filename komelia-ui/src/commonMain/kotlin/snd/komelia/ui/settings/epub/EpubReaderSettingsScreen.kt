@@ -10,8 +10,10 @@ import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.settings_epub_t
 import org.jetbrains.compose.resources.stringResource
 import snd.komelia.ui.LoadState
 import snd.komelia.ui.LocalViewModelFactory
+import snd.komelia.ui.LocalWindowState
 import snd.komelia.ui.common.components.ErrorContent
 import snd.komelia.ui.common.components.LoadingMaxSizeIndicator
+import snd.komelia.ui.reader.ReaderImmersionControls
 import snd.komelia.ui.settings.SettingsScreenContainer
 
 class EpubReaderSettingsScreen : Screen {
@@ -19,6 +21,7 @@ class EpubReaderSettingsScreen : Screen {
     @Composable
     override fun Content() {
         val viewModelFactory = LocalViewModelFactory.current
+        val windowState = LocalWindowState.current
         val vm = rememberScreenModel { viewModelFactory.getEpubReaderSettingsViewModel() }
         LaunchedEffect(Unit) {
             vm.initialize()
@@ -31,7 +34,18 @@ class EpubReaderSettingsScreen : Screen {
                     vm.selectedEpubReader.collectAsState().value,
                     vm::onSelectedTypeChange,
                     vm.displaySettings.collectAsState().value,
-                    vm::onDisplaySettingsChange
+                    vm::onDisplaySettingsChange,
+                    immersionContent = {
+                        ReaderImmersionControls(
+                            windowState = windowState,
+                            keepScreenOn = vm.readerKeepScreenOn.collectAsState().value,
+                            onKeepScreenOnChange = vm::onReaderKeepScreenOnChange,
+                            screenBrightness = vm.readerScreenBrightness.collectAsState().value,
+                            onScreenBrightnessChange = vm::onReaderScreenBrightnessChange,
+                            statusBarEnabled = vm.readerStatusBarEnabled.collectAsState().value,
+                            onStatusBarEnabledChange = vm::onReaderStatusBarEnabledChange,
+                        )
+                    },
                 )
             }
 

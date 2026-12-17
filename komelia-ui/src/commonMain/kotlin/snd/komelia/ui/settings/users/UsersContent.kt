@@ -2,6 +2,7 @@ package snd.komelia.ui.settings.users
 
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -13,14 +14,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.LockReset
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.SupervisorAccount
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.LockReset
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.SupervisorAccount
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -34,6 +36,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.text.font.FontWeight
@@ -110,18 +113,19 @@ private fun UserCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
             .clickable { expandActions = !expandActions }
             .cursorForHand()
-            .padding(10.dp),
+            .padding(16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             UserInfo(user, latestActivity)
 
             Spacer(Modifier.weight(1f))
-            Icon(if (expandActions) Icons.Default.ExpandLess else Icons.Default.ExpandMore, null)
+            Icon(if (expandActions) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null)
         }
-
 
         Column(Modifier.animateContentSize()) {
             if (expandActions) {
@@ -169,12 +173,12 @@ private fun UserInfo(
     ) {
         if (isAdmin)
             Icon(
-                Icons.Default.SupervisorAccount,
+                Icons.Rounded.SupervisorAccount,
                 null,
                 tint = MaterialTheme.colorScheme.tertiaryContainer
             )
         else
-            Icon(Icons.Default.Person, null)
+            Icon(Icons.Rounded.Person, null)
 
         Spacer(Modifier.width(20.dp))
 
@@ -219,7 +223,7 @@ private fun UserActions(
                 contentPadding = contentPadding,
                 modifier = Modifier.pointerHoverIcon(PointerIcon.Hand)
             ) {
-                Icon(Icons.Default.Edit, null)
+                Icon(Icons.Rounded.Edit, null)
                 Spacer(Modifier.width(10.dp))
                 Text(stringResource(Res.string.settings_users_edit))
             }
@@ -229,11 +233,10 @@ private fun UserActions(
             contentPadding = contentPadding,
             modifier = Modifier.pointerHoverIcon(PointerIcon.Hand)
         ) {
-            Icon(Icons.Default.LockReset, null)
+            Icon(Icons.Rounded.LockReset, null)
             Spacer(Modifier.width(10.dp))
             Text(stringResource(Res.string.settings_users_change_password))
         }
-
 
         if (!isSelf)
             FilledTonalButton(
@@ -245,7 +248,7 @@ private fun UserActions(
                 ),
                 modifier = Modifier.pointerHoverIcon(PointerIcon.Hand)
             ) {
-                Icon(Icons.Default.Delete, null)
+                Icon(Icons.Rounded.Delete, null)
                 Spacer(Modifier.width(10.dp))
                 Text(stringResource(Res.string.settings_users_delete))
             }

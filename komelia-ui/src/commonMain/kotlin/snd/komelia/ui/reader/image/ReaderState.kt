@@ -3,8 +3,6 @@ package snd.komelia.ui.reader.image
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
 import cafe.adriel.voyager.navigator.Navigator
-import io.ktor.client.plugins.*
-import io.ktor.http.HttpStatusCode.Companion.NotFound
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -13,10 +11,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import snd.komelia.AppNotification
 import snd.komelia.AppNotificationMessageKey
 import snd.komelia.AppNotifications
 import snd.komelia.color.repository.BookColorCorrectionRepository
+import snd.komelia.color.BookColorCorrectionMode
 import snd.komelia.image.ReaderImage.PageId
 import snd.komelia.image.ReduceKernel
 import snd.komelia.image.UpsamplingMode
@@ -26,6 +27,8 @@ import snd.komelia.komga.api.KomgaBookApi
 import snd.komelia.komga.api.KomgaReadListApi
 import snd.komelia.komga.api.KomgaSeriesApi
 import snd.komelia.komga.api.model.KomeliaBook
+import snd.komelia.komga.api.model.KomeliaSeries
+import snd.komelia.settings.CommonSettingsRepository
 import snd.komelia.settings.ImageReaderSettingsRepository
 import snd.komelia.settings.model.ReaderFlashColor
 import snd.komelia.settings.model.ReaderType
@@ -36,17 +39,17 @@ import snd.komelia.ui.oneshot.OneshotScreen
 import snd.komelia.ui.platform.CommonParcelable
 import snd.komelia.ui.platform.CommonParcelize
 import snd.komelia.ui.platform.CommonParcelizeRawValue
+import snd.komelia.ui.reader.ReaderJumpHistory
 import snd.komelia.ui.series.SeriesScreen
 import snd.komga.client.book.KomgaBookId
 import snd.komga.client.book.KomgaBookReadProgressUpdateRequest
 import snd.komga.client.common.KomgaReadingDirection
-import snd.komga.client.series.KomgaSeries
-import kotlin.coroutines.cancellation.CancellationException
 
 typealias SpreadIndex = Int
 
 class ReaderState(
-    private val initialBook: KomeliaBook?,
+    // Kept for constructor compatibility; progress must be loaded at entry.
+    @Suppress("UNUSED_PARAMETER") initialBook: KomeliaBook?,
     private val bookApi: KomgaBookApi,
     private val seriesApi: KomgaSeriesApi,
     private val readListApi: KomgaReadListApi,
@@ -59,15 +62,27 @@ class ReaderState(
     private val bookSiblingsContext: BookSiblingsContext,
     private val colorCorrectionRepository: BookColorCorrectionRepository,
     val pageChangeFlow: SharedFlow<Unit>,
+    private val commonSettingsRepository: CommonSettingsRepository? = null,
 ) {
     private val previewLoadScope = CoroutineScope(Dispatchers.Default.limitedParallelism(1) + SupervisorJob())
     val state = MutableStateFlow<LoadState<Unit>>(LoadState.Uninitialized)
     val expandImageSettings = MutableStateFlow(false)
 
     val booksState = MutableStateFlow<BookState?>(null)
-    val series = MutableStateFlow<KomgaSeries?>(null)
+    val retryingSibling = MutableStateFlow<Boolean?>(null)
+    private val navigationMutex = Mutex()
+    val series = MutableStateFlow<KomeliaSeries?>(null)
 
     val readerType = MutableStateFlow(ReaderType.PAGED)
+    internal val initializedReaderType = MutableStateFlow<ReaderType?>(null)
+    internal val modeHintRequest = MutableStateFlow<String?>(null)
+
+    internal fun requestModeHint() {
+        modeHintRequest.value = kotlin.uuid.Uuid.random().toString()
+    }
+
+    internal suspend fun consumeModeHint(signature: String): Boolean =
+        readerSettingsRepository.consumeReaderModeHint(signature)
     val imageStretchToFit = MutableStateFlow(true)
     val cropBorders = MutableStateFlow(false)
     val readProgressPage = MutableStateFlow(1)
@@ -86,7 +101,21 @@ class ReaderState(
     val volumeKeysNavigation = MutableStateFlow(false)
     val pixelDensity = MutableStateFlow<Density?>(null)
 
+    val readerKeepScreenOn = MutableStateFlow(false)
+    val readerScreenBrightness = MutableStateFlow<Float?>(null)
+    val readerStatusBarEnabled = MutableStateFlow(true)
+
+    private val jumpHistory = ReaderJumpHistory()
+    val jumpReturnPage = MutableStateFlow<Int?>(null)
+
     suspend fun initialize(bookId: KomgaBookId) {
+        jumpHistory.reset()
+        jumpReturnPage.value = null
+        commonSettingsRepository?.let { settings ->
+            readerKeepScreenOn.value = settings.getReaderKeepScreenOn().first()
+            readerScreenBrightness.value = settings.getReaderScreenBrightness().first()
+            readerStatusBarEnabled.value = settings.getReaderStatusBarEnabled().first()
+        }
         upsamplingMode.value = readerSettingsRepository.getUpsamplingMode().first()
         downsamplingKernel.value = readerSettingsRepository.getDownsamplingKernel().first()
         linearLightDownsampling.value = readerSettingsRepository.getLinearLightDownsampling().first()
@@ -103,23 +132,20 @@ class ReaderState(
             state.value = LoadState.Loading
             val currentBooksState = booksState.value
             if (currentBooksState == null) state.value = LoadState.Loading
-            val newBook = initialBook?.takeIf { it.id == bookId }
-                ?: bookApi.getOne(bookId)
+            // Navigation carries a display snapshot, not an authoritative progress
+            // checkpoint. It can predate the previous reader session's last save.
+            val newBook = bookApi.getOne(bookId)
 
             val bookPages = loadBookPages(newBook.id)
 
-            val prevBook = getPreviousBook(newBook)
-            val prevBookPages = if (prevBook != null) loadBookPages(prevBook.id) else emptyList()
-            val nextBook = getNextBook(newBook)
-            val nextBookPages = if (nextBook != null) loadBookPages(nextBook.id) else emptyList()
+            val previous = getSibling(newBook, next = false)
+            val next = getSibling(newBook, next = true)
 
             booksState.value = BookState(
                 currentBook = newBook,
                 currentBookPages = bookPages,
-                previousBook = prevBook,
-                previousBookPages = prevBookPages,
-                nextBook = nextBook,
-                nextBookPages = nextBookPages
+                previous = previous,
+                next = next,
             )
 
             val bookProgress = newBook.readProgress
@@ -157,63 +183,44 @@ class ReaderState(
         }
     }
 
-    private suspend fun getNextBook(currentBook: KomeliaBook): KomeliaBook? {
-        val currentBookId = currentBook.id
-        return try {
-            when (bookSiblingsContext) {
-                is BookSiblingsContext.ReadList ->
-                    if (currentBook.downloaded) bookApi.getBookSiblingNext(currentBookId)
-                    else readListApi.getBookSiblingNext(bookSiblingsContext.id, currentBookId)
+    private suspend fun getSibling(book: KomeliaBook, next: Boolean): SiblingLoad<ReaderSibling> = loadSibling(
+        query = { queryReaderSibling(book.id, bookSiblingsContext, next, bookApi, readListApi) },
+        prepare = {
+            val pages = loadBookPages(it.id)
+            check(pages.isNotEmpty()) { "Adjacent book has no readable image pages" }
+            ReaderSibling(it, pages)
+        },
+    )
 
-                BookSiblingsContext.Series -> bookApi.getBookSiblingNext(currentBookId)
+    suspend fun retrySibling(next: Boolean) = navigationMutex.withLock {
+        val snapshot = booksState.value ?: return@withLock
+        if ((if (next) snapshot.next else snapshot.previous) !is SiblingLoad.Failed) return@withLock
+        retryingSibling.value = next
+        try {
+            val result = getSibling(snapshot.currentBook, next)
+            if (booksState.value?.currentBook?.id == snapshot.currentBook.id) {
+                booksState.value = if (next) snapshot.copy(next = result) else snapshot.copy(previous = result)
             }
-        } catch (e: ClientRequestException) {
-            if (e.response.status != NotFound) throw e
-            else null
-        } catch (e: Throwable) {
-            if (e is CancellationException) throw e
-            null
+        } finally {
+            retryingSibling.value = null
         }
-
     }
 
-    private suspend fun getPreviousBook(currentBook: KomeliaBook): KomeliaBook? {
-        val currentBookId = currentBook.id
-        return try {
-            when (bookSiblingsContext) {
-                is BookSiblingsContext.ReadList ->
-                    if (currentBook.downloaded) bookApi.getBookSiblingPrevious(currentBookId)
-                    else readListApi.getBookSiblingPrevious(bookSiblingsContext.id, currentBookId)
-
-                BookSiblingsContext.Series -> bookApi.getBookSiblingPrevious(currentBookId)
-            }
-        } catch (e: ClientRequestException) {
-            if (e.response.status != NotFound) throw e
-            else null
-        } catch (e: Throwable) {
-            if (e is CancellationException) throw e
-            null
-        }
-
-    }
-
-    suspend fun loadNextBook() {
+    suspend fun loadNextBook() = navigationMutex.withLock {
         val booksState = requireNotNull(booksState.value)
         if (booksState.nextBook != null) {
-            val nextBook = getNextBook(booksState.nextBook)
-            val nextBookPages = if (nextBook != null) loadBookPages(nextBook.id) else emptyList()
+            val newBook = requireNotNull(booksState.nextBook)
+            val next = getSibling(newBook, next = true)
 
+            readProgressPage.value = 1
             this.booksState.value = BookState(
-                currentBook = booksState.nextBook,
+                currentBook = newBook,
                 currentBookPages = booksState.nextBookPages,
-                previousBook = booksState.currentBook,
-                previousBookPages = booksState.currentBookPages,
-
-                nextBook = nextBook,
-                nextBookPages = nextBookPages
+                previous = SiblingLoad.Available(ReaderSibling(booksState.currentBook, booksState.currentBookPages)),
+                next = next,
             )
             onProgressChange(1)
-        } else {
+        } else if (booksState.next is SiblingLoad.End) {
             navigator replace MainScreen(
                 if (booksState.currentBook.oneshot) OneshotScreen(booksState.currentBook, bookSiblingsContext)
                 else SeriesScreen(booksState.currentBook.seriesId)
@@ -221,26 +228,21 @@ class ReaderState(
         }
     }
 
-    suspend fun loadPreviousBook() {
+    suspend fun loadPreviousBook() = navigationMutex.withLock {
         val booksState = requireNotNull(booksState.value)
         if (booksState.previousBook != null) {
-            val previousBook = getPreviousBook(booksState.previousBook)
-            val previousBookPages =
-                if (previousBook != null) loadBookPages(previousBook.id) else emptyList()
+            val newBook = requireNotNull(booksState.previousBook)
+            val previous = getSibling(newBook, next = false)
 
             readProgressPage.value = booksState.previousBookPages.size
             this.booksState.value = BookState(
-                currentBook = booksState.previousBook,
+                currentBook = newBook,
                 currentBookPages = booksState.previousBookPages,
-                nextBook = booksState.currentBook,
-                nextBookPages = booksState.currentBookPages,
-
-                previousBook = previousBook,
-                previousBookPages = previousBookPages,
+                next = SiblingLoad.Available(ReaderSibling(booksState.currentBook, booksState.currentBookPages)),
+                previous = previous,
             )
-        } else
+        } else if (booksState.previous is SiblingLoad.End)
             appNotifications.add(AppNotification.Normal(AppNotificationMessageKey.READER_AT_BEGINNING))
-        return
     }
 
     suspend fun onProgressChange(page: Int) {
@@ -257,9 +259,19 @@ class ReaderState(
         }
     }
 
-    fun onReaderTypeChange(type: ReaderType) {
+    fun onReaderTypeChange(type: ReaderType, notify: Boolean = true) {
+        val changed = readerType.value != type
+        if (changed) initializedReaderType.value = null
         this.readerType.value = type
+        if (notify && changed) requestModeHint()
         stateScope.launch { readerSettingsRepository.putReaderType(type) }
+    }
+
+    fun onVolumeKeysNavigationChange(enabled: Boolean) {
+        stateScope.launch {
+            appNotifications.runCatchingToNotifications { readerSettingsRepository.putVolumeKeysNavigation(enabled) }
+                .onSuccess { volumeKeysNavigation.value = enabled }
+        }
     }
 
     fun onStretchToFitChange(stretch: Boolean) {
@@ -313,9 +325,52 @@ class ReaderState(
         stateScope.launch { readerSettingsRepository.putLinearLightDownsampling(linear) }
     }
 
+    fun onReaderKeepScreenOnChange(enabled: Boolean) {
+        readerKeepScreenOn.value = enabled
+        commonSettingsRepository?.let { settings ->
+            stateScope.launch { settings.putReaderKeepScreenOn(enabled) }
+        }
+    }
+
+    fun onReaderScreenBrightnessChange(brightness: Float?) {
+        val clamped = brightness?.coerceIn(0.02f, 1.0f)
+        readerScreenBrightness.value = clamped
+        commonSettingsRepository?.let { settings ->
+            stateScope.launch { settings.putReaderScreenBrightness(clamped) }
+        }
+    }
+
+    fun onReaderStatusBarEnabledChange(enabled: Boolean) {
+        readerStatusBarEnabled.value = enabled
+        commonSettingsRepository?.let { settings ->
+            stateScope.launch { settings.putReaderStatusBarEnabled(enabled) }
+        }
+    }
+
+    fun recordProgressJump(fromPage: Int, toPage: Int) {
+        jumpHistory.recordJump(fromPage, toPage)
+        jumpReturnPage.value = jumpHistory.returnPage
+    }
+
+    fun onPageObservedForJumpHistory(currentPage: Int) {
+        jumpHistory.onPageObserved(currentPage)
+        jumpReturnPage.value = jumpHistory.returnPage
+    }
+
+    fun consumeJumpReturnPage(): Int? {
+        val target = jumpHistory.consumeReturnPage()
+        jumpReturnPage.value = jumpHistory.returnPage
+        return target
+    }
+
+    fun dismissJumpReturn() {
+        jumpHistory.dismiss()
+        jumpReturnPage.value = null
+    }
+
     fun onColorCorrectionDisable() {
         stateScope.launch {
-            booksState.value?.currentBook?.let { colorCorrectionRepository.deleteSettings(it.id) }
+            booksState.value?.currentBook?.let { colorCorrectionRepository.setMode(it.id, BookColorCorrectionMode.DISABLED) }
         }
     }
 
@@ -342,8 +397,11 @@ data class PageMetadata(
 data class BookState(
     val currentBook: KomeliaBook,
     val currentBookPages: List<PageMetadata>,
-    val previousBook: KomeliaBook?,
-    val previousBookPages: List<PageMetadata>,
-    val nextBook: KomeliaBook?,
-    val nextBookPages: List<PageMetadata>,
-)
+    val previous: SiblingLoad<ReaderSibling>,
+    val next: SiblingLoad<ReaderSibling>,
+) {
+    val previousBook: KomeliaBook? = (previous as? SiblingLoad.Available)?.value?.book
+    val previousBookPages: List<PageMetadata> = (previous as? SiblingLoad.Available)?.value?.pages.orEmpty()
+    val nextBook: KomeliaBook? = (next as? SiblingLoad.Available)?.value?.book
+    val nextBookPages: List<PageMetadata> = (next as? SiblingLoad.Available)?.value?.pages.orEmpty()
+}

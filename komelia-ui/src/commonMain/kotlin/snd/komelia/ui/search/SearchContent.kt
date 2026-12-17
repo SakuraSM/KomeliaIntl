@@ -1,5 +1,9 @@
 package snd.komelia.ui.search
 
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextOverflow
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.enum_all
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -9,6 +13,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -24,10 +33,14 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import snd.komelia.ui.common.components.LocalSurfaceAppearance
+import snd.komelia.ui.common.components.komeliaHighlight
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.Res
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.search_books_tab
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.search_no_results_body
@@ -37,13 +50,18 @@ import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.search_remote_o
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.search_series_tab
 import org.jetbrains.compose.resources.stringResource
 import snd.komelia.komga.api.model.KomeliaBook
+import snd.komelia.ui.common.components.LocalNavigationBarInset
+import snd.komelia.ui.common.components.PauseGlassWhileBusy
 import snd.komelia.ui.LocalKomeliaLayout
+import snd.komelia.komga.api.model.KomeliaSeries
+import snd.komelia.ui.LocalWindowWidth
 import snd.komelia.ui.common.cards.BookDetailedListCard
 import snd.komelia.ui.common.cards.SeriesDetailedListCard
+import snd.komelia.ui.common.menus.BookMenuActions
+import snd.komelia.ui.common.menus.SeriesMenuActions
 import snd.komelia.ui.common.components.Pagination
 import snd.komelia.ui.platform.VerticalScrollbar
 import snd.komelia.ui.search.SearchViewModel.SearchResultsTab
-import snd.komga.client.series.KomgaSeries
 
 @Composable
 fun SearchContent(
@@ -58,83 +76,85 @@ fun SearchContent(
     onBookPageChange: (Int) -> Unit,
     onBookClick: (KomeliaBook) -> Unit,
 
-    seriesResults: List<KomgaSeries>,
+    seriesResults: List<KomeliaSeries>,
     seriesCurrentPage: Int,
     seriesTotalPages: Int,
     onSeriesPageChange: (Int) -> Unit,
-    onSeriesClick: (KomgaSeries) -> Unit,
+    onSeriesClick: (KomeliaSeries) -> Unit,
+    showToolbar: Boolean = true,
+    showAll: Boolean = false,
+    onShowAll: () -> Unit = {},
+    seriesCoverage: SearchCoverage = coverage,
+    bookCoverage: SearchCoverage = coverage,
+    bookMenuActions: BookMenuActions? = null,
+    seriesMenuActions: SeriesMenuActions? = null,
+    scrollingTopInset: Dp? = null,
 ) {
-    if (query.isNotBlank() && bookResults.isEmpty() && seriesResults.isEmpty()) {
-        EmptySearchResults()
-        return
-    }
-
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         val layout = LocalKomeliaLayout.current
         val widthModifier = Modifier
             .widthIn(max = layout.contentMaxWidth)
             .fillMaxWidth()
-            .padding(horizontal = layout.pageHorizontalPadding)
+            .padding(horizontal = 22.dp)
+        val toolbarWidthModifier = Modifier.widthIn(max = layout.contentMaxWidth).fillMaxWidth().padding(horizontal = 16.dp)
         val scrollState = rememberLazyListState()
+        PauseGlassWhileBusy(scrollState.isScrollInProgress)
 
+        val controls: @Composable () -> Unit = {
+            if (showToolbar) SearchToolBar(
+                searchType = searchType,
+                onSearchTypeChange = onSearchTypeChange,
+                modifier = toolbarWidthModifier,
+                showAll = showAll, onShowAll = onShowAll, seriesCount = seriesResults.size, bookCount = bookResults.size,
+                showCounts = seriesTotalPages <= 1 && bookTotalPages <= 1,
+            )
+
+            if (!showAll && coverage != SearchCoverage.COMPLETE) {
+                SearchCoverageBanner(coverage, widthModifier)
+            }
+        }
+        val visibleResultsEmpty = if (showAll) seriesResults.isEmpty() && bookResults.isEmpty()
+            else if (searchType == SearchResultsTab.SERIES) seriesResults.isEmpty() else bookResults.isEmpty()
         Column(
             modifier = Modifier.fillMaxSize(),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            SearchToolBar(
-                searchType = searchType,
-                onSearchTypeChange = onSearchTypeChange,
-                hasSeries = seriesResults.isNotEmpty(),
-                hasBooks = bookResults.isNotEmpty(),
-                modifier = widthModifier
-            )
-
-            if (coverage != SearchCoverage.COMPLETE) {
-                SearchCoverageBanner(coverage, widthModifier)
+            if (query.isNotBlank() && visibleResultsEmpty) {
+                Column(Modifier.padding(top = scrollingTopInset ?: 0.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    controls()
+                }
+                EmptySearchResults()
+                return@Column
             }
-
+            if (scrollingTopInset == null) controls()
             LazyColumn(
                 state = scrollState,
-                verticalArrangement = Arrangement.spacedBy(layout.itemSpacing),
+                verticalArrangement = Arrangement.spacedBy(0.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                contentPadding = PaddingValues(bottom = layout.pageVerticalPadding),
+                contentPadding = PaddingValues(
+                    top = scrollingTopInset ?: 0.dp,
+                    bottom = layout.pageVerticalPadding + LocalNavigationBarInset.current,
+                ),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                when (searchType) {
-                    SearchResultsTab.SERIES -> {
-                        items(seriesResults) { series ->
-                            SeriesDetailedListCard(
-                                series = series,
-                                onClick = { onSeriesClick(series) },
-                                modifier = widthModifier
-                            )
-                        }
-                        item {
-                            Pagination(
-                                totalPages = seriesTotalPages,
-                                currentPage = seriesCurrentPage,
-                                onPageChange = onSeriesPageChange
-                            )
-                        }
+                if (scrollingTopInset != null) {
+                    item(key = "search-controls") {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) { controls() }
                     }
-
-                    SearchResultsTab.BOOKS -> {
-                        items(bookResults) { book ->
-                            BookDetailedListCard(
-                                book = book,
-                                onClick = { onBookClick(book) },
-                                modifier = widthModifier
-                            )
-                        }
-                        item {
-                            Pagination(
-                                totalPages = bookTotalPages,
-                                currentPage = bookCurrentPage,
-                                onPageChange = onBookPageChange
-                            )
-                        }
-
+                }
+                if (showAll || searchType == SearchResultsTab.SERIES) {
+                    if (showAll && seriesCoverage != SearchCoverage.COMPLETE) item { SearchCoverageBanner(seriesCoverage, widthModifier) }
+                    items(seriesResults, key = { "series-${it.id.value}" }) { series ->
+                        SeriesDetailedListCard(series, onClick = { onSeriesClick(series) }, modifier = widthModifier, menu = seriesMenuActions, searchResult = true)
                     }
+                    if (seriesTotalPages > 1) item { Pagination(seriesTotalPages, seriesCurrentPage, onSeriesPageChange) }
+                }
+                if (showAll || searchType == SearchResultsTab.BOOKS) {
+                    if (showAll && bookCoverage != SearchCoverage.COMPLETE) item { SearchCoverageBanner(bookCoverage, widthModifier) }
+                    items(bookResults, key = { "book-${it.id.value}" }) { book ->
+                        BookDetailedListCard(book, onClick = { onBookClick(book) }, modifier = widthModifier, bookMenuActions = bookMenuActions, searchResult = true)
+                    }
+                    if (bookTotalPages > 1) item { Pagination(bookTotalPages, bookCurrentPage, onBookPageChange) }
                 }
             }
         }
@@ -194,37 +214,41 @@ private fun EmptySearchResults() {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SearchToolBar(
     searchType: SearchResultsTab,
     onSearchTypeChange: (SearchResultsTab) -> Unit,
-    hasSeries: Boolean,
-    hasBooks: Boolean,
-    modifier: Modifier
+    modifier: Modifier,
+    showAll: Boolean = false,
+    onShowAll: () -> Unit = {},
+    seriesCount: Int = 0,
+    bookCount: Int = 0,
+    showCounts: Boolean = true,
 ) {
-    if (!hasSeries && !hasBooks) return
-    SecondaryTabRow(
-        selectedTabIndex = if (searchType == SearchResultsTab.BOOKS && hasSeries && hasBooks) 1 else 0,
-        modifier = modifier.padding(bottom = LocalKomeliaLayout.current.itemSpacing),
-        containerColor = MaterialTheme.colorScheme.surface,
-        divider = {},
-    ) {
-        if (hasSeries) {
-            Tab(
-                selected = searchType == SearchResultsTab.SERIES,
-                onClick = { onSearchTypeChange(SearchResultsTab.SERIES) },
-                modifier = Modifier.heightIn(min = LocalKomeliaLayout.current.minimumTouchTarget),
-                text = { Text(stringResource(Res.string.search_series_tab), style = MaterialTheme.typography.titleSmall) },
-            )
-        }
-        if (hasBooks) {
-            Tab(
-                selected = searchType == SearchResultsTab.BOOKS,
-                onClick = { onSearchTypeChange(SearchResultsTab.BOOKS) },
-                modifier = Modifier.heightIn(min = LocalKomeliaLayout.current.minimumTouchTarget),
-                text = { Text(stringResource(Res.string.search_books_tab), style = MaterialTheme.typography.titleSmall) },
-            )
+    Row(modifier.selectableGroup().padding(vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        SearchResultTab(stringResource(Res.string.enum_all) + if (showCounts) " ${seriesCount + bookCount}" else "", showAll, Modifier.weight(1f), onShowAll, "all")
+        SearchResultTab(stringResource(Res.string.search_series_tab) + if (showCounts) " $seriesCount" else "", !showAll && searchType == SearchResultsTab.SERIES,
+            Modifier.weight(1f), { onSearchTypeChange(SearchResultsTab.SERIES) }, "series")
+        SearchResultTab(stringResource(Res.string.search_books_tab) + if (showCounts) " $bookCount" else "", !showAll && searchType == SearchResultsTab.BOOKS,
+            Modifier.weight(1f), { onSearchTypeChange(SearchResultsTab.BOOKS) }, "books")
+    }
+}
+
+@Composable
+private fun SearchResultTab(label: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit, id: String) {
+    val colors = MaterialTheme.colorScheme
+    Surface(onClick = onClick, color = androidx.compose.ui.graphics.Color.Transparent,
+        modifier = modifier.heightIn(min = LocalKomeliaLayout.current.minimumTouchTarget).semantics {
+            this.selected = selected; role = androidx.compose.ui.semantics.Role.Tab
+        }) {
+        Box(contentAlignment = Alignment.Center) {
+            Surface(color = if (selected) colors.primary else colors.surfaceContainerLow,
+                contentColor = if (selected) colors.onPrimary else colors.onSurfaceVariant,
+                shape = MaterialTheme.shapes.small, modifier = Modifier.fillMaxWidth().height(34.dp).testTag("search-result-$id-paint")) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
         }
     }
 }

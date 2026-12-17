@@ -4,6 +4,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import snd.komelia.ui.common.cards.defaultCardWidth
 import snd.komelia.ui.platform.PlatformType
 import snd.komelia.ui.platform.WindowSizeClass
 
@@ -47,27 +48,27 @@ internal fun komeliaLayoutSpec(
     val minimumTouchTarget = if (platform == PlatformType.MOBILE) 48.dp else 40.dp
     return when (windowWidth) {
         WindowSizeClass.COMPACT -> KomeliaLayoutSpec(
-            pageHorizontalPadding = 12.dp,
+            pageHorizontalPadding = ReadingDesign.pageInset,
             pageVerticalPadding = 12.dp,
             topBarContentSpacing = 12.dp,
-            gridSpacing = 12.dp,
-            sectionSpacing = 16.dp,
-            itemSpacing = 12.dp,
+            gridSpacing = ReadingDesign.coverGap,
+            sectionSpacing = ReadingDesign.sectionGap,
+            itemSpacing = 8.dp,
             controlSpacing = 8.dp,
             cardContentPadding = 12.dp,
-            dialogContentPadding = 16.dp,
+            dialogContentPadding = ReadingDesign.sheetInset,
             gridBottomPadding = 16.dp,
             minimumTouchTarget = minimumTouchTarget,
             contentMaxWidth = 600.dp,
         )
 
         WindowSizeClass.MEDIUM -> KomeliaLayoutSpec(
-            pageHorizontalPadding = 16.dp,
+            pageHorizontalPadding = ReadingDesign.pageInset,
             pageVerticalPadding = 16.dp,
             topBarContentSpacing = 16.dp,
             gridSpacing = 16.dp,
             sectionSpacing = 20.dp,
-            itemSpacing = 12.dp,
+            itemSpacing = 8.dp,
             controlSpacing = 8.dp,
             cardContentPadding = 16.dp,
             dialogContentPadding = 20.dp,
@@ -113,21 +114,24 @@ internal fun detailCoverWidth(
     windowWidth: WindowSizeClass,
 ): Dp = when (windowWidth) {
     WindowSizeClass.COMPACT, WindowSizeClass.MEDIUM ->
-        (availableWidth * 0.4f).coerceIn(136.dp, 168.dp)
+        (availableWidth * 0.38f).coerceIn(112.dp, 140.dp)
 
-    WindowSizeClass.EXPANDED, WindowSizeClass.FULL ->
-        (availableWidth * 0.25f).coerceIn(220.dp, 260.dp)
+    WindowSizeClass.EXPANDED -> (availableWidth * 0.4f).coerceIn(132.dp, 176.dp)
+    WindowSizeClass.FULL -> (availableWidth * 0.24f).coerceIn(132.dp, 150.dp)
 }
 
-/** Returns null when the home grid should continue using the configured adaptive card width. */
+/** Mobile density scales with the breakpoint; other platforms keep adaptive card widths. */
 internal fun posterColumnCount(
     platform: PlatformType,
     windowWidth: WindowSizeClass,
+    cardWidth: Dp = defaultCardWidth.dp,
 ): Int? {
     if (platform != PlatformType.MOBILE) return null
-    return when (windowWidth) {
-        WindowSizeClass.COMPACT -> 3
-        WindowSizeClass.MEDIUM -> 3
-        WindowSizeClass.EXPANDED, WindowSizeClass.FULL -> null
+    val defaultColumns = when (windowWidth) {
+        WindowSizeClass.COMPACT, WindowSizeClass.MEDIUM -> 3
+        WindowSizeClass.EXPANDED -> 4
+        WindowSizeClass.FULL -> 6
     }
+    return kotlin.math.round(defaultColumns * defaultCardWidth / cardWidth.value.coerceIn(150f, 350f))
+        .toInt().coerceIn(2, 10)
 }

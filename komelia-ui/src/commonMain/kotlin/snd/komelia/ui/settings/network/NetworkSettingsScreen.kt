@@ -21,6 +21,9 @@ class NetworkSettingsScreen : Screen {
         SettingsScreenContainer(stringResource(Res.string.settings_network_title)) {
             NetworkSettingsContent(
                 lanServerUrl = viewModel.lanServerUrl,
+                appliedLanServerUrl = viewModel.appliedLanServerUrl,
+                isWorking = viewModel.isWorking,
+                saveFailed = viewModel.saveFailed,
                 lanServerUrlError = viewModel.lanServerUrlError,
                 lanAutoSwitchEnabled = viewModel.lanAutoSwitchEnabled,
                 connectionStatus = viewModel.serverUrlResolver.connectionStatus.collectAsState().value,

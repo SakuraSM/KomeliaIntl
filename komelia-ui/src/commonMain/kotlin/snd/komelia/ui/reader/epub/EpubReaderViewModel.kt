@@ -3,18 +3,24 @@ package snd.komelia.ui.reader.epub
 import cafe.adriel.voyager.core.model.StateScreenModel
 import cafe.adriel.voyager.core.model.screenModelScope
 import cafe.adriel.voyager.navigator.Navigator
+import kotlinx.coroutines.CancellationException
+import snd.komelia.settings.model.EpubReaderType
 import kotlinx.coroutines.flow.MutableStateFlow
 import androidx.compose.ui.graphics.Color
+import io.github.oshai.kotlinlogging.KotlinLogging
 import snd.komelia.settings.model.EpubDisplaySettings
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
-import snd.komelia.AppNotifications
+import kotlinx.coroutines.launch
 import snd.komelia.AppWindowState
 import snd.komelia.fonts.UserFontsRepository
+import snd.komelia.image.PageShareService
 import snd.komelia.komga.api.KomgaBookApi
 import snd.komelia.komga.api.KomgaReadListApi
 import snd.komelia.komga.api.KomgaSeriesApi
 import snd.komelia.komga.api.model.KomeliaBook
+import snd.komelia.reader.InMemoryReaderAnnotationRepository
+import snd.komelia.reader.ReaderAnnotationRepository
 import snd.komelia.settings.EpubReaderSettingsRepository
 import snd.komelia.settings.CommonSettingsRepository
 import snd.komelia.settings.model.EpubReaderType.KOMGA_EPUB
@@ -25,6 +31,8 @@ import snd.komelia.ui.explicitLocaleTag
 import snd.komelia.ui.platform.PlatformType
 import snd.komga.client.book.KomgaBookId
 import snd.webview.KomeliaWebview
+
+private val logger = KotlinLogging.logger {}
 
 class EpubReaderViewModel(
     private val bookId: KomgaBookId,
@@ -37,75 +45,212 @@ class EpubReaderViewModel(
     private val epubSettingsRepository: EpubReaderSettingsRepository,
     private val settingsRepository: CommonSettingsRepository,
     private val fontsRepository: UserFontsRepository,
-    private val notifications: AppNotifications,
     private val windowState: AppWindowState,
     private val platformType: PlatformType,
     private val bookSiblingsContext: BookSiblingsContext,
+    private val readerAnnotationRepository: ReaderAnnotationRepository = InMemoryReaderAnnotationRepository(),
+    private val pageShareService: PageShareService? = null,
 ) : StateScreenModel<LoadState<EpubReaderState>>(LoadState.Uninitialized) {
 
     val displaySettings = MutableStateFlow(EpubDisplaySettings())
+    val chromeAppearance = MutableStateFlow(EpubChromeAppearance())
+    val readerKeepScreenOn = MutableStateFlow(false)
+    val readerScreenBrightness = MutableStateFlow<Float?>(null)
+    val readerStatusBarEnabled = MutableStateFlow(true)
 
-    suspend fun initialize(navigator: Navigator) {
-        displaySettings.value = epubSettingsRepository.getDisplaySettings().first()
-        when (val state = state.value) {
-            LoadState.Loading, is LoadState.Error -> {}
-            is LoadState.Success<EpubReaderState> -> state.value.initialize(navigator)
-            LoadState.Uninitialized -> {
+    private val retainedReader = RetainedEpubReader()
+    private var openingBookId = bookId
+    private var openingChapter: String? = null
+    private var openingAnnotationId: String? = null
 
-                when (epubSettingsRepository.getReaderType().first()) {
-                    KOMGA_EPUB -> {
-                        val komgaState = KomgaEpubReaderState(
-                            bookId = bookId,
-                            book = book,
-                            bookApi = bookApi,
-                            seriesApi = seriesApi,
-                            readListApi = readListApi,
-                            serverUrl = serverUrl,
-                            notifications = notifications,
-                            markReadProgress = markReadProgress,
-                            epubSettingsRepository = epubSettingsRepository,
-                            displaySettings = displaySettings,
-                            windowState = windowState,
-                            platformType = platformType,
-                            coroutineScope = screenModelScope,
-                            bookSiblingsContext = bookSiblingsContext,
-                        )
-                        komgaState.initialize(navigator)
-                        when (val res = komgaState.state.value) {
-                            is LoadState.Error -> mutableState.value = LoadState.Error(res.exception)
-                            is LoadState.Success<Unit> -> mutableState.value = LoadState.Success(komgaState)
-                            LoadState.Loading, LoadState.Uninitialized -> error("Unreachable. failed to initialize komga epub reader")
-                        }
-                    }
+    override fun onDispose() {
+        retainedReader.dispose()
+        super.onDispose()
+    }
 
-                    TTSU_EPUB -> {
-                        val ttsuState = TtsuReaderState(
-                            bookId = bookId,
-                            book = book,
-                            bookApi = bookApi,
-                            notifications = notifications,
-                            markReadProgress = markReadProgress,
-                            serverUrl = serverUrl,
-                            epubSettingsRepository = epubSettingsRepository,
-                            displaySettings = displaySettings,
-                            localeTag = settingsRepository.getAppLanguage().first().explicitLocaleTag(),
-                            fontsRepository = fontsRepository,
-                            windowState = windowState,
-                            platformType = platformType,
-                            coroutineScope = screenModelScope,
-                            bookSiblingsContext = bookSiblingsContext,
-                        )
-                        ttsuState.initialize(navigator)
-                        when (val res = ttsuState.state.value) {
-                            is LoadState.Error -> mutableState.value = LoadState.Error(res.exception)
-                            is LoadState.Success<Unit> -> mutableState.value = LoadState.Success(ttsuState)
-                            LoadState.Loading, LoadState.Uninitialized -> error("Unreachable. failed to initialize ttsu epub reader")
-                        }
-                    }
-                }
+    suspend fun initialize(
+        navigator: Navigator,
+        initialChapterHref: String? = null,
+        initialAnnotationId: String? = null,
+    ) {
+        if (state.value is LoadState.Loading) return
+        val replace = initialChapterHref != null || initialAnnotationId != null
+        openReader(navigator, bookId, initialChapterHref, initialAnnotationId, replaceExisting = replace)
+    }
+
+    suspend fun retry(navigator: Navigator) {
+        if (state.value is LoadState.Loading) return
+        val previous = (state.value as? LoadState.Success)?.value as? KomgaEpubReaderState
+        val retryBookId = previous?.bookId?.value ?: openingBookId
+        val retryChapter = previous?.failedChapter ?: openingChapter.takeIf { retryBookId == openingBookId }
+        val retryAnnotationId = openingAnnotationId.takeIf { retryBookId == openingBookId }
+        openReader(navigator, retryBookId, retryChapter, retryAnnotationId, replaceExisting = true)
+    }
+
+    private suspend fun openReader(
+        navigator: Navigator,
+        targetBookId: KomgaBookId,
+        chapterHref: String?,
+        annotationId: String?,
+        replaceExisting: Boolean,
+    ) {
+        if (replaceExisting || state.value !is LoadState.Success) {
+            openingBookId = targetBookId
+            openingChapter = chapterHref
+            openingAnnotationId = annotationId
+            mutableState.value = LoadState.Loading
+        }
+        try {
+            displaySettings.value = epubSettingsRepository.getDisplaySettings().first()
+            readerKeepScreenOn.value = settingsRepository.getReaderKeepScreenOn().first()
+            readerScreenBrightness.value = settingsRepository.getReaderScreenBrightness().first()
+            readerStatusBarEnabled.value = settingsRepository.getReaderStatusBarEnabled().first()
+            val selectedType = epubSettingsRepository.getReaderType().first()
+            val reader = retainedReader.select(selectedType, replaceExisting) {
+                createReader(selectedType, targetBookId, chapterHref, annotationId)
             }
+            reader.initialize(navigator)
+            mutableState.value = when (val result = reader.state.value) {
+                is LoadState.Error -> LoadState.Error(result.exception)
+                is LoadState.Success -> LoadState.Success(reader)
+                LoadState.Loading, LoadState.Uninitialized -> error("EPUB reader did not initialize")
+            }
+        } catch (cancelled: CancellationException) {
+            mutableState.value = LoadState.Uninitialized
+            throw cancelled
+        } catch (error: Exception) {
+            logger.catching(error)
+            mutableState.value = LoadState.Error(error)
         }
     }
+
+    private suspend fun createReader(
+        type: EpubReaderType,
+        targetBookId: KomgaBookId,
+        initialChapterHref: String?,
+        initialAnnotationId: String?,
+    ): EpubReaderState {
+        var pendingChapter = initialChapterHref
+        var pendingNativeAnnotationId = initialAnnotationId
+        var pendingFocusAnnotationId = initialAnnotationId
+        val consumeInitialChapter = { pendingChapter.also { pendingChapter = null } }
+        val consumeInitialAnnotationId = { pendingNativeAnnotationId.also { pendingNativeAnnotationId = null } }
+        val consumeFocusAnnotationId = { pendingFocusAnnotationId.also { pendingFocusAnnotationId = null } }
+        return when (type) {
+        KOMGA_EPUB -> KomgaEpubReaderState(
+            bookId = targetBookId,
+            book = book?.takeIf { it.id == targetBookId },
+            bookApi = bookApi,
+            seriesApi = seriesApi,
+            readListApi = readListApi,
+            serverUrl = serverUrl,
+            markReadProgress = markReadProgress,
+            epubSettingsRepository = epubSettingsRepository,
+            displaySettings = displaySettings,
+            chromeAppearance = chromeAppearance,
+            windowState = windowState,
+            platformType = platformType,
+            coroutineScope = screenModelScope,
+            bookSiblingsContext = bookSiblingsContext,
+            consumeInitialChapter = consumeInitialChapter,
+            consumeInitialAnnotationId = consumeInitialAnnotationId,
+            consumeFocusAnnotationId = consumeFocusAnnotationId,
+            readImmersionState = ::readImmersionState,
+            applyImmersionPatch = ::applyImmersionPatch,
+            annotationRepository = readerAnnotationRepository,
+            readTypographyState = ::readTypographyState,
+            applyTypographyPatch = ::applyTypographyPatch,
+            pageShareService = pageShareService,
+        )
+        TTSU_EPUB -> TtsuReaderState(
+            bookId = targetBookId,
+            book = book?.takeIf { it.id == targetBookId },
+            bookApi = bookApi,
+            markReadProgress = markReadProgress,
+            serverUrl = serverUrl,
+            epubSettingsRepository = epubSettingsRepository,
+            displaySettings = displaySettings,
+            chromeAppearance = chromeAppearance,
+            localeTag = settingsRepository.getAppLanguage().first().explicitLocaleTag(),
+            fontsRepository = fontsRepository,
+            windowState = windowState,
+            platformType = platformType,
+            coroutineScope = screenModelScope,
+            bookSiblingsContext = bookSiblingsContext,
+            consumeInitialChapter = consumeInitialChapter,
+            consumeInitialAnnotationId = consumeInitialAnnotationId,
+            consumeFocusAnnotationId = consumeFocusAnnotationId,
+            readImmersionState = ::readImmersionState,
+            applyImmersionPatch = ::applyImmersionPatch,
+            annotationRepository = readerAnnotationRepository,
+            readTypographyState = ::readTypographyState,
+            applyTypographyPatch = ::applyTypographyPatch,
+            pageShareService = pageShareService,
+        )
+    }
+    }
+
+    fun readImmersionState(): EpubImmersionState = EpubImmersionState(
+        keepScreenOn = readerKeepScreenOn.value,
+        screenBrightness = readerScreenBrightness.value,
+        statusBarEnabled = readerStatusBarEnabled.value,
+        volumeKeysNavigation = displaySettings.value.volumeKeysNavigation,
+        pageTurnAnimation = displaySettings.value.pageTurnAnimation,
+        supportsBrightnessControl = windowState.supportsBrightnessControl,
+        supportsKeepScreenOn = windowState.supportsKeepScreenOn,
+        isMobile = platformType == PlatformType.MOBILE,
+    )
+
+    suspend fun applyImmersionPatch(patch: EpubImmersionPatch): EpubImmersionState {
+        patch.keepScreenOn?.let {
+            readerKeepScreenOn.value = it
+            settingsRepository.putReaderKeepScreenOn(it)
+        }
+        if (patch.clearScreenBrightness) {
+            readerScreenBrightness.value = null
+            settingsRepository.putReaderScreenBrightness(null)
+        } else if (patch.screenBrightness != null) {
+            val clamped = clampBrightness(patch.screenBrightness)
+            readerScreenBrightness.value = clamped
+            settingsRepository.putReaderScreenBrightness(clamped)
+        }
+        patch.statusBarEnabled?.let {
+            readerStatusBarEnabled.value = it
+            settingsRepository.putReaderStatusBarEnabled(it)
+        }
+        if (patch.volumeKeysNavigation != null || patch.pageTurnAnimation != null) {
+            val updated = displaySettings.value.copy(
+                volumeKeysNavigation = patch.volumeKeysNavigation ?: displaySettings.value.volumeKeysNavigation,
+                pageTurnAnimation = patch.pageTurnAnimation ?: displaySettings.value.pageTurnAnimation,
+            )
+            displaySettings.value = updated
+            epubSettingsRepository.putDisplaySettings(updated)
+        }
+        return readImmersionState()
+    }
+
+    fun readTypographyState(): EpubTypographyState = EpubTypographyState(
+        paragraphSpacingEm = displaySettings.value.clampedParagraphSpacingEm,
+        firstLineIndent = displaySettings.value.firstLineIndent,
+        letterSpacingEm = displaySettings.value.clampedLetterSpacingEm,
+        textAlign = displaySettings.value.textAlign,
+        chineseConversion = displaySettings.value.chineseConversion,
+    )
+
+    suspend fun applyTypographyPatch(patch: EpubTypographyPatch): EpubTypographyState {
+        val current = displaySettings.value
+        val updated = current.copy(
+            paragraphSpacingEm = (patch.paragraphSpacingEm ?: current.paragraphSpacingEm).coerceIn(0f, 2f),
+            firstLineIndent = patch.firstLineIndent ?: current.firstLineIndent,
+            letterSpacingEm = (patch.letterSpacingEm ?: current.letterSpacingEm).coerceIn(0f, 0.25f),
+            textAlign = patch.textAlign ?: current.textAlign,
+            chineseConversion = patch.chineseConversion ?: current.chineseConversion,
+        )
+        displaySettings.value = updated
+        epubSettingsRepository.putDisplaySettings(updated)
+        return readTypographyState()
+    }
+
 }
 
 interface EpubReaderState {
@@ -117,4 +262,7 @@ interface EpubReaderState {
     fun onWebviewCreated(webview: KomeliaWebview)
     fun onBackButtonPress()
     fun closeWebview()
+    fun sendReaderCommand(command: String) {}
+    fun updateImeBottom(bottomDp: Int) {}
+    fun dispose() {}
 }

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -42,12 +43,17 @@ import snd.komelia.ui.common.components.ErrorContent
 import snd.komelia.ui.platform.PlatformTitleBar
 import snd.komelia.ui.platform.canIntegrateWithSystemBar
 import snd.komelia.ui.reader.image.ReaderViewModel
+import snd.komelia.ui.newReaderSessionId
+import snd.komelia.ui.reader.image.PageShareAction
 import snd.komelia.ui.reader.image.common.ReaderContent
 import snd.komga.client.book.KomgaBookId
 import snd.komga.client.book.MediaProfile.DIVINA
 import snd.komga.client.book.MediaProfile.EPUB
 import snd.komga.client.book.MediaProfile.PDF
 import kotlin.jvm.Transient
+
+internal fun isImageReaderBook(book: KomeliaBook): Boolean =
+    book.media.mediaProfile == DIVINA || book.media.mediaProfile == PDF || book.media.epubDivinaCompatible
 
 fun readerScreen(
     book: KomeliaBook,
@@ -57,7 +63,7 @@ fun readerScreen(
     val context = bookSiblingsContext ?: BookSiblingsContext.Series
     val mediaProfile = book.media.mediaProfile
     return when {
-        mediaProfile == DIVINA || mediaProfile == PDF || book.media.epubDivinaCompatible -> {
+        isImageReaderBook(book) -> {
             ImageReaderScreen(
                 bookId = book.id,
                 book = book,
@@ -84,7 +90,13 @@ class ImageReaderScreen(
     private val markReadProgress: Boolean = true,
 ) : Screen {
 
-    override val key: ScreenKey = bookId.value
+    private var sessionId: String? = newReaderSessionId()
+    override val key: ScreenKey
+        get() = "image-reader:${bookId.value}:${if (markReadProgress) "tracked" else "incognito"}:${sessionId ?: newReaderSessionId().also { sessionId = it }}"
+
+    private companion object {
+        private const val serialVersionUID = -4560914891045483052L
+    }
 
     @Composable
     override fun Content() {
@@ -104,11 +116,12 @@ class ImageReaderScreen(
         //FIXME: do outside of composition? No proper multiplatform way to do it in viewmodel
         // restore current book when app process is killed in background on Android
         var currentBookId by rememberSaveable(bookId.value) { mutableStateOf(bookId.value) }
+        val lastModeHint = rememberSaveable(bookId.value) { mutableStateOf<String?>(null) }
         LaunchedEffect(bookId) {
             val bookId = KomgaBookId(currentBookId)
             vm.initialize(bookId)
             val book = vm.readerState.booksState.value?.currentBook
-            if (book != null && book.media.mediaProfile != DIVINA && book.media.mediaProfile != PDF) {
+            if (book != null && !isImageReaderBook(book)) {
                 navigator.replace(
                     readerScreen(
                         book = book,
@@ -116,6 +129,7 @@ class ImageReaderScreen(
                         markReadProgress = markReadProgress
                     )
                 )
+                return@LaunchedEffect
             }
             vm.readerState.booksState.filterNotNull()
                 .collect { currentBookId = it.currentBook.id.value }
@@ -126,12 +140,17 @@ class ImageReaderScreen(
 
         Column {
             PlatformTitleBar(Modifier.zIndex(10f), false) {
-                if (canIntegrateWithSystemBar()) {
+                if (snd.komelia.ui.LocalMacOS.current) {
+                    val isFullscreen = LocalWindowState.current.isFullscreen.collectAsState(false)
+                    if (!isFullscreen.value) MacReaderTitleBar(onExit = currentBook?.let { book ->
+                        { onExit(navigator, book, exitController, lastModeHint) }
+                    })
+                } else if (canIntegrateWithSystemBar()) {
                     val isFullscreen = LocalWindowState.current.isFullscreen.collectAsState(false)
                     if (currentBook != null && !isFullscreen.value) {
                         TitleBarContent(
                             title = currentBook.metadata.title,
-                            onExit = { onExit(navigator, currentBook, exitController) }
+                            onExit = { onExit(navigator, currentBook, exitController, lastModeHint) }
                         )
                     }
                 }
@@ -140,21 +159,24 @@ class ImageReaderScreen(
             when (val result = vmState.value) {
                 is LoadState.Error -> ErrorContent(
                     exception = result.exception,
-                    onExit = { onExit(navigator, currentBook, exitController) },
+                    onExit = { onExit(navigator, currentBook, exitController, lastModeHint) },
                     onReload = { coroutineScope.launch { vm.initialize(bookId) } }
                 )
 
                 LoadState.Loading, LoadState.Uninitialized -> LoadIndicator()
-                is Success -> ReaderScreenContent(vm, exitController)
+                is Success -> ReaderScreenContent(vm, exitController, lastModeHint)
             }
         }
     }
 
     @Composable
-    private fun ReaderScreenContent(vm: ReaderViewModel, exitController: ReaderExitController) {
+    private fun ReaderScreenContent(vm: ReaderViewModel, exitController: ReaderExitController, lastModeHint: MutableState<String?>) {
         val navigator = LocalNavigator.currentOrThrow
 
         ReaderContent(
+            lastModeHint = lastModeHint,
+            modeHintPreference = vm.modeHintPreference,
+            modeActions = vm.modeActions,
             commonReaderState = vm.readerState,
             pagedReaderState = vm.pagedReaderState,
             continuousReaderState = vm.continuousReaderState,
@@ -168,7 +190,10 @@ class ImageReaderScreen(
                     navigator push ColorCorrectionScreen(book.id, page)
                 }
             },
-            onExit = { onExit(navigator, vm.readerState.booksState.value?.currentBook, exitController) }
+            onExit = { onExit(navigator, vm.readerState.booksState.value?.currentBook, exitController, lastModeHint) },
+            pageShareAction = vm.pageShareState?.let {
+                PageShareAction(it.isSharing.collectAsState().value, vm::shareCurrentPage)
+            },
         )
     }
 
@@ -198,8 +223,12 @@ class ImageReaderScreen(
         navigator: Navigator,
         book: KomeliaBook?,
         exitController: ReaderExitController,
+        lastModeHint: MutableState<String?>,
     ) {
-        when (exitController.requestExit(navigator.canPop, book != null)) {
+        val action = exitController.requestExit(navigator.canPop, book != null)
+        // Reset only this session's event token; the last displayed configuration stays in settings.
+        if (action != ReaderExitAction.Ignore) lastModeHint.value = null
+        when (action) {
             ReaderExitAction.Pop -> navigator.pop()
             ReaderExitAction.RestoreBookDetails -> navigator.replace(MainScreen(bookScreen(checkNotNull(book))))
             ReaderExitAction.Ignore -> Unit

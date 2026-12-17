@@ -1,6 +1,7 @@
 package snd.komelia.ui.series
 
 import androidx.compose.ui.unit.Dp
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST
 import kotlinx.coroutines.delay
@@ -22,6 +23,7 @@ import snd.komelia.AppNotifications
 import snd.komelia.komga.api.KomgaBookApi
 import snd.komelia.komga.api.KomgaReferentialApi
 import snd.komelia.komga.api.model.KomeliaBook
+import snd.komelia.komga.api.model.KomeliaSeries
 import snd.komelia.offline.tasks.OfflineTaskEmitter
 import snd.komelia.offline.local.LocalLibraryManager
 import snd.komelia.settings.CommonSettingsRepository
@@ -34,12 +36,11 @@ import snd.komga.client.book.KomgaBookId
 import snd.komga.client.book.KomgaBookReadProgressUpdateRequest
 import snd.komga.client.common.KomgaPageRequest
 import snd.komga.client.search.allOfBooks
-import snd.komga.client.series.KomgaSeries
 import snd.komga.client.series.KomgaSeriesId
 import snd.komga.client.sse.KomgaEvent
 
 class SeriesBooksState(
-    private val series: StateFlow<KomgaSeries?>,
+    private val series: StateFlow<KomeliaSeries?>,
     private val settingsRepository: CommonSettingsRepository,
     private val notifications: AppNotifications,
     private val bookApi: KomgaBookApi,
@@ -62,6 +63,20 @@ class SeriesBooksState(
 
     private val mutableState = MutableStateFlow<LoadState<BooksData>>(LoadState.Uninitialized)
     val state = mutableState.asStateFlow()
+    val readingTarget = MutableStateFlow<LoadState<KomeliaBook?>>(LoadState.Uninitialized)
+
+    fun reloadReadingTarget() {
+        screenModelScope.launch {
+            readingTarget.value = LoadState.Loading
+            try {
+                readingTarget.value = LoadState.Success(findSeriesReadingTarget(bookApi, series.filterNotNull().first().id))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                readingTarget.value = LoadState.Error(error)
+            }
+        }
+    }
 
 
     val filterState = BooksFilterState(
@@ -73,18 +88,23 @@ class SeriesBooksState(
     private val reloadEventsEnabled = MutableStateFlow(true)
     private val reloadJobsFlow = MutableSharedFlow<Unit>(1, 0, DROP_OLDEST)
     private val reloadMutex = Mutex()
+    private var requestedPage = 1
 
     suspend fun initialize() {
         if (state.value != LoadState.Uninitialized) return
 
         filterState.initialize()
         loadBookData(1)
+        reloadReadingTarget()
 
         screenModelScope.launch { startKomgaEventListener() }
         reloadJobsFlow.onEach {
             reloadEventsEnabled.first { it }
             val state = state.value
-            if (state is LoadState.Success) loadBookData(state.value.currentPage)
+            if (state is LoadState.Success) {
+                loadBookData(state.value.currentPage)
+                reloadReadingTarget()
+            }
             delay(1000)
         }.launchIn(screenModelScope)
 
@@ -94,13 +114,21 @@ class SeriesBooksState(
     }
 
     suspend fun reload() {
+        reloadReadingTarget()
         when (val currentState = state.value) {
             is LoadState.Success<BooksData> -> loadBookData(currentState.value.currentPage)
-            else -> loadBookData(1)
+            else -> loadBookData(requestedPage)
         }
     }
 
+    fun retryLoading() {
+        if (state.value !is LoadState.Error) return
+        mutableState.value = LoadState.Loading
+        screenModelScope.launch { loadBookData(requestedPage) }
+    }
+
     private suspend fun loadBookData(page: Int) {
+        requestedPage = page
         notifications.runCatchingToNotifications {
             val currentState = state.value
             val pageLoadSize = when (currentState) {

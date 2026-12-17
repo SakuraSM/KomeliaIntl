@@ -13,6 +13,7 @@ import snd.komelia.db.color.IDBBookColorCorrectionRepository
 import snd.komelia.db.color.IDBColorCurvesPresetRepository
 import snd.komelia.db.color.IDBColorLevelsPresetRepository
 import snd.komelia.db.homescreen.LocalStorageHomeScreenFilterRepository
+import snd.komelia.db.reader.LocalStorageReaderAnnotationRepository
 import snd.komelia.db.repository.EpubReaderSettingsRepositoryWrapper
 import snd.komelia.db.repository.HomeScreenFilterRepositoryWrapper
 import snd.komelia.db.repository.KomfSettingsRepositoryWrapper
@@ -30,7 +31,7 @@ import snd.komelia.image.wasm.client.WorkerImageDecoder
 import snd.komelia.offline.OfflineModule
 import snd.komelia.offline.OfflineRepositories
 import snd.komelia.onnxruntime.OnnxRuntime
-import snd.komelia.settings.CookieStoreSecretsRepository
+import snd.komelia.settings.WasmJsSecretsRepository
 import snd.komelia.settings.ImageReaderSettingsRepository
 import snd.komelia.ui.DependencyContainer
 import snd.komelia.ui.home.edit.getDefaultFilters
@@ -77,7 +78,7 @@ class WasmAppModule(
             colorCurvesPresetsRepository = IDBColorCurvesPresetRepository(idb),
             colorLevelsPresetRepository = IDBColorLevelsPresetRepository(idb),
             bookColorCorrectionRepository = IDBBookColorCorrectionRepository(idb),
-            secretsRepository = CookieStoreSecretsRepository(),
+            secretsRepository = WasmJsSecretsRepository(),
             komfSettingsRepository = KomfSettingsRepositoryWrapper(
                 SettingsStateWrapper(
                     settingsRepository.getKomfSettings(),
@@ -89,7 +90,8 @@ class WasmAppModule(
                     settings = homeFiltersRepository.getFilters() ?: getDefaultFilters(),
                     saveSettings = homeFiltersRepository::putFilters
                 )
-            )
+            ),
+            readerAnnotationRepository = LocalStorageReaderAnnotationRepository(),
         )
     }
 

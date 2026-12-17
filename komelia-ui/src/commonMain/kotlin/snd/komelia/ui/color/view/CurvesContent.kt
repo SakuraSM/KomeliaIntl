@@ -22,7 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.SettingsBackupRestore
+import androidx.compose.material.icons.rounded.SettingsBackupRestore
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -108,7 +108,7 @@ fun ColorCurvesContent(
     pointType: CurvePointType,
     onPointTypeChange: (CurvePointType) -> Unit,
     pointerIcon: PointerIcon,
-    onKeyEvent: (KeyEvent) -> Unit,
+    onKeyEvent: (KeyEvent) -> Boolean,
     onPointerEvent: (PointerEvent) -> Unit,
     onCanvasSizeChange: (IntSize) -> Unit,
     onDensityChange: (Density) -> Unit,
@@ -229,7 +229,7 @@ private fun Curve(
     selectedChannel: ColorChannel,
     selectedPoint: SelectedPoint?,
     pointerIcon: PointerIcon,
-    onKeyEvent: (KeyEvent) -> Unit,
+    onKeyEvent: (KeyEvent) -> Boolean,
     onPointerEvent: (PointerEvent) -> Unit,
     onCanvasSizeChange: (IntSize) -> Unit,
     onDensityChange: (Density) -> Unit,
@@ -273,10 +273,7 @@ private fun Curve(
             .padding(horizontal = 4.dp, vertical = 4.dp)
             .focusRequester(focusRequester)
             .focusable()
-            .onKeyEvent {
-                onKeyEvent(it)
-                true
-            }
+            .onKeyEvent(onKeyEvent)
             .pointerHoverIcon(pointerIcon)
             .pointerInput(PointerEventPass.Main) {
                 awaitPointerEventScope {
@@ -401,7 +398,7 @@ fun ChannelSelection(
         )
         Tooltip(stringResource(Res.string.color_correction_channel_reset)) {
             IconButton(onClick = onChannelReset) {
-                Icon(Icons.Default.SettingsBackupRestore, null)
+                Icon(Icons.Rounded.SettingsBackupRestore, null)
             }
         }
     }

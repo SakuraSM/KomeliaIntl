@@ -268,8 +268,8 @@ export default function coreModelsTest(): void {
     });
 
     it('exposes one HarmonyOS runtime version and user agent', 0, () => {
-      expect(AppBuildInfo.versionName).assertEqual('0.25.0');
-      expect(AppBuildInfo.userAgent).assertEqual('Komelia-Harmony/0.25.0');
+      expect(AppBuildInfo.versionName).assertEqual('0.35.0');
+      expect(AppBuildInfo.userAgent).assertEqual('Komelia-Harmony/0.35.0');
     });
 
     it('keeps the OLED surface hierarchy distinct from the dark palette', 0, () => {

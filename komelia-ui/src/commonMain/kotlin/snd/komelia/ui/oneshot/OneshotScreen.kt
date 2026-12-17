@@ -4,17 +4,21 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import cafe.adriel.voyager.core.annotation.InternalVoyagerApi
 import cafe.adriel.voyager.core.model.rememberScreenModel
 import cafe.adriel.voyager.core.screen.ScreenKey
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.Navigator
 import cafe.adriel.voyager.navigator.currentOrThrow
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.Res
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.series_no_books
+import org.jetbrains.compose.resources.stringResource
 import snd.komelia.komga.api.model.KomeliaBook
+import snd.komelia.komga.api.model.KomeliaSeries
 import snd.komelia.ui.BookSiblingsContext
 import snd.komelia.ui.LoadState
 import snd.komelia.ui.LocalReloadEvents
 import snd.komelia.ui.LocalViewModelFactory
+import snd.komelia.ui.readerHostNavigator
 import snd.komelia.ui.ReloadableScreen
 import snd.komelia.ui.book.bookScreen
 import snd.komelia.ui.collection.CollectionScreen
@@ -27,17 +31,16 @@ import snd.komelia.ui.reader.readerScreen
 import snd.komelia.ui.readlist.ReadListScreen
 import snd.komelia.ui.series.seriesScreen
 import snd.komga.client.library.KomgaLibraryId
-import snd.komga.client.series.KomgaSeries
 import snd.komga.client.series.KomgaSeriesId
 import kotlin.jvm.Transient
 
 class OneshotScreen(
     val seriesId: KomgaSeriesId,
     private val bookSiblingsContext: BookSiblingsContext,
-    @Transient private val series: KomgaSeries? = null,
+    @Transient private val series: KomeliaSeries? = null,
     @Transient private val book: KomeliaBook? = null,
 ) : ReloadableScreen {
-    constructor(series: KomgaSeries, bookSiblingsContext: BookSiblingsContext) : this(
+    constructor(series: KomeliaSeries, bookSiblingsContext: BookSiblingsContext) : this(
         seriesId = series.id,
         bookSiblingsContext = bookSiblingsContext,
         series = series,
@@ -53,7 +56,6 @@ class OneshotScreen(
 
     override val key: ScreenKey = seriesId.toString()
 
-    @OptIn(InternalVoyagerApi::class)
     @Composable
     override fun Content() {
         val navigator = LocalNavigator.currentOrThrow
@@ -82,6 +84,12 @@ class OneshotScreen(
                     onReload = vm::reload
                 )
 
+                state is LoadState.Success && book == null -> ErrorContent(
+                    message = stringResource(Res.string.series_no_books),
+                    onReload = vm::reload,
+                    onExit = { onBackPress(navigator, series?.libraryId) },
+                )
+
                 book == null || series == null || library == null -> LoadingMaxSizeIndicator()
                 else -> OneshotScreenContent(
                     series = series,
@@ -89,7 +97,7 @@ class OneshotScreen(
                     library = library,
                     onLibraryClick = { navigator.push(LibraryScreen(it.id)) },
                     onBookReadClick = { markReadProgress ->
-                        navigator.parent?.push(
+                        navigator.readerHostNavigator().push(
                             readerScreen(
                                 book = book,
                                 markReadProgress = markReadProgress,
@@ -98,6 +106,7 @@ class OneshotScreen(
                         )
                     },
                     oneshotMenuActions = vm.bookMenuActions,
+                    readingContext = bookSiblingsContext,
                     collections = vm.collectionsState.collections,
                     onCollectionClick = { collection -> navigator.push(CollectionScreen(collection.id)) },
                     onSeriesClick = { navigator.push(seriesScreen(it)) },
@@ -110,18 +119,15 @@ class OneshotScreen(
                             bookSiblingsContext = BookSiblingsContext.ReadList(readList.id)
                         )
                     },
-                    onFilterClick = { filter ->
-                        navigator.popUntilRoot()
-                        navigator.dispose(navigator.lastItem)
-                        navigator.replaceAll(LibraryScreen(book.libraryId, filter))
-                    },
+                    onFilterClick = { filter -> navigator.push(LibraryScreen(book.libraryId, filter)) },
+                    onBackPress = { onBackPress(navigator, series.libraryId) },
                     onBookDownload = vm::onBookDownload,
                     onBookDownloadDelete = vm::onBookDownloadDelete,
                     cardWidth = vm.cardWidth.collectAsState().value,
                 )
             }
             BackPressHandler {
-                vm.series.value?.let { onBackPress(navigator, it.libraryId) }
+                onBackPress(navigator, series?.libraryId)
             }
         }
     }

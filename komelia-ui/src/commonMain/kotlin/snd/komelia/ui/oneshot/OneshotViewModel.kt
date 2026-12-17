@@ -17,6 +17,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import snd.komelia.AppNotifications
 import snd.komelia.komga.api.KomgaBookApi
 import snd.komelia.komga.api.KomgaCollectionsApi
@@ -24,6 +26,7 @@ import snd.komelia.komga.api.KomgaLibraryApi
 import snd.komelia.komga.api.KomgaReadListApi
 import snd.komelia.komga.api.KomgaSeriesApi
 import snd.komelia.komga.api.model.KomeliaBook
+import snd.komelia.komga.api.model.KomeliaSeries
 import snd.komelia.offline.tasks.OfflineTaskEmitter
 import snd.komelia.offline.local.LocalLibraryManager
 import snd.komelia.settings.CommonSettingsRepository
@@ -38,7 +41,6 @@ import snd.komelia.ui.common.menus.BookMenuActions
 import snd.komelia.ui.readlist.BookReadListsState
 import snd.komga.client.library.KomgaLibrary
 import snd.komga.client.search.allOfBooks
-import snd.komga.client.series.KomgaSeries
 import snd.komga.client.series.KomgaSeriesId
 import snd.komga.client.sse.KomgaEvent
 import snd.komga.client.sse.KomgaEvent.BookAdded
@@ -49,7 +51,7 @@ import snd.komga.client.sse.KomgaEvent.SeriesAdded
 import snd.komga.client.sse.KomgaEvent.SeriesChanged
 
 class OneshotViewModel(
-    series: KomgaSeries?,
+    series: KomeliaSeries?,
     book: KomeliaBook?,
     private val seriesId: KomgaSeriesId,
     private val seriesApi: KomgaSeriesApi,
@@ -101,20 +103,29 @@ class OneshotViewModel(
         cardWidth = cardWidth,
     )
 
+    private val detailLoadMutex = Mutex()
+    private var eventsStarted = false
+
     suspend fun initialize() {
-        if (state.value != Uninitialized) return
-        initState()
+        val firstVisit = !eventsStarted
+        if (firstVisit) startObservers()
+        detailLoadMutex.withLock {
+            if (firstVisit) initState() else loadLatestDetail()
+        }
+        initializeAssociations()
+    }
+
+    private fun startObservers() {
+        eventsStarted = true
         book.filterNotNull().combine(libraries) { book, libraries ->
-            library.value = libraries.firstOrNull { it.id == book.libraryId }
-                ?: runCatching { libraryApi.getLibrary(book.libraryId) }.getOrNull()
+            libraries.firstOrNull { it.id == book.libraryId }?.let { library.value = it }
         }.launchIn(screenModelScope)
 
         startKomgaEventListener()
 
         reloadFlow.onEach {
             reloadEventsEnabled.first { it }
-            loadSeries()
-            loadBook()
+            reloadState()
         }.launchIn(screenModelScope)
     }
 
@@ -125,34 +136,43 @@ class OneshotViewModel(
                 this.series.value = seriesApi.getOneSeries(seriesId)
             }
 
-            val currentBook = this.book.value
-                ?: bookApi.getBookList(allOfBooks { seriesId { isEqualTo(seriesId) } })
-                    .content.first()
-                    .also { this.book.value = it }
-
-
-            this.library.value = getLibraryOrThrow(currentBook)
+            val currentBook = findCurrentBook()
+            this.book.value = currentBook
+            this.library.value = currentBook?.let { getLibraryOrThrow(it) }
         }
             .onSuccess { mutableState.value = Success(Unit) }
             .onFailure { mutableState.value = Error(it) }
     }
 
     fun reload() {
-        screenModelScope.launch {
-            notifications.runCatchingToNotifications {
-                mutableState.value = Loading
-                val currentBook = book.value
-                    ?: bookApi.getBookList(allOfBooks { seriesId { isEqualTo(seriesId) } })
-                        .content.first()
-                        .also { book.value = it }
-                book.value = bookApi.getOne(currentBook.id)
-                series.value = seriesApi.getOneSeries(seriesId)
-                library.value = getLibraryOrThrow(currentBook)
-            }
-                .onSuccess { mutableState.value = Success(Unit) }
-                .onFailure { mutableState.value = Error(it) }
-        }
+        screenModelScope.launch { reloadState() }
     }
+
+    private suspend fun reloadState() {
+        detailLoadMutex.withLock { loadLatestDetail() }
+        initializeAssociations()
+    }
+
+    private suspend fun loadLatestDetail() {
+        notifications.runCatchingToNotifications {
+            mutableState.value = Loading
+            val currentBook = findCurrentBook()
+            book.value = currentBook?.let { bookApi.getOne(it.id) }
+            series.value = seriesApi.getOneSeries(seriesId)
+            library.value = book.value?.let { getLibraryOrThrow(it) }
+        }
+            .onSuccess { mutableState.value = Success(Unit) }
+            .onFailure { mutableState.value = Error(it) }
+    }
+
+    private fun initializeAssociations() {
+        if (state.value !is Success) return
+        if (book.value != null) screenModelScope.launch { readListsState.initialize() }
+        if (series.value != null) screenModelScope.launch { collectionsState.initialize() }
+    }
+
+    private suspend fun findCurrentBook(): KomeliaBook? = book.value
+        ?: bookApi.getBookList(allOfBooks { seriesId { isEqualTo(seriesId) } }).content.firstOrNull()
 
     fun onBookDownload() {
         screenModelScope.launch {
@@ -164,19 +184,6 @@ class OneshotViewModel(
         screenModelScope.launch {
             checkNotNull(taskEmitter).deleteSeries(seriesId)
         }
-    }
-
-    private suspend fun loadBook() {
-        notifications.runCatchingToNotifications {
-            val currentBook = requireNotNull(book.value)
-            this.book.value = bookApi.getOne(currentBook.id)
-        }.onFailure { mutableState.value = Error(it) }
-    }
-
-    private suspend fun loadSeries() {
-        notifications.runCatchingToNotifications {
-            series.value = seriesApi.getOneSeries(seriesId)
-        }.onFailure { mutableState.value = Error(it) }
     }
 
     private suspend fun getLibraryOrThrow(book: KomeliaBook): KomgaLibrary =

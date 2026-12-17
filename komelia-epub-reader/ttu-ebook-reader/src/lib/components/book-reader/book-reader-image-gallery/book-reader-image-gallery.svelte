@@ -122,9 +122,16 @@
 </script>
 
 <svelte:window on:keydown={onKeyDown} on:wheel|nonpassive={onWheel} />
+<!-- svelte-ignore a11y-no-static-element-interactions -->
+<!-- svelte-ignore a11y-click-events-have-key-events -->
 <div
+  data-komelia-study-ui
   class="flex h-full w-full writing-horizontal-tb fixed top-0 left-0 z-[60]"
   style:color={fontColor}
+  on:pointerdown|stopPropagation
+  on:touchstart|stopPropagation
+  on:touchend|stopPropagation
+  on:click|stopPropagation
 >
   <div
     tabindex="-1"

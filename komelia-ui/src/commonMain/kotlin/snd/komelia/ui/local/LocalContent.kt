@@ -1,47 +1,45 @@
 package snd.komelia.ui.local
 
-import snd.komelia.ui.search.SearchTextField
+import snd.komelia.ui.common.components.BrowseSearchHeader
+import snd.komelia.ui.common.components.BrowseOptionsButton
+import snd.komelia.ui.common.components.DropdownChoiceMenu
+import snd.komelia.ui.common.components.LabeledEntry
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.browse_source
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.home_filter_sort
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CloudDownload
-import androidx.compose.material.icons.automirrored.rounded.Sort
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.Surface
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.platform.testTag
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.reading_offline_books
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.reading_local_summary
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.settings_navigation_local_library
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.Res
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.home_local_books
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.home_local_sort_file_modified
@@ -64,14 +62,11 @@ import org.jetbrains.compose.resources.stringResource
 import snd.komelia.komga.api.model.KomeliaBook
 import snd.komelia.offline.local.AvailableBookSource
 import snd.komelia.ui.LocalKomeliaLayout
-import snd.komelia.ui.LocalPlatform
-import snd.komelia.ui.LocalWindowWidth
-import snd.komelia.ui.common.cards.BookImageCard
-import snd.komelia.ui.common.components.KomeliaTopBarSurface
+import snd.komelia.ui.common.components.KomeliaPageScaffold
 import snd.komelia.ui.common.components.Pagination
+import snd.komelia.ui.common.components.PauseGlassWhileBusy
 import snd.komelia.ui.common.menus.BookMenuActions
 import snd.komelia.ui.home.LocalHomeBookSort
-import snd.komelia.ui.posterColumnCount
 
 @Composable
 internal fun LocalContent(
@@ -90,62 +85,80 @@ internal fun LocalContent(
     loading: Boolean,
     onBookClick: (KomeliaBook) -> Unit,
     onBookReadClick: (KomeliaBook, Boolean) -> Unit,
+    downloadsState: snd.komelia.ui.settings.offline.downloads.OfflineDownloadsState? = null,
+    onManageLocalFolders: () -> Unit = {},
+    onManageDownloads: () -> Unit = {},
 ) {
     val layout = LocalKomeliaLayout.current
-    val gridState = rememberLazyGridState()
+    val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
-    val isContentScrolled by remember(gridState) {
-        derivedStateOf { gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 0 }
-    }
-    Column(Modifier.fillMaxSize()) {
-        KomeliaTopBarSurface(isContentScrolled) {
-            LocalToolbar(
-                query = query,
-                onQueryChange = onQueryChange,
-                selectedSource = selectedSource,
-                onSourceChange = {
-                    onSourceChange(it)
-                    scope.launch { gridState.scrollToItem(0) }
-                },
-                selectedSort = selectedSort,
-                onSortChange = onSortChange,
-            )
-        }
-        if (loading) {
-            LinearProgressIndicator(Modifier.fillMaxWidth())
-        }
-        if (!loading && books.isEmpty()) {
-            LocalEmptyContent(hasQuery = query.isNotBlank(), selectedSource = selectedSource)
-            return@Column
-        }
-        val fixedColumnCount = posterColumnCount(LocalPlatform.current, LocalWindowWidth.current)
-        LazyVerticalGrid(
-            columns = fixedColumnCount?.let(GridCells::Fixed) ?: GridCells.Adaptive(cardWidth),
-            state = gridState,
-            horizontalArrangement = Arrangement.spacedBy(layout.gridSpacing),
-            verticalArrangement = Arrangement.spacedBy(layout.gridSpacing),
-            contentPadding = PaddingValues(
-                top = layout.topBarContentSpacing,
-                bottom = layout.gridBottomPadding + layout.sectionSpacing,
-            ),
-            modifier = Modifier
-                .widthIn(max = layout.contentMaxWidth)
-                .fillMaxSize()
-                .padding(horizontal = layout.pageHorizontalPadding),
+    PauseGlassWhileBusy(listState.isScrollInProgress)
+    KomeliaPageScaffold(topBar = {
+        BrowseSearchHeader(
+            title = stringResource(when (selectedSource) {
+                AvailableBookSource.ALL -> Res.string.local_content_title
+                AvailableBookSource.LOCAL -> Res.string.home_local_books
+                AvailableBookSource.DOWNLOADED -> Res.string.local_content_downloaded
+            }),
+            query = query,
+            onQueryChange = onQueryChange,
+            placeholder = stringResource(Res.string.local_content_search),
+            compactOnAndroid = true,
+            headerHeight = 48.dp,
+            titleStyle = MaterialTheme.typography.headlineMedium.copy(fontSize = 28.sp),
+            searchPaintHeight = 44.dp,
         ) {
-            items(books, key = { it.id.value }) { book ->
-                BookImageCard(
-                    book = book,
-                    onBookClick = { onBookClick(book) },
-                    onBookReadClick = { onBookReadClick(book, it) },
-                    bookMenuActions = bookMenuActions,
-                    showSeriesTitle = true,
-                    modifier = Modifier.fillMaxSize(),
+            BrowseOptionsButton(active = selectedSource != AvailableBookSource.ALL || selectedSort != LocalHomeBookSort.RECENTLY_ADDED) {
+                LocalViewOptions(
+                    selectedSource = selectedSource,
+                    onSourceChange = {
+                        onSourceChange(it)
+                        scope.launch { listState.scrollToItem(0) }
+                    },
+                    selectedSort = selectedSort,
+                    onSortChange = onSortChange,
                 )
             }
-            if (totalPages > 1) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    Pagination(totalPages, currentPage, onPageChange)
+        }
+    }) { topInset ->
+        val scrollingInset = if (snd.komelia.ui.LocalPlatform.current == snd.komelia.ui.platform.PlatformType.MOBILE && !loading) topInset else 0.dp
+        Column(Modifier.fillMaxSize().padding(top = topInset - scrollingInset)) {
+            if (loading) {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+            }
+            LazyColumn(
+                state = listState,
+                contentPadding = PaddingValues(top = scrollingInset, bottom = layout.gridBottomPadding),
+                modifier = Modifier.fillMaxSize().padding(horizontal = if (snd.komelia.ui.LocalMacOS.current) snd.komelia.ui.MacDesign.pageInset else 22.dp),
+            ) {
+                item {
+                    Surface(onClick = onManageLocalFolders, color = androidx.compose.ui.graphics.Color.Transparent) {
+                        Row(Modifier.fillMaxWidth().heightIn(min = 64.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                            Icon(Icons.Rounded.Folder, null, Modifier.size(32.dp).testTag("local-directory-icon"), tint = MaterialTheme.colorScheme.primary)
+                            Column(Modifier.weight(1f)) {
+                                Text(stringResource(Res.string.settings_navigation_local_library), style = MaterialTheme.typography.titleSmall)
+                                Text(stringResource(Res.string.reading_local_summary),
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Icon(Icons.Rounded.ChevronRight, null, Modifier.size(18.dp))
+                        }
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Text(stringResource(Res.string.reading_offline_books), style = MaterialTheme.typography.titleMedium.copy(fontSize = 20.sp, lineHeight = 28.sp),
+                        modifier = Modifier.padding(top = 16.dp))
+                    if (!loading && books.isEmpty()) LocalEmptyContent(query.isNotBlank(), selectedSource)
+                }
+                items(books.size, key = { books[it].id.value }) { index ->
+                    val book = books[index]
+                    snd.komelia.ui.common.cards.BookDetailedListCard(book, onClick = { onBookClick(book) },
+                        bookMenuActions = bookMenuActions, onBookReadClick = { onBookReadClick(book, it) })
+                }
+                if (downloadsState != null) item { LocalDownloadTasks(downloadsState, onManageDownloads) }
+                if (totalPages > 1) {
+                    item {
+                        Pagination(totalPages, currentPage, onPageChange)
+                    }
                 }
             }
         }
@@ -153,105 +166,34 @@ internal fun LocalContent(
 }
 
 @Composable
-private fun LocalToolbar(
-    query: String,
-    onQueryChange: (String) -> Unit,
+private fun LocalViewOptions(
     selectedSource: AvailableBookSource,
     onSourceChange: (AvailableBookSource) -> Unit,
     selectedSort: LocalHomeBookSort,
     onSortChange: (LocalHomeBookSort) -> Unit,
 ) {
-    val layout = LocalKomeliaLayout.current
-    Column(
-        verticalArrangement = Arrangement.spacedBy(layout.controlSpacing),
-        modifier = Modifier
-            .widthIn(max = layout.contentMaxWidth)
-            .fillMaxWidth()
-            .padding(horizontal = layout.pageHorizontalPadding, vertical = layout.controlSpacing),
-    ) {
-        Text(
-            stringResource(Res.string.local_content_title),
-            style = MaterialTheme.typography.headlineSmall,
-        )
-        SearchTextField(
-            query = query,
-            onQueryChange = onQueryChange,
-            onDone = onQueryChange,
-            onDismiss = { onQueryChange("") },
-            placeholder = stringResource(Res.string.local_content_search),
-        )
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(layout.controlSpacing),
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            SourceChip(
-                label = stringResource(Res.string.local_content_all),
-                selected = selectedSource == AvailableBookSource.ALL,
-                onClick = { onSourceChange(AvailableBookSource.ALL) },
-                modifier = Modifier.weight(1f),
-            )
-            SourceChip(
-                label = stringResource(Res.string.home_local_books),
-                selected = selectedSource == AvailableBookSource.LOCAL,
-                onClick = { onSourceChange(AvailableBookSource.LOCAL) },
-                modifier = Modifier.weight(1f),
-            )
-            SourceChip(
-                label = stringResource(Res.string.local_content_downloaded),
-                selected = selectedSource == AvailableBookSource.DOWNLOADED,
-                onClick = { onSourceChange(AvailableBookSource.DOWNLOADED) },
-                modifier = Modifier.weight(1f),
-            )
-            LocalSortMenu(selectedSort, onSortChange)
-        }
-    }
-}
-
-@Composable
-private fun SourceChip(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    FilterChip(
-        selected = selected,
-        onClick = onClick,
-        label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        colors = FilterChipDefaults.filterChipColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-        ),
-        modifier = modifier.heightIn(min = LocalKomeliaLayout.current.minimumTouchTarget),
+    val sources = listOf(
+        LabeledEntry(AvailableBookSource.ALL, stringResource(Res.string.local_content_all)),
+        LabeledEntry(AvailableBookSource.LOCAL, stringResource(Res.string.home_local_books)),
+        LabeledEntry(AvailableBookSource.DOWNLOADED, stringResource(Res.string.local_content_downloaded)),
     )
-}
-
-@Composable
-private fun LocalSortMenu(selected: LocalHomeBookSort, onSelect: (LocalHomeBookSort) -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
-    val labels = mapOf(
-        LocalHomeBookSort.RECENTLY_ADDED to stringResource(Res.string.home_local_sort_recently_added),
-        LocalHomeBookSort.FILE_MODIFIED to stringResource(Res.string.home_local_sort_file_modified),
-        LocalHomeBookSort.TITLE to stringResource(Res.string.home_local_sort_title),
+    val sorts = listOf(
+        LabeledEntry(LocalHomeBookSort.RECENTLY_ADDED, stringResource(Res.string.home_local_sort_recently_added)),
+        LabeledEntry(LocalHomeBookSort.FILE_MODIFIED, stringResource(Res.string.home_local_sort_file_modified)),
+        LabeledEntry(LocalHomeBookSort.TITLE, stringResource(Res.string.home_local_sort_title)),
     )
-    Box {
-        IconButton(
-            onClick = { expanded = true },
-            modifier = Modifier.heightIn(min = LocalKomeliaLayout.current.minimumTouchTarget),
-        ) {
-            Icon(Icons.AutoMirrored.Rounded.Sort, contentDescription = labels.getValue(selected))
-        }
-        DropdownMenu(expanded, { expanded = false }) {
-            LocalHomeBookSort.entries.forEach { sort ->
-                DropdownMenuItem(
-                    text = { Text(labels.getValue(sort)) },
-                    leadingIcon = if (sort == selected) {
-                        { Icon(Icons.Rounded.Check, contentDescription = null) }
-                    } else null,
-                    onClick = {
-                        expanded = false
-                        onSelect(sort)
-                    },
-                )
-            }
-        }
-    }
+    DropdownChoiceMenu(
+        selectedOption = sources.first { it.value == selectedSource },
+        options = sources,
+        onOptionChange = { onSourceChange(it.value) },
+        label = { Text(stringResource(Res.string.browse_source)) },
+    )
+    DropdownChoiceMenu(
+        selectedOption = sorts.first { it.value == selectedSort },
+        options = sorts,
+        onOptionChange = { onSortChange(it.value) },
+        label = { Text(stringResource(Res.string.home_filter_sort)) },
+    )
 }
 
 @Composable

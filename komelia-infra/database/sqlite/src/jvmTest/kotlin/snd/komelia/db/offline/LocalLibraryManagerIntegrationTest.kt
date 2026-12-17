@@ -50,6 +50,235 @@ import kotlin.test.assertTrue
 
 class LocalLibraryManagerIntegrationTest {
     @Test
+    fun localOneshotSeriesStillFindsItsBookWithARemoteUserSelected() = runBlocking {
+        val root = createTempDirectory("komelia-local-series-user-test")
+        val source = root.resolve("source").createDirectories()
+        val repositories = createRepositories(KomeliaDatabase(root.toString()), root)
+        val platform = FakeLocalLibraryPlatform(source).apply {
+            files = listOf(file("Standalone/Book.cbz", 100, 1_000))
+        }
+        val manager = LocalLibraryManager(repositories, platform, CoroutineScope(SupervisorJob() + Dispatchers.Default))
+        val library = manager.addLibrary(PlatformFile(source.toFile()), "Synthetic local library")
+        val series = repositories.seriesRepository.findAllByLibraryId(library.id).single()
+        val expectedBook = repositories.bookRepository.findAll().single()
+        val remoteServer = OfflineMediaServer(OfflineMediaServerId("synthetic-server"), "https://example.invalid")
+        val remoteUser = OfflineUser.ROOT_USER.copy(
+            id = snd.komga.client.user.KomgaUserId("synthetic-user"),
+            serverId = remoteServer.id,
+        )
+        repositories.mediaServerRepository.save(remoteServer)
+        repositories.userRepository.save(remoteUser)
+        val search = snd.komga.client.book.KomgaBookSearch(
+            snd.komga.client.search.allOfBooks { seriesId { isEqualTo(series.id) } }.toBookCondition(),
+        )
+        assertTrue(series.oneshot)
+        assertEquals(expectedBook.id, repositories.bookDtoRepository.findAll(
+            OfflineUser.ROOT, search, KomgaPageRequest(unpaged = true),
+        ).content.single().id)
+
+        // OneshotViewModel selects the first result when opened from a series, not a book.
+        val selectedBook = repositories.bookDtoRepository.findAll(
+            remoteUser.id, search, KomgaPageRequest(unpaged = true),
+        ).content.first()
+        assertEquals(expectedBook.id, selectedBook.id)
+    }
+
+    @Test
+    fun localSeriesQueriesKeepPaginationProgressAndOtherServerIsolation() = runBlocking {
+        val root = createTempDirectory("komelia-local-series-scope-test")
+        val source = root.resolve("source").createDirectories()
+        val repositories = createRepositories(KomeliaDatabase(root.toString()), root)
+        val platform = FakeLocalLibraryPlatform(source).apply {
+            files = listOf("Chapter 1.cbz", "Chapter 2.cbz").map { file("Series/$it", 100, 1_000) }
+        }
+        val manager = LocalLibraryManager(repositories, platform, CoroutineScope(SupervisorJob() + Dispatchers.Default))
+        val library = manager.addLibrary(PlatformFile(source.toFile()), "Local")
+        val series = repositories.seriesRepository.findAllByLibraryId(library.id).single()
+        val books = repositories.bookRepository.findAll().sortedBy { it.name }
+        val selectedUser = snd.komga.client.user.KomgaUserId("selected-user")
+        for (serverName in listOf("selected", "other")) {
+            val serverId = OfflineMediaServerId("$serverName-server")
+            val remoteLibraryId = KomgaLibraryId("$serverName-library")
+            val remoteSeriesId = KomgaSeriesId("$serverName-series")
+            val remoteBookId = KomgaBookId("$serverName-book")
+            repositories.mediaServerRepository.save(OfflineMediaServer(serverId, "https://$serverName.example.invalid"))
+            repositories.userRepository.save(OfflineUser.ROOT_USER.copy(
+                id = snd.komga.client.user.KomgaUserId("$serverName-user"), serverId = serverId,
+            ))
+            repositories.libraryRepository.save(library.copy(id = remoteLibraryId, mediaServerId = serverId))
+            repositories.seriesRepository.save(series.copy(id = remoteSeriesId, libraryId = remoteLibraryId))
+            repositories.seriesMetadataRepository.save(
+                checkNotNull(repositories.seriesMetadataRepository.find(series.id)).copy(seriesId = remoteSeriesId),
+            )
+            repositories.bookRepository.save(books.first().copy(
+                id = remoteBookId, seriesId = remoteSeriesId, libraryId = remoteLibraryId,
+            ))
+            repositories.bookMetadataRepository.save(repositories.bookMetadataRepository.get(books.first().id).copy(bookId = remoteBookId))
+            repositories.mediaRepository.save(repositories.mediaRepository.get(books.first().id).copy(bookId = remoteBookId))
+        }
+        repositories.readProgressRepository.save(OfflineReadProgress(books.first().id, selectedUser, page = 1, completed = true))
+        repositories.readProgressRepository.save(OfflineReadProgress(books.first().id, OfflineUser.ROOT, page = 0, completed = false))
+        val search = snd.komga.client.book.KomgaBookSearch(
+            snd.komga.client.search.allOfBooks { seriesId { isEqualTo(series.id) } }.toBookCondition(),
+        )
+        for (pageIndex in books.indices) {
+            val page = repositories.bookDtoRepository.findAll(selectedUser, search,
+                KomgaPageRequest(pageIndex = pageIndex, size = 1, unpaged = false, sort = KomgaBooksSort.byNumberAsc()))
+            assertEquals(2, page.totalElements)
+            assertEquals(2, page.totalPages)
+            assertEquals(books[pageIndex].id, page.content.single().id)
+            if (pageIndex == 0) assertEquals(true, page.content.single().readProgress?.completed)
+        }
+        val readBooks = repositories.bookDtoRepository.findAll(selectedUser,
+            snd.komga.client.book.KomgaBookSearch(snd.komga.client.search.allOfBooks {
+                seriesId { isEqualTo(series.id) }
+                readStatus { isEqualTo(snd.komga.client.book.KomgaReadStatus.READ) }
+            }.toBookCondition()), KomgaPageRequest(unpaged = true))
+        assertEquals(listOf(books.first().id), readBooks.content.map { it.id })
+        val visibleBooks = repositories.bookDtoRepository.findAll(selectedUser, KomgaPageRequest(unpaged = true))
+        assertEquals(books.map { it.id }.toSet() + KomgaBookId("selected-book"), visibleBooks.content.map { it.id }.toSet())
+        assertEquals(3, visibleBooks.totalElements)
+        val otherSeries = repositories.bookDtoRepository.findAll(selectedUser,
+            snd.komga.client.book.KomgaBookSearch(snd.komga.client.search.allOfBooks {
+                seriesId { isEqualTo(KomgaSeriesId("other-series")) }
+            }.toBookCondition()), KomgaPageRequest(unpaged = true))
+        assertTrue(otherSeries.content.isEmpty())
+        assertEquals(0, otherSeries.totalElements)
+        assertEquals(4, repositories.bookDtoRepository.findAll(OfflineUser.ROOT, KomgaPageRequest(unpaged = true)).totalElements)
+    }
+
+    @Test
+    fun cancelledReinspectionPreservesTheExistingSeriesAndBooks() = runBlocking {
+        val root = createTempDirectory("komelia-cancelled-scan-test")
+        val source = root.resolve("source").createDirectories()
+        val repositories = createRepositories(KomeliaDatabase(root.toString()), root)
+        val delegate = FakeLocalLibraryPlatform(source).apply {
+            files = listOf(file("Series/Chapter 1.cbz", 100, 1_000))
+        }
+        var cancel = false
+        val platform = object : LocalLibraryPlatform by delegate {
+            override suspend fun inspect(file: LocalLibraryFile): LocalBookInspection {
+                if (cancel) throw kotlinx.coroutines.CancellationException("synthetic cancelled scan")
+                return delegate.inspect(file)
+            }
+        }
+        val manager = LocalLibraryManager(repositories, platform, CoroutineScope(SupervisorJob() + Dispatchers.Default))
+        val library = manager.addLibrary(PlatformFile(source.toFile()), "Synthetic books")
+        val originalSeries = repositories.seriesRepository.findAllByLibraryId(library.id).single()
+        val originalBook = repositories.bookRepository.findAll().single()
+        delegate.files = listOf(delegate.file("Series/Chapter 1.cbz", 101, 2_000))
+        cancel = true
+        assertFailsWith<kotlinx.coroutines.CancellationException> { manager.scan(library.id) }
+        assertEquals(originalSeries, repositories.seriesRepository.get(originalSeries.id))
+        assertEquals(originalBook, repositories.bookRepository.get(originalBook.id))
+    }
+
+    @Test
+    fun localImportAndRescanKeepDecimalChapterNumbers() = runBlocking {
+        val root = createTempDirectory("komelia-decimal-import-test")
+        val source = root.resolve("source").createDirectories()
+        val repositories = createRepositories(KomeliaDatabase(root.toString()), root)
+        val platform = FakeLocalLibraryPlatform(source).apply {
+            files = listOf("Chapter 1.cbz", "Chapter 1.5.cbz", "Chapter 2.cbz").map {
+                file("Series/$it", 100, 1_000)
+            }
+        }
+        val manager = LocalLibraryManager(repositories, platform, CoroutineScope(SupervisorJob() + Dispatchers.Default))
+        val library = manager.addLibrary(PlatformFile(source.toFile()), "Synthetic chapters")
+        repeat(2) {
+            val books = manager.getBooks(KomgaPageRequest(unpaged = true, sort = KomgaBooksSort.byNumberAsc())).content
+            assertEquals(listOf(1f, 1.5f, 2f), books.map { it.metadata.numberSort })
+            assertEquals(listOf("1", "1.5", "2"), books.map { it.metadata.number })
+            assertEquals(books[1].id, repositories.bookDtoRepository.findNextInSeriesOrNull(books[0].id, OfflineUser.ROOT)?.id)
+            assertEquals(books[2].id, repositories.bookDtoRepository.findNextInSeriesOrNull(books[1].id, OfflineUser.ROOT)?.id)
+            manager.scan(library.id)
+        }
+        assertEquals(3, platform.inspectionCount)
+    }
+
+    @Test
+    fun siblingNavigationPreservesDecimalsAndBothSeriesBoundaries() = runBlocking {
+        val root = createTempDirectory("komelia-sibling-test")
+        val source = root.resolve("source").createDirectories()
+        val repositories = createRepositories(KomeliaDatabase(root.toString()), root)
+        val numbers = listOf(1f, 1.5f, 2f, 3f, 4f)
+        val platform = FakeLocalLibraryPlatform(source).apply {
+            files = numbers.indices.map { file("Series/chapter-$it.cbz", 100, 1_000) }
+        }
+        val manager = LocalLibraryManager(repositories, platform, CoroutineScope(SupervisorJob() + Dispatchers.Default))
+        manager.addLibrary(PlatformFile(source.toFile()), "Synthetic chapters")
+        val books = repositories.bookRepository.findAll().sortedBy { it.name }
+        books.zip(numbers).forEach { (book, number) ->
+            val metadata = repositories.bookMetadataRepository.get(book.id)
+            repositories.bookMetadataRepository.save(metadata.copy(number = number.toString(), numberSort = number))
+        }
+        books.forEachIndexed { index, book ->
+            assertEquals(books.getOrNull(index + 1)?.id,
+                repositories.bookDtoRepository.findNextInSeriesOrNull(book.id, OfflineUser.ROOT)?.id,
+                "next chapter at index $index")
+            assertEquals(books.getOrNull(index - 1)?.id,
+                repositories.bookDtoRepository.findPreviousInSeriesOrNull(book.id, OfflineUser.ROOT)?.id,
+                "previous chapter at index $index")
+        }
+    }
+
+    @Test
+    fun reindexesLegacyEpubOnceWithoutChangingIdentityMetadataOrProgress() = runBlocking {
+        val tempDirectory = createTempDirectory("komelia-epub-reindex-test")
+        val sourceDirectory = tempDirectory.resolve("source").createDirectories()
+        val repositories = createRepositories(KomeliaDatabase(tempDirectory.toString()), tempDirectory)
+        val currentExtension = snd.komelia.offline.media.model.MediaExtensionEpub(
+            manifest = snd.komga.client.book.WPPublication(links = emptyList(), metadata = snd.komga.client.book.WPMetadata(title = "Novel")),
+            localInspectionVersion = 1,
+            positions = listOf(0f, 1f).map { progress ->
+                snd.komga.client.book.R2Locator("chapter.xhtml", "application/xhtml+xml",
+                    locations = snd.komga.client.book.R2Location(progression = progress, totalProgression = progress))
+            },
+        )
+        val platform = FakeLocalLibraryPlatform(sourceDirectory).apply {
+            files = listOf(file("Novel.epub", size = 100, modified = 1_000))
+            inspection = LocalBookInspection("application/epub+zip", MediaProfile.EPUB, emptyList(), currentExtension)
+        }
+        val manager = LocalLibraryManager(repositories, platform, CoroutineScope(SupervisorJob() + Dispatchers.Default))
+        val library = manager.addLibrary(PlatformFile(sourceDirectory.toFile()), "Local")
+        val book = repositories.bookRepository.findAll().single()
+        val media = repositories.mediaRepository.get(book.id)
+        repositories.mediaRepository.save(media.copy(extension = currentExtension.copy(localInspectionVersion = 0, positions = emptyList())))
+        val metadata = repositories.bookMetadataRepository.get(book.id).copy(
+            title = "My title", titleLock = true, number = "Special", numberLock = true,
+        )
+        repositories.bookMetadataRepository.save(metadata)
+        val progress = OfflineReadProgress(book.id, OfflineUser.ROOT, page = 0, completed = false,
+            locator = snd.komga.client.book.R2Locator("chapter.xhtml", "application/xhtml+xml"))
+        repositories.readProgressRepository.save(progress)
+        val storedProgress = repositories.readProgressRepository.find(book.id, OfflineUser.ROOT)
+
+        manager.scan(library.id)
+
+        assertEquals(2, platform.inspectionCount)
+        assertEquals(book.id, repositories.bookRepository.findAll().single().id)
+        assertEquals(metadata, repositories.bookMetadataRepository.get(book.id))
+        assertEquals(storedProgress, repositories.readProgressRepository.find(book.id, OfflineUser.ROOT))
+        assertEquals(currentExtension, repositories.mediaRepository.get(book.id).extension)
+        assertEquals(0, repositories.mediaRepository.get(book.id).pageCount)
+        manager.scan(library.id)
+        assertEquals(2, platform.inspectionCount, "the migrated unchanged EPUB must not be reopened")
+
+        // The first browser callback after migration must still save through the real transaction/repository path.
+        val action = snd.komelia.offline.readprogress.actions.ProgressMarkProgressionAction(
+            repositories.mediaRepository, repositories.readProgressRepository,
+            repositories.transactionTemplate, kotlinx.coroutines.flow.MutableSharedFlow(),
+        )
+        action.run(book.id, OfflineUser.ROOT, snd.komga.client.book.R2Progression(
+            modified = kotlin.time.Instant.fromEpochMilliseconds(1_000),
+            device = snd.komga.client.book.R2Device("test", "Test"),
+            locator = snd.komga.client.book.R2Locator("http://komelia/api/v1/books/${book.id.value}/resource/chapter.xhtml", "application/xhtml+xml",
+                locations = snd.komga.client.book.R2Location(progression = 0.5f)),
+        ))
+        assertEquals(0.5f, repositories.readProgressRepository.find(book.id, OfflineUser.ROOT)?.locator?.locations?.totalProgression)
+    }
+
+    @Test
     fun separatesLocalSourceBooksFromRemoteDownloads() = runBlocking {
         val tempDirectory = createTempDirectory("komelia-local-source-isolation-test")
         val sourceDirectory = tempDirectory.resolve("source").createDirectories()
@@ -481,6 +710,7 @@ class LocalLibraryManagerIntegrationTest {
     private class FakeLocalLibraryPlatform(private val sourceDirectory: Path) : LocalLibraryPlatform {
         var files: List<LocalLibraryFile> = emptyList()
         var inspectionCount: Int = 0
+        var inspection: LocalBookInspection? = null
 
         fun file(relativePath: String, size: Long, modified: Long) = LocalLibraryFile(
             file = PlatformFile(sourceDirectory.resolve(relativePath).toFile()),
@@ -494,6 +724,7 @@ class LocalLibraryManagerIntegrationTest {
 
         override suspend fun inspect(file: LocalLibraryFile): LocalBookInspection {
             inspectionCount++
+            inspection?.let { return it }
             return LocalBookInspection(
                 mediaType = "application/zip",
                 mediaProfile = MediaProfile.DIVINA,

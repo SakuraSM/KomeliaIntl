@@ -2,12 +2,18 @@ package snd.komelia.ui.reader.image.settings
 
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -18,6 +24,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.LayoutDirection.Ltr
 import androidx.compose.ui.unit.LayoutDirection.Rtl
 import androidx.compose.ui.unit.dp
@@ -34,12 +41,18 @@ import snd.komelia.settings.model.ReaderType.CONTINUOUS
 import snd.komelia.settings.model.ReaderType.PAGED
 import snd.komelia.settings.model.ReaderType.PANELS
 import snd.komelia.ui.LocalPlatform
+import snd.komelia.ui.LocalMacOS
+import snd.komelia.ui.LocalWindowState
 import snd.komelia.ui.LocalWindowWidth
+import snd.komelia.ui.reader.ReaderImmersionControls
+import snd.komelia.ui.platform.PlatformType
 import snd.komelia.ui.platform.PlatformType.DESKTOP
+import snd.komelia.ui.platform.WindowSizeClass
 import snd.komelia.ui.platform.WindowSizeClass.COMPACT
 import snd.komelia.ui.platform.WindowSizeClass.MEDIUM
 import snd.komelia.ui.reader.image.PageMetadata
 import snd.komelia.ui.reader.image.ReaderState
+import snd.komelia.ui.reader.image.PageShareAction
 import snd.komelia.ui.reader.image.ScreenScaleState
 import snd.komelia.ui.reader.image.common.PageSpreadProgressSlider
 import snd.komelia.ui.reader.image.common.ProgressSlider
@@ -47,6 +60,11 @@ import snd.komelia.ui.reader.image.continuous.ContinuousReaderState
 import snd.komelia.ui.reader.image.paged.PagedReaderState
 import snd.komelia.ui.reader.image.panels.PanelsReaderState
 import snd.komelia.ui.settings.imagereader.onnxruntime.OnnxRuntimeSettingsState
+import snd.komelia.ui.common.components.LocalSurfaceAppearance
+import snd.komelia.settings.model.AppSurfaceStyle
+
+internal fun usesImageReaderSideMenu(width: WindowSizeClass, platform: PlatformType): Boolean =
+    platform == DESKTOP || (width != COMPACT && width != MEDIUM)
 
 @Composable
 fun BoxScope.SettingsOverlay(
@@ -62,10 +80,29 @@ fun BoxScope.SettingsOverlay(
     onBackPress: () -> Unit,
     ohShowHelpDialogChange: (Boolean) -> Unit,
     onSettingsDialogVisibilityChange: (Boolean) -> Unit,
+    onProgressInteractionChange: (Boolean) -> Unit = {},
+    pageShareAction: PageShareAction? = null,
+    modeHintPreference: snd.komelia.ui.settings.imagereader.ReaderModeHintPreference? = null,
+    modeActions: ReaderModeActions? = null,
 ) {
     if (!show) return
     val windowWidth = LocalWindowWidth.current
     val platform = LocalPlatform.current
+    val mac = LocalMacOS.current
+    val useSideMenu = usesImageReaderSideMenu(windowWidth, platform)
+    DisposableEffect(useSideMenu, mac) {
+        onDispose { onSettingsDialogVisibilityChange(false) }
+    }
+    var macSettingsOpen by remember { mutableStateOf(false) }
+    var macPagePickerOpen by remember { mutableStateOf(false) }
+    val onMacSettingsVisibilityChange: (Boolean) -> Unit = {
+        macSettingsOpen = it
+        onSettingsDialogVisibilityChange(macSettingsOpen || macPagePickerOpen)
+    }
+    val onMacPagePickerVisibilityChange: (Boolean) -> Unit = {
+        macPagePickerOpen = it
+        onSettingsDialogVisibilityChange(macSettingsOpen || macPagePickerOpen)
+    }
     val book = commonReaderState.booksState.collectAsState().value?.currentBook
     val readerType = commonReaderState.readerType.collectAsState().value
     val coroutineScope = rememberCoroutineScope()
@@ -81,12 +118,44 @@ fun BoxScope.SettingsOverlay(
     val flashDuration = commonReaderState.flashDuration.collectAsState().value
     val flashEveryNPages = commonReaderState.flashEveryNPages.collectAsState().value
     val flashWith = commonReaderState.flashWith.collectAsState().value
+    val windowState = LocalWindowState.current
+    val keepScreenOn = commonReaderState.readerKeepScreenOn.collectAsState().value
+    val screenBrightness = commonReaderState.readerScreenBrightness.collectAsState().value
+    val statusBarEnabled = commonReaderState.readerStatusBarEnabled.collectAsState().value
+    val immersionContent: @Composable () -> Unit = {
+        ReaderImmersionControls(
+            windowState = windowState,
+            keepScreenOn = keepScreenOn,
+            onKeepScreenOnChange = commonReaderState::onReaderKeepScreenOnChange,
+            screenBrightness = screenBrightness,
+            onScreenBrightnessChange = commonReaderState::onReaderScreenBrightnessChange,
+            statusBarEnabled = statusBarEnabled,
+            onStatusBarEnabledChange = commonReaderState::onReaderStatusBarEnabledChange,
+        )
+    }
+    var sliderAnchorPage by remember { mutableStateOf<Int?>(null) }
+    val handleProgressInteraction: (Boolean) -> Unit = { interacting ->
+        if (interacting) {
+            if (sliderAnchorPage == null) sliderAnchorPage = commonReaderState.readProgressPage.value
+        } else {
+            sliderAnchorPage = null
+        }
+        onProgressInteractionChange(interacting)
+    }
+    val recordJumpToPage: (Int) -> Unit = { targetPage ->
+        val fromPage = sliderAnchorPage ?: commonReaderState.readProgressPage.value
+        commonReaderState.recordProgressJump(fromPage, targetPage)
+    }
 
-    if ((windowWidth == COMPACT || windowWidth == MEDIUM) && platform != DESKTOP) {
+    if (!useSideMenu) {
         BottomSheetSettingsOverlay(
             book = book,
+            modeHintPreference = modeHintPreference,
+            volumeKeys = commonReaderState.volumeKeysNavigation.collectAsState().value,
+            onVolumeKeysChange = commonReaderState::onVolumeKeysNavigationChange,
+            onPagedModeChoice = modeActions?.selectPagedLayout,
             readerType = readerType,
-            onReaderTypeChange = commonReaderState::onReaderTypeChange,
+            onReaderTypeChange = modeActions?.selectType ?: { type -> commonReaderState.onReaderTypeChange(type) },
             isColorCorrectionsActive = isColorCorrectionsActive,
             onColorCorrectionClick = onColorCorrectionClick,
             availableUpsamplingModes = availableUpsamplingModes,
@@ -116,15 +185,21 @@ fun BoxScope.SettingsOverlay(
             onFlashWithChange = commonReaderState::onFlashWithChange,
 
             onBackPress = onBackPress,
-            onSettingsDialogVisibilityChange = onSettingsDialogVisibilityChange,
+            onSettingsDialogVisibilityChange = if (mac) onMacSettingsVisibilityChange else onSettingsDialogVisibilityChange,
+            pageShareAction = pageShareAction,
+            immersionContent = immersionContent,
         )
     } else {
         SettingsSideMenuOverlay(
             book = book,
+            modeHintPreference = modeHintPreference,
+            volumeKeys = commonReaderState.volumeKeysNavigation.collectAsState().value,
+            onVolumeKeysChange = commonReaderState::onVolumeKeysNavigationChange,
             readerType = readerType,
-            onReaderTypeChange = commonReaderState::onReaderTypeChange,
+            onReaderTypeChange = modeActions?.selectType ?: { type -> commonReaderState.onReaderTypeChange(type) },
             isColorCorrectionsActive = isColorCorrectionsActive,
             onColorCorrectionClick = onColorCorrectionClick,
+            pageShareAction = pageShareAction,
             availableUpsamplingModes = availableUpsamplingModes,
             upsamplingMode = upsamplingMode,
             onUpsamplingModeChange = commonReaderState::onUpsamplingModeChange,
@@ -157,8 +232,15 @@ fun BoxScope.SettingsOverlay(
 
             onBackPress = onBackPress,
             onShowHelpMenu = { ohShowHelpDialogChange(true) },
+            onSettingsDialogVisibilityChange = if (mac) onMacSettingsVisibilityChange else onSettingsDialogVisibilityChange,
+            immersionContent = immersionContent,
         )
     }
+    val showBadge = (windowWidth == COMPACT || windowWidth == MEDIUM) && platform != DESKTOP &&
+        LocalSurfaceAppearance.current.style == AppSurfaceStyle.LIQUID_GLASS
+    val badgeModifier = Modifier.align(Alignment.TopEnd)
+        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+        .padding(top=58.dp*LocalDensity.current.fontScale.coerceAtLeast(1f),end=12.dp)
     when (readerType) {
         PAGED -> {
             val readingDirection = pagedReaderState.readingDirection.collectAsState().value
@@ -168,14 +250,26 @@ fun BoxScope.SettingsOverlay(
                     PagedReadingDirection.RIGHT_TO_LEFT -> Rtl
                 }
             }
+            val spreads = pagedReaderState.pageSpreads.collectAsState().value
+            val spreadIndex = pagedReaderState.currentSpreadIndex.collectAsState().value
             PageSpreadProgressSlider(
-                pageSpreads = pagedReaderState.pageSpreads.collectAsState().value,
-                currentSpreadIndex = pagedReaderState.currentSpreadIndex.collectAsState().value,
-                onPageNumberChange = pagedReaderState::onPageChange,
+                pageSpreads = spreads,
+                currentSpreadIndex = spreadIndex,
+                onPageNumberChange = { targetSpreadIndex ->
+                    val targetPage = spreads.getOrNull(targetSpreadIndex)?.firstOrNull()?.pageNumber ?: (targetSpreadIndex + 1)
+                    recordJumpToPage(targetPage)
+                    pagedReaderState.onPageChange(targetSpreadIndex)
+                },
                 show = show,
                 layoutDirection = layoutDirection,
-                modifier = Modifier.align(Alignment.BottomStart)
+                modifier = Modifier.align(Alignment.BottomStart),
+                onPagePickerVisibilityChange = onMacPagePickerVisibilityChange,
+                onProgressInteractionChange = handleProgressInteraction,
             )
+            if (showBadge) {
+                val spread = spreads.getOrNull(spreadIndex).orEmpty().let { if(layoutDirection==Rtl)it.reversed()else it }
+                ImageReaderProgressBadge(spread.map { it.pageNumber }.joinToString("-"),spreads.sumOf { it.size },badgeModifier)
+            }
         }
 
         PANELS -> {
@@ -192,11 +286,18 @@ fun BoxScope.SettingsOverlay(
             PageSpreadProgressSlider(
                 pageSpreads = pages.map { listOf(it) },
                 currentSpreadIndex = currentIndex.page,
-                onPageNumberChange = panelsReaderState::onPageChange,
+                onPageNumberChange = { targetIndex ->
+                    val targetPage = pages.getOrNull(targetIndex)?.pageNumber ?: (targetIndex + 1)
+                    recordJumpToPage(targetPage)
+                    panelsReaderState.onPageChange(targetIndex)
+                },
                 show = show,
                 layoutDirection = layoutDirection,
-                modifier = Modifier.align(Alignment.BottomStart)
+                modifier = Modifier.align(Alignment.BottomStart),
+                onPagePickerVisibilityChange = onMacPagePickerVisibilityChange,
+                onProgressInteractionChange = handleProgressInteraction,
             )
+            if (showBadge) ImageReaderProgressBadge(pages.getOrNull(currentIndex.page)?.pageNumber?.toString(),pages.size,badgeModifier)
 
         }
 
@@ -210,14 +311,23 @@ fun BoxScope.SettingsOverlay(
                 }
             }
 
+            val pages = continuousReaderState.currentBookPages.collectAsState(emptyList()).value
+            val pageIndex = continuousReaderState.currentBookPageIndex.collectAsState(0).value
             ProgressSlider(
-                pages = continuousReaderState.currentBookPages.collectAsState(emptyList()).value,
-                currentPageIndex = continuousReaderState.currentBookPageIndex.collectAsState(0).value,
-                onPageNumberChange = { coroutineScope.launch { continuousReaderState.scrollToBookPage(it + 1) } },
+                pages = pages,
+                currentPageIndex = pageIndex,
+                onPageNumberChange = { targetIndex ->
+                    val targetPage = targetIndex + 1
+                    recordJumpToPage(targetPage)
+                    coroutineScope.launch { continuousReaderState.scrollToBookPage(targetPage) }
+                },
                 show = show,
                 layoutDirection = layoutDirection,
-                modifier = Modifier.align(Alignment.BottomStart)
+                modifier = Modifier.align(Alignment.BottomStart),
+                onPagePickerVisibilityChange = onMacPagePickerVisibilityChange,
+                onProgressInteractionChange = handleProgressInteraction,
             )
+            if (showBadge) ImageReaderProgressBadge(pages.getOrNull(pageIndex)?.pageNumber?.toString(),pages.size,badgeModifier)
 
         }
     }

@@ -55,6 +55,10 @@ import snd.komelia.ui.platform.PlatformType.MOBILE
 import snd.komelia.ui.platform.PlatformType.WEB_KOMF
 import snd.komelia.ui.platform.WindowSizeClass
 import snd.komelia.settings.model.AppLanguage
+import snd.komelia.settings.model.AppSurfaceStyle
+import snd.komelia.ui.common.components.LocalFrostedPageHeaders
+import snd.komelia.ui.common.components.LocalSurfaceAppearance
+import snd.komelia.ui.common.components.SurfaceAppearance
 import snd.komelia.updates.AppRelease
 import snd.komelia.updates.StartupUpdateChecker
 
@@ -68,9 +72,18 @@ fun MainView(
     platformType: PlatformType,
     keyEvents: SharedFlow<KeyEvent>,
     appLocaleController: AppLocaleController = NoOpAppLocaleController,
+    onFirstScreenReady: (() -> Unit)? = null,
 ) {
     var theme by rememberSaveable { mutableStateOf(Theme.DARK) }
     var appLanguage by rememberSaveable { mutableStateOf(AppLanguage.SYSTEM) }
+    var surfaceStyle by remember { mutableStateOf(AppSurfaceStyle.CLASSIC) }
+    var reduceTransparency by remember { mutableStateOf(false) }
+    LaunchedEffect(dependencies) {
+        dependencies?.appRepositories?.settingsRepository?.getSurfaceStyle()?.collect { surfaceStyle = it }
+    }
+    LaunchedEffect(dependencies) {
+        dependencies?.appRepositories?.settingsRepository?.getReduceTransparency()?.collect { reduceTransparency = it }
+    }
     LaunchedEffect(dependencies) {
         dependencies?.appRepositories?.settingsRepository?.getAppTheme()?.collect { theme = it.toTheme() }
     }
@@ -82,6 +95,7 @@ fun MainView(
     }
 
     val isReducedMotion = rememberSystemReducedMotion()
+    val glassSupported = rememberGlassRenderingSupported()
     key(appLanguage) {
         KomeliaTheme(appTheme = theme.toAppTheme(), isReducedMotion = isReducedMotion) {
         ConfigurePlatformTheme(theme)
@@ -109,10 +123,14 @@ fun MainView(
             if (viewModelFactory == null) return@Surface
 
             CompositionLocalProvider(
+                LocalSurfaceAppearance provides SurfaceAppearance(surfaceStyle, theme.toAppTheme(), reduceTransparency, glassSupported),
+                LocalFrostedPageHeaders provides (platformType == MOBILE),
+                LocalFirstScreenReady provides onFirstScreenReady,
                 LocalViewModelFactory provides viewModelFactory,
                 LocalNotifications provides dependencies.appNotifications,
                 LocalKomgaEvents provides dependencies.komgaEvents.events,
                 LocalKomfIntegration provides dependencies.appRepositories.komfSettingsRepository.getKomfEnabled(),
+                LocalKomfMangaBakaIntegration provides dependencies.appRepositories.komfSettingsRepository.getMangaBakaEnabled(),
                 LocalKeyEvents provides keyEvents,
                 LocalPlatform provides platformType,
                 LocalKomeliaLayout provides komeliaLayoutSpec(platformType, windowWidth),
@@ -143,7 +161,7 @@ fun MainView(
 @Composable
 private fun MainContent(
     platformType: PlatformType,
-    komgaSharedState: KomgaAuthenticationState
+    komgaSharedState: KomgaAuthenticationState,
 ) {
     val loginScreen = remember(platformType) {
         when (platformType) {

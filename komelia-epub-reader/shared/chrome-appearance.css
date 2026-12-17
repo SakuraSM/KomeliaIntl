@@ -1,0 +1,439 @@
+/* Only marked application controls use the host material. Never select book content. */
+[data-komelia-popup] {
+  border-radius: 24px !important;
+}
+[data-komelia-chrome] :is(button, a, [role="option"], [role="tab"], .v-list-item):not(.komelia-reader-action) {
+  border-radius: 12px;
+}
+[data-komelia-chrome] :is(input:not([type]), input[type="text"], input[type="number"], input[type="search"], textarea, select) {
+  border-radius: 12px;
+}
+:root:is([data-komelia-surface="glass"], [data-komelia-surface="solid"]) [data-komelia-popup] :is(.v-table, th, td) {
+  background: transparent !important;
+  color: inherit !important;
+}
+:root[data-komelia-surface="glass"] [data-komelia-chrome] {
+  --komelia-chrome-color: #eef5ff;
+  --komelia-chrome-background: rgb(28 48 69 / 74%);
+  --komelia-chrome-filter: blur(24px) saturate(1.25);
+  --komelia-highlight-shadow: transparent;
+  --komelia-highlight-light: rgb(255 255 255 / 6.5%);
+  color: var(--komelia-chrome-color) !important;
+  background: var(--komelia-chrome-background) !important;
+  border: 1px solid rgb(209 231 255 / 16%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 12%);
+  backdrop-filter: var(--komelia-chrome-filter);
+  -webkit-backdrop-filter: var(--komelia-chrome-filter);
+}
+:root[data-komelia-surface="glass"][data-komelia-theme="LIGHT"] [data-komelia-chrome] {
+  --komelia-chrome-color: #13283e;
+  --komelia-chrome-background: rgb(242 248 255 / 80%);
+  --komelia-highlight-shadow: transparent;
+  --komelia-highlight-light: rgb(255 255 255 / 48%);
+  border-color: rgb(19 40 62 / 10%);
+}
+:root[data-komelia-surface="glass"][data-komelia-theme="DARKER"] [data-komelia-chrome] {
+  --komelia-chrome-background: rgb(9 18 30 / 74%);
+}
+:root[data-komelia-reduced-motion="true"] [data-komelia-chrome],
+:root[data-komelia-reduced-motion="true"] [data-komelia-chrome-motion] {
+  animation: none !important;
+  transition: none !important;
+  transform: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-komelia-chrome], [data-komelia-chrome-motion] {
+    animation: none !important;
+    transition: none !important;
+    transform: none !important;
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  :root[data-komelia-surface="glass"] [data-komelia-chrome] {
+    background: #1d2e42 !important;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  :root[data-komelia-surface="glass"][data-komelia-theme="LIGHT"] [data-komelia-chrome] { background: #fafcff !important; }
+  :root[data-komelia-surface="glass"][data-komelia-theme="DARKER"] [data-komelia-chrome] { background: #172638 !important; }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root[data-komelia-surface="glass"] [data-komelia-chrome] { background: #1d2e42 !important; }
+  :root[data-komelia-surface="glass"][data-komelia-theme="LIGHT"] [data-komelia-chrome] { background: #fafcff !important; }
+  :root[data-komelia-surface="glass"][data-komelia-theme="DARKER"] [data-komelia-chrome] { background: #172638 !important; }
+}
+
+:root[data-komelia-surface="solid"] [data-komelia-chrome] {
+  background: #1d2e42 !important;
+  color: #eef5ff !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+:root[data-komelia-surface="solid"][data-komelia-theme="LIGHT"] [data-komelia-chrome] { background: #fafcff !important; color: #182637 !important; }
+:root[data-komelia-surface="solid"][data-komelia-theme="DARKER"] [data-komelia-chrome] { background: #172638 !important; }
+
+:root:is([data-komelia-surface="glass"], [data-komelia-surface="solid"]) [data-komelia-chrome] :is(button, a, [role="tab"], [role="option"], .v-list-item, [class*="text-white"]) {
+  color: inherit !important;
+}
+:root[data-komelia-surface="glass"] [data-komelia-chrome] :is([aria-selected="true"], [aria-pressed="true"], [aria-expanded="true"], [data-komelia-highlight="true"], .v-btn--active, .v-list-item--active, :focus-visible) {
+  background: transparent !important;
+  border: 0 !important;
+  outline: none;
+  box-shadow: 0 -2px 12px var(--komelia-highlight-light);
+  font-weight: 600;
+}
+:root[data-komelia-surface="glass"] [data-komelia-chrome] :is(.v-btn--active, .v-list-item--active) > :is(.v-btn__overlay, .v-list-item__overlay) {
+  opacity: 0 !important;
+}
+:root[data-komelia-surface="glass"] [data-komelia-chrome] .v-tab__slider { display: none; }
+[data-komelia-chrome] button, button[data-komelia-chrome] { min-width: 48px; min-height: 48px; }
+[data-komelia-chrome] :focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+:root[data-komelia-surface="glass"] [data-komelia-chrome] :focus-visible { outline: none; }
+:root[data-komelia-surface="glass"] button[data-komelia-chrome]:focus-visible {
+  outline: none;
+  box-shadow: 0 -2px 12px var(--komelia-highlight-light);
+}
+@media (pointer: fine) {
+  [data-komelia-chrome] button, button[data-komelia-chrome] { min-width: 40px; min-height: 40px; }
+}
+
+/* The top bar follows the native image/PDF reader; progress controls remain floating. */
+[data-komelia-toolbar="top"] {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  box-sizing: border-box;
+  inset-inline: 0;
+  width: 100%;
+  min-height: 48px;
+  padding-inline: 12px;
+  border-radius: 0;
+  color: #eef5ff;
+  background: #1d2e42;
+}
+.komelia-reader-title {
+  flex: 1;
+  min-width: 0;
+  margin-inline: 8px;
+  line-height: 24px;
+  text-align: start;
+}
+.komelia-reader-title > * {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.komelia-reader-title > strong { font-size: 16px; font-weight: 500; }
+.komelia-reader-title > span { font-size: 16px; font-weight: 400; }
+.komelia-reader-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 48px;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+.komelia-reader-action:disabled { opacity: .38; cursor: default; }
+.komelia-reader-action :is(svg, .v-icon) { width: 20px; height: 20px; font-size: 20px; }
+@media (pointer: fine) {
+  [data-komelia-toolbar="top"] { min-height: 40px; }
+  .komelia-reader-action { flex-basis: 40px; width: 40px; height: 40px; }
+  .komelia-reader-title { line-height: 20px; }
+  .komelia-reader-title > span { font-size: 14px; }
+}
+:root[data-komelia-surface="glass"] [data-komelia-toolbar="bottom"] {
+  inset-inline: 12px;
+  width: calc(100% - 24px) !important;
+  border-radius: 20px;
+}
+:root[data-komelia-surface="glass"] [data-komelia-toolbar="top"] {
+  top: var(--komelia-safe-top, env(safe-area-inset-top, 0px)) !important;
+}
+:root[data-komelia-surface="glass"] [data-komelia-toolbar="bottom"] {
+  bottom: max(12px, var(--komelia-safe-bottom, env(safe-area-inset-bottom, 0px))) !important;
+}
+
+/* The surrounding application material is independent of the publication's reading theme. */
+[data-komelia-reader-settings] { border-radius: 24px 24px 0 0 !important; max-height: 82dvh; overflow: auto; overscroll-behavior: contain; }
+[data-komelia-reader-settings] :is(.v-list,.v-list-item,.v-card-text,.v-toolbar) { background: transparent !important; color: inherit !important; }
+[data-komelia-reader-settings] .v-list-subheader { min-height: 32px; font-size: 14px !important; opacity: 1; }
+[data-komelia-reader-settings] .v-list-item { padding-inline: 20px; min-height: 56px; }
+[data-komelia-reader-settings] .v-toolbar { min-height: 48px; }
+[data-komelia-chrome] [data-komelia-chrome] { background: transparent !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; border: 0; box-shadow: none; }
+:root[data-komelia-surface="glass"] [data-komelia-chrome] :is([aria-pressed="true"],.v-btn--active,.v-list-item--active) { background: #184a64 !important; color: #b6ebff !important; border: 1px solid #5ac9ee !important; box-shadow: none; }
+:root[data-komelia-surface="glass"][data-komelia-theme="LIGHT"] [data-komelia-chrome] :is([aria-pressed="true"],.v-btn--active,.v-list-item--active) { background: #d4ebf7 !important; color: #075576 !important; }
+:root[data-komelia-surface][data-komelia-theme] [data-komelia-chrome] [data-komelia-theme-swatch] { background: var(--komelia-swatch-background) !important; color: var(--komelia-swatch-foreground) !important; border: 1px solid transparent !important; }
+:root[data-komelia-surface][data-komelia-theme] [data-komelia-chrome] [data-komelia-theme-swatch][aria-pressed="true"] { border: 2px solid #70d9ff !important; box-shadow: inset 0 0 0 1px #082839; }
+:root[data-komelia-surface="glass"] [data-komelia-chrome] :focus-visible { outline: 2px solid #70d9ff; outline-offset: 2px; }
+
+[data-komelia-reader-settings] .komelia-reading-settings { display: flex; flex-direction: column; gap: 8px; }
+[data-komelia-reader-settings] .komelia-reading-settings :is(input, select) { min-height: 48px; accent-color: #70d9ff; }
+.komelia-advanced-settings { border-top: 1px solid rgb(176 211 242 / 17%); }
+
+[data-komelia-chrome] { box-sizing: border-box; }
+:root[data-komelia-surface] [data-komelia-chrome] [data-komelia-chrome] { background: transparent !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; border: 0; box-shadow: none; }
+:root[data-komelia-surface="classic"] [data-komelia-reader-settings],
+:root[data-komelia-surface="classic"] [data-komelia-reader-contents] { background: #132234 !important; color: #eef5ff !important; }
+:root[data-komelia-surface="classic"][data-komelia-theme="LIGHT"] [data-komelia-reader-settings],
+:root[data-komelia-surface="classic"][data-komelia-theme="LIGHT"] [data-komelia-reader-contents] { background: #f8fbfe !important; color: #13283e !important; }
+[data-komelia-reader-contents] { border-radius: 24px 24px 0 0 !important; }
+@media (min-width: 840px) { [data-komelia-reader-contents] { border-radius: 24px !important; } }
+
+[data-komelia-reader-contents] :is(.v-list,.v-list-item,.v-list-group,.v-tabs-window,.v-card-text) { background: transparent !important; color: inherit !important; }
+:root[data-komelia-platform="android"] .v-navigation-drawer[data-komelia-reader-contents] .v-navigation-drawer__content { padding-top: var(--komelia-safe-top, env(safe-area-inset-top, 0px)); padding-bottom: max(var(--komelia-ime-bottom, 0px), var(--komelia-safe-bottom, env(safe-area-inset-bottom, 0px))); }
+:root[data-komelia-theme="LIGHT"] .komelia-reading-settings input[type="range"] { accent-color: #00638d; }
+:root[data-komelia-surface="glass"] [data-komelia-toolbar="top"] { border: 0; box-shadow: inset 0 -1px 0 rgb(209 231 255 / 20%); }
+
+:root:is([data-komelia-surface="glass"], [data-komelia-surface="solid"]) [data-komelia-chrome] :is([data-komelia-toggle-option]:not([data-komelia-theme-swatch]):not([aria-pressed="true"]), [data-komelia-font-choice]) {
+  color: inherit !important;
+  background: transparent !important;
+  border: 1px solid rgb(176 211 242 / 40%);
+  box-shadow: none;
+}
+:root[data-komelia-surface="solid"] [data-komelia-chrome] [data-komelia-toggle-option][aria-pressed="true"]:not([data-komelia-theme-swatch]) { background: #184a64 !important; color: #b6ebff !important; }
+:root[data-komelia-surface="solid"][data-komelia-theme="LIGHT"] [data-komelia-chrome] [data-komelia-toggle-option][aria-pressed="true"]:not([data-komelia-theme-swatch]) { background: #d4ebf7 !important; color: #075576 !important; }
+:root[data-komelia-surface="classic"] [data-komelia-reader-settings] [data-komelia-toggle-option]:not([data-komelia-theme-swatch]) { background: transparent !important; color: inherit !important; }
+:root[data-komelia-surface="classic"] [data-komelia-reader-settings] [data-komelia-toggle-option][aria-pressed="true"]:not([data-komelia-theme-swatch]) { background: #70d9ff !important; color: #00324a !important; }
+:root[data-komelia-surface="classic"][data-komelia-theme="LIGHT"] [data-komelia-reader-settings] [data-komelia-toggle-option][aria-pressed="true"]:not([data-komelia-theme-swatch]) { background: #00638d !important; color: white !important; }
+
+/* Form panels need a stable reading surface even over a bright publication. */
+:root[data-komelia-surface="glass"] [data-komelia-popup] { --komelia-chrome-background: rgb(20 37 56 / 96%); }
+:root[data-komelia-surface="glass"][data-komelia-theme="LIGHT"] [data-komelia-popup] { --komelia-chrome-background: rgb(242 248 255 / 94%); }
+:root[data-komelia-surface="glass"][data-komelia-theme="DARKER"] [data-komelia-popup] { --komelia-chrome-background: rgb(9 18 30 / 94%); }
+[data-komelia-reader-settings] .v-list-subheader { padding-inline: 20px; font-weight: 600; }
+[data-komelia-reader-settings] .komelia-settings-segments { background: rgb(var(--v-theme-on-surface), .05); }
+
+/* Geometry shared by the two independent EPUB implementations. */
+.komelia-sheet-handle { width: 34px; height: 4px; border-radius: 4px; margin: 10px auto 2px; background: #52738c; }
+[data-komelia-reader-settings] .komelia-reading-settings { gap: 0; }
+[data-komelia-reader-settings] .komelia-reading-settings > section.inline-row { min-height: 53px; padding-bottom: 4px; border-bottom: 1px solid rgb(176 211 242 / 17%); margin-bottom: 8px; }
+[data-komelia-reader-settings] .komelia-reading-settings .theme-grid { gap: 8px 12px; }
+[data-komelia-reader-settings] .komelia-reading-settings > section.inline-row:first-child { margin-bottom: 4px; }
+[data-komelia-reader-settings] .komelia-reading-settings > .lg\:col-span-2 > section { padding-bottom: 8px; }
+[data-komelia-reader-settings] .komelia-reading-settings > .lg\:col-span-2 > section > div:first-child { height: 47px; align-items: flex-end; }
+[data-komelia-reader-settings] .komelia-reading-settings .font-row-controls [data-komelia-font-choice] { color: inherit; background: transparent !important; border: 0 !important; box-shadow: none !important; padding-inline: 0; font-weight: 400; justify-content: end; }
+[data-komelia-reader-settings] .komelia-reading-settings .font-row-controls [data-komelia-font-choice] svg { transform: rotate(-90deg); }
+[data-komelia-reader-settings] .komelia-reading-settings > .h-full { border-top: 1px solid rgb(176 211 242 / 17%); padding-block: 12px; }
+[data-komelia-reader-settings] .komelia-reading-settings > .h-full section { padding: 0; min-height: 48px; }
+[data-komelia-reader-settings] .komelia-reading-settings > .h-full [data-komelia-toggle-option] { margin: 0; width: 100%; min-height: 40px; font-size: 14px; }
+[data-komelia-reader-settings] .komelia-reading-settings > .h-full section > div:last-child > div { flex-wrap: nowrap; margin: 0; border: 1px solid rgb(176 211 242 / 30%); border-radius: 12px; overflow: hidden; }
+[data-komelia-reader-settings] .komelia-reading-settings > .h-full section > div:last-child > div > div { flex: 1; }
+[data-komelia-reader-settings] .komelia-reading-settings > .h-full section > div:last-child { margin-right: -4px; }
+[data-komelia-reader-settings] .komelia-reading-settings .inline-row > div:first-child { flex: 0 0 68px; max-width: 40%; }
+[data-komelia-reader-settings] .komelia-reading-settings > .h-full section > div:last-child > div { position: relative; border: 0; overflow: visible; }
+[data-komelia-reader-settings] .komelia-reading-settings > .h-full section > div:last-child > div::before { content: ''; position: absolute; inset: 5px 0; border: 1px solid rgb(176 211 242 / 30%); border-radius: 12px; pointer-events: none; }
+[data-komelia-reader-settings] .komelia-reading-settings > .h-full [data-komelia-toggle-option] { height: 48px; padding-block: 4px; border: 0 !important; background-clip: content-box !important; }
+[data-komelia-reader-settings] .komelia-settings-segments { position: relative; border: 0; overflow: visible; }
+/* Keep the outlined group and its selected fill on the same 40px painted track. */
+[data-komelia-reader-settings] .komelia-settings-segments { background: transparent; }
+:root[data-komelia-surface] [data-komelia-reader-settings] .komelia-settings-segments > .v-btn { border: 0 !important; }
+[data-komelia-reader-settings] .komelia-settings-segments::before { content: ''; position: absolute; inset: 5px 0 9px; border: 1px solid rgb(var(--v-theme-on-surface), .25); border-radius: 12px; pointer-events: none; }
+[data-komelia-reader-settings] .komelia-settings-segments > .v-btn { height: 48px; padding: 5px 0 9px; background-clip: content-box !important; }
+:root:is([data-komelia-surface="glass"], [data-komelia-surface="solid"]) [data-komelia-reader-settings] :is([data-komelia-toggle-option],.v-btn)[aria-pressed="true"]:not([data-komelia-theme-swatch]),
+:root:is([data-komelia-surface="glass"], [data-komelia-surface="solid"]) [data-komelia-reader-settings] .komelia-settings-segments > .v-btn--active { background: #70d9ff !important; color: #00324a !important; border-color: transparent !important; }
+:root:is([data-komelia-surface="glass"], [data-komelia-surface="solid"])[data-komelia-theme="LIGHT"] [data-komelia-reader-settings] :is([data-komelia-toggle-option],.v-btn)[aria-pressed="true"]:not([data-komelia-theme-swatch]),
+:root:is([data-komelia-surface="glass"], [data-komelia-surface="solid"])[data-komelia-theme="LIGHT"] [data-komelia-reader-settings] .komelia-settings-segments > .v-btn--active { background: #00638d !important; color: white !important; }
+:root[data-komelia-surface] [data-komelia-reader-settings] .komelia-reading-settings > .h-full [data-komelia-toggle-option][aria-pressed],
+:root[data-komelia-surface] [data-komelia-reader-settings] .komelia-settings-segments > .v-btn { background-clip: content-box !important; }
+:root[data-komelia-surface] [data-komelia-reader-settings] .komelia-reading-settings > .h-full [data-komelia-toggle-option][aria-pressed] { border: 0 !important; padding: 5px 0; }
+:root[data-komelia-surface="glass"] [data-komelia-toolbar="top"] { top: var(--komelia-safe-top, env(safe-area-inset-top, 0px)) !important; inset-inline: 12px; width: calc(100% - 24px); border-radius: 12px; }
+:root[data-komelia-surface="glass"] nav[data-komelia-toolbar="top"] { position: relative; top: auto !important; inset-inline: auto; margin: var(--komelia-safe-top, env(safe-area-inset-top, 0px)) 12px 12px; }
+@media (max-width: 839px) {
+  .komelia-reader-title > span { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+
+/* Keep Mac reader controls compact without changing publication styles. */
+:root[data-komelia-platform="macos"][data-komelia-surface] [data-komelia-toolbar="top"] {
+  position: fixed !important;
+  inset-inline: auto !important;
+  left: max(12px, calc((100vw - 350px) / 2)) !important;
+  right: auto !important;
+  top: 16px !important;
+  width: 350px !important;
+  max-width: calc(100% - 24px);
+  min-height: 44px;
+  margin: 0 !important;
+  padding-inline: 4px;
+  justify-content: space-around;
+  border: 1px solid rgb(20 27 35 / 12%) !important;
+  border-radius: 22px !important;
+  color: #141b23 !important;
+  background: #ebeae6 !important;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 12%) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+:root[data-komelia-platform="macos"] [data-komelia-toolbar="top"] .komelia-reader-title {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+:root[data-komelia-platform="macos"] [data-komelia-toolbar="top"] .komelia-reader-action {
+  flex-basis: 44px;
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+}
+:root[data-komelia-platform="macos"] [data-komelia-toolbar="top"] .komelia-reader-action:focus-visible {
+  outline: 2px solid #005477 !important;
+  outline-offset: -3px;
+}
+
+[data-komelia-reader-paper-title],
+[data-komelia-reader-progress-summary],
+[data-komelia-reader-book-navigation] {
+  display: none !important;
+}
+
+/* Paper controls follow the EPUB colors without styling the book or changing its viewport. */
+@media (max-width: 839px) {
+  :root[data-komelia-platform="android"][data-komelia-surface] {
+    --komelia-paper-control-inset: 12px;
+    --komelia-paper-control-top: 10px;
+    --komelia-paper-target: 48px;
+    --komelia-paper-progress-width: 304px;
+    --komelia-paper-progress-height: 52px;
+    --komelia-paper-progress-bottom: 20px;
+  }
+
+  @supports (color: color-mix(in srgb, white 74%, transparent)) and ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    :root[data-komelia-platform="android"][data-komelia-surface="glass"] {
+      --komelia-paper-opacity: 74%;
+      --komelia-paper-filter: blur(20px) saturate(1.2);
+    }
+  }
+
+  @media (prefers-reduced-transparency: reduce) {
+    :root[data-komelia-platform="android"][data-komelia-surface="glass"] {
+      --komelia-paper-opacity: 100%;
+      --komelia-paper-filter: none;
+    }
+  }
+
+  :root[data-komelia-platform="android"][data-komelia-surface] :is([data-komelia-toolbar="top"], [data-komelia-reader-progress]) {
+    --komelia-paper-ink: var(--komelia-reader-ink, #242421);
+    --komelia-paper-fill: color-mix(in srgb, var(--komelia-reader-paper, #fff) 88%, #9e9271);
+    background: var(--komelia-reader-paper, #f4f1e8) !important;
+    background: color-mix(in srgb, var(--komelia-paper-fill) var(--komelia-paper-opacity, 100%), transparent) !important;
+    color: var(--komelia-paper-ink) !important;
+    border: 0;
+    box-shadow: none !important;
+    backdrop-filter: var(--komelia-paper-filter, none);
+    -webkit-backdrop-filter: var(--komelia-paper-filter, none);
+  }
+
+  :root[data-komelia-platform="android"][data-komelia-surface] [data-komelia-toolbar="top"] {
+    inset-inline: var(--komelia-paper-control-inset);
+    top: calc(var(--komelia-safe-top, env(safe-area-inset-top, 0px)) + var(--komelia-paper-control-top)) !important;
+    width: calc(100% - 2 * var(--komelia-paper-control-inset));
+    min-height: var(--komelia-paper-target);
+    padding-inline: 4px;
+    border-radius: 12px;
+  }
+
+  :root[data-komelia-platform="android"][data-komelia-surface] nav[data-komelia-toolbar="top"] {
+    position: relative;
+    inset: auto !important;
+    margin: calc(var(--komelia-safe-top, env(safe-area-inset-top, 0px)) + var(--komelia-paper-control-top)) var(--komelia-paper-control-inset) 0;
+  }
+
+  :root[data-komelia-platform="android"] [data-komelia-toolbar="top"] .komelia-reader-title {
+    margin-inline: 4px;
+  }
+
+  :root[data-komelia-platform="android"] [data-komelia-toolbar="top"] .komelia-reader-title strong {
+    font-size: 15px;
+    font-weight: 650;
+  }
+
+  :root[data-komelia-platform="android"] [data-komelia-reader-series-title] {
+    display: none !important;
+  }
+
+  :root[data-komelia-platform="android"] [data-komelia-reader-paper-title] {
+    display: block !important;
+  }
+
+  :root[data-komelia-platform="android"] :is([data-komelia-toolbar="top"], [data-komelia-reader-progress]) button {
+    flex: 0 0 var(--komelia-paper-target);
+    width: var(--komelia-paper-target);
+    min-width: var(--komelia-paper-target);
+    height: var(--komelia-paper-target);
+    min-height: var(--komelia-paper-target);
+    color: inherit !important;
+  }
+
+  :root[data-komelia-platform="android"] :is([data-komelia-toolbar="top"], [data-komelia-reader-progress]) button:focus-visible {
+    outline: 2px solid currentColor !important;
+    outline-offset: -4px;
+    box-shadow: none;
+  }
+
+  :root[data-komelia-platform="android"][data-komelia-surface] [data-komelia-reader-progress] {
+    width: min(var(--komelia-paper-progress-width), calc(100vw - 24px)) !important;
+    min-height: var(--komelia-paper-progress-height);
+    border-radius: calc(var(--komelia-paper-progress-height) / 2);
+    padding: 0 10px;
+    justify-content: space-between;
+  }
+
+  :root[data-komelia-platform="android"][data-komelia-surface] [data-komelia-toolbar="bottom"][data-komelia-reader-progress] {
+    inset-inline: 0;
+    margin-inline: auto;
+    bottom: max(var(--komelia-paper-progress-bottom), var(--komelia-safe-bottom, env(safe-area-inset-bottom, 0px))) !important;
+  }
+
+  :root[data-komelia-platform="android"] [data-komelia-reader-progress-holder] {
+    margin-bottom: max(var(--komelia-paper-progress-bottom), var(--komelia-safe-bottom, env(safe-area-inset-bottom, 0px)));
+  }
+
+  :root[data-komelia-platform="android"] [data-komelia-reader-progress] .v-toolbar__content {
+    height: var(--komelia-paper-progress-height) !important;
+    justify-content: space-between;
+  }
+
+  :root[data-komelia-platform="android"] [data-komelia-reader-progress] .v-spacer,
+  :root[data-komelia-platform="android"] [data-komelia-reader-progress-detail],
+  :root[data-komelia-platform="android"] #ttu-page-footer:has([data-komelia-reader-progress]) [data-komelia-reader-progress-track] {
+    display: none !important;
+  }
+
+  :root[data-komelia-platform="android"] [data-komelia-reader-progress] button:has([data-komelia-reader-progress-summary]) {
+    flex: 1 1 auto;
+    width: auto;
+    padding-inline: 0;
+  }
+
+  :root[data-komelia-platform="android"] [data-komelia-reader-progress-summary] {
+    display: block !important;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    text-align: center;
+    font-size: 15px;
+    font-weight: 600;
+  }
+
+  :root[data-komelia-platform="android"] [data-komelia-reader-book-navigation] {
+    display: grid !important;
+  }
+}
+
+/* TTU shows chapter and auto-scroll buttons starting at its sm breakpoint. */
+@media (min-width: 640px) and (max-width: 839px) {
+  :root[data-komelia-platform="android"][data-komelia-surface] #ttu-page-footer [data-komelia-reader-progress] {
+    width: max-content !important;
+  }
+}

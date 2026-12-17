@@ -5,7 +5,6 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.IntRect
@@ -66,7 +65,7 @@ private val logger = KotlinLogging.logger("ContinuousReaderState")
 
 class ContinuousReaderState(
     private val cleanupScope: CoroutineScope,
-    private val readerState: ReaderState,
+    internal val readerState: ReaderState,
     private val imageLoader: BookImageLoader,
     private val settingsRepository: ImageReaderSettingsRepository,
     private val notifications: AppNotifications,
@@ -155,6 +154,18 @@ class ContinuousReaderState(
                         }
                     }
 
+                    currentBook?.id == newState.currentBook.id -> {
+                        // A sibling retry updates only the neighbours, not the visible book/page.
+                        val prepend = newState.previousBook?.takeIf { book -> currentIntervals.none { it.book.id == book.id } }
+                        val append = newState.nextBook?.takeIf { book -> currentIntervals.none { it.book.id == book.id } }
+                        pageIntervals.value = listOfNotNull(prepend?.let {
+                            BookPagesInterval(it, newState.previousBookPages.takeLast(100))
+                        }) + currentIntervals + listOfNotNull(append?.let {
+                            BookPagesInterval(it, newState.nextBookPages)
+                        })
+                        if (prepend != null) currentIntervalIndex.update { it + 1 }
+                    }
+
                     wasPreviousBookLoaded -> {
                         val isNew = newState.previousBook != null
                                 && currentIntervals.none { it.book.id == newState.previousBook.id }
@@ -218,7 +229,7 @@ class ContinuousReaderState(
             }
             .launchIn(stateScope)
 
-        snapshotFlow { lazyListState.firstVisibleItemScrollOffset }
+        continuousViewportChanges(lazyListState)
             .combine(screenScaleState.areaSize) { _, _ -> }
             .combine(screenScaleState.targetSize) { _, _ -> }
             .combine(sidePaddingFraction) { _, _ -> }
@@ -432,6 +443,7 @@ class ContinuousReaderState(
         val firstItem = visibleItems.first()
 
         val visiblePages = visibleItems.filter { it.key is PageMetadata }.map { it.key as PageMetadata }
+        val firstPageItem = visibleItems.firstOrNull { it.key is PageMetadata } ?: return
         val visibleImages = visiblePages.associateWith { page -> imagesInUse[page.toPageId()] }
 
         val scale = screenScaleState.transformation.value.scale
@@ -439,30 +451,13 @@ class ContinuousReaderState(
 
         visibleImages.values.first()?.let { image ->
             val firstImageSize = getImageDisplaySize(image)
+            val trailingSpacing = (firstPageItem.size - firstImageSize.displaySize.width).coerceAtLeast(0)
 
             if (firstItem.key is PageMetadata) {
-                val visibleArea = when (readingDirection.value) {
-                    TOP_TO_BOTTOM -> IntRect(
-                        left = 0,
-                        top = firstItemOffset,
-                        right = firstImageSize.displaySize.width,
-                        bottom = firstImageSize.displaySize.height
-                    )
-
-                    LEFT_TO_RIGHT -> IntRect(
-                        left = firstItemOffset,
-                        top = 0,
-                        right = firstImageSize.displaySize.width,
-                        bottom = firstImageSize.displaySize.height
-                    )
-
-                    RIGHT_TO_LEFT -> IntRect(
-                        left = firstItemOffset,
-                        top = 0,
-                        right = firstImageSize.displaySize.width,
-                        bottom = firstImageSize.displaySize.height
-                    )
-                }
+                val visibleArea = continuousFirstPageViewport(
+                    firstImageSize.displaySize, screenScaleState.areaSize.value,
+                    firstItemOffset, readingDirection.value, trailingSpacing
+                )
                 image.requestUpdate(
                     visibleDisplaySize = visibleArea,
                     zoomFactor = scale,
@@ -470,7 +465,9 @@ class ContinuousReaderState(
                 )
             } else {
                 image.requestUpdate(
-                    visibleDisplaySize = firstImageSize.displaySize.toIntRect(),
+                    visibleDisplaySize = continuousFirstPageViewport(
+                        firstImageSize.displaySize, screenScaleState.areaSize.value, 0, readingDirection.value, trailingSpacing
+                    ),
                     zoomFactor = scale,
                     maxDisplaySize = firstImageSize.maxSize
                 )
@@ -509,11 +506,12 @@ class ContinuousReaderState(
                 bottom = containerSize.height
             )
 
-            RIGHT_TO_LEFT -> IntRect(
-                left = 0,
-                top = 0,
-                right = containerSize.width - lastItem.offset,
-                bottom = containerSize.height
+            RIGHT_TO_LEFT -> continuousFirstPageViewport(
+                lastImageSize.displaySize,
+                IntSize((containerSize.width - lastItem.offset).coerceAtLeast(0), containerSize.height),
+                0,
+                RIGHT_TO_LEFT,
+                (lastItem.size - lastImageSize.displaySize.width).coerceAtLeast(0)
             )
         }
         lastImage.requestUpdate(
@@ -685,7 +683,9 @@ class ContinuousReaderState(
     }
 
     fun onReadingDirectionChange(direction: ContinuousReadingDirection) {
+        val changed = readingDirection.value != direction
         this.readingDirection.value = direction
+        if (changed) readerState.requestModeHint()
         when (direction) {
             TOP_TO_BOTTOM -> screenScaleState.setScrollOrientation(Orientation.Vertical, false)
             LEFT_TO_RIGHT -> screenScaleState.setScrollOrientation(Orientation.Horizontal, false)

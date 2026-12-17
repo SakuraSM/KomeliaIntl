@@ -9,8 +9,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.LibraryBooks
-import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.automirrored.rounded.LibraryBooks
+import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material3.ElevatedButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -35,6 +35,7 @@ import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.book_last_read
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.book_links
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.book_local_download_outdated
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.book_number_and_page_count
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.book_number_epub
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.book_percentage_read_pages_left
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.book_publisher
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.book_read_progress
@@ -123,7 +124,7 @@ fun BookInfoColumn(
             label = stringResource(Res.string.book_links),
             chipValues = linkEntries,
             onChipClick = { entry -> uriHandler.openUri(entry.url) },
-            icon = Icons.Default.Link,
+            icon = Icons.Rounded.Link,
         )
 
         Spacer(Modifier.size(0.dp))
@@ -155,6 +156,7 @@ fun BookInfoColumn(
                         "application/epub+zip" -> "EPUB"
                         "application/pdf" -> "PDF"
                         "application/zip", "application/x-cbz" -> "CBZ / ZIP"
+                        "application/x-7z-compressed" -> "CB7 / 7z"
                         "application/vnd.comicbook-rar", "application/x-rar-compressed" -> "CBR / RAR"
                         else -> mediaType
                     }
@@ -180,6 +182,7 @@ fun BookInfoRow(
     modifier: Modifier = Modifier,
     book: KomeliaBook,
     onSeriesButtonClick: (() -> Unit)? = null,
+    showReadProgress: Boolean = true,
 ) {
 
     Column(
@@ -194,7 +197,7 @@ fun BookInfoRow(
                     onClick = onSeriesButtonClick,
                     modifier = Modifier.pointerHoverIcon(PointerIcon.Hand)
                 ) {
-                    Icon(Icons.AutoMirrored.Outlined.LibraryBooks, null)
+                    Icon(Icons.AutoMirrored.Rounded.LibraryBooks, null)
                     Spacer(Modifier.width(3.dp))
                     Text(
                         text = book.seriesTitle,
@@ -239,9 +242,11 @@ fun BookInfoRow(
 
         SelectionContainer {
             Text(
-                text = stringResource(
-                    Res.string.book_number_and_page_count, book.metadata.number, book.media.pagesCount
-                )
+                text = if (book.media.mediaType == "application/epub+zip" && book.media.pagesCount == 0) {
+                    stringResource(Res.string.book_number_epub, book.metadata.number)
+                } else {
+                    stringResource(Res.string.book_number_and_page_count, book.metadata.number, book.media.pagesCount)
+                }
             )
         }
 
@@ -260,7 +265,7 @@ fun BookInfoRow(
                 val readProgress = book.readProgress
                 val pagesCount = book.media.pagesCount
                 if (readProgress != null) {
-                    if (!readProgress.completed) {
+                    if (showReadProgress && !readProgress.completed && pagesCount > 0) {
                         val (percentage, pagesLeft) = remember(pagesCount, readProgress) {
                             val safePageCount = pagesCount.coerceAtLeast(1)
                             val currentPage = readProgress.page.coerceIn(0, safePageCount)

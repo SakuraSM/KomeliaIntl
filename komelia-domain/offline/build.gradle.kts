@@ -11,7 +11,6 @@ group = "io.github.snd-r.komelia.offline"
 version = "unspecified"
 
 kotlin {
-    jvmToolchain(17)
 
     android {
         namespace = "io.github.snd_r.komelia.offline"
@@ -48,6 +47,7 @@ kotlin {
             implementation(libs.kotlinx.serialization.core)
             implementation(libs.kotlinx.serialization.json)
             implementation(libs.komga.client)
+            implementation(libs.komf.client)
             implementation(libs.ktor.client.core)
         }
 
@@ -55,19 +55,28 @@ kotlin {
             implementation(kotlin("test"))
         }
 
+        // JVM archive engines are shared by Android and desktop, not the Wasm target.
+        val jvmSharedMain by creating {
+            dependsOn(commonMain.get())
+            dependencies {
+                implementation(libs.commons.compress)
+                implementation(libs.junrar)
+                implementation(libs.xz)
+            }
+        }
+        androidMain.get().dependsOn(jvmSharedMain)
+        jvmMain.get().dependsOn(jvmSharedMain)
+
         androidMain.dependencies {
-            implementation(libs.commons.compress)
-            implementation(libs.junrar)
             implementation(libs.androidx.documentfile)
             implementation(libs.androidx.workManager)
             implementation(libs.androidx.workManager.ktx)
-            implementation(libs.junrar)
         }
 
         jvmMain.dependencies {
-            implementation(libs.commons.compress)
-            implementation(libs.junrar)
             implementation(libs.ktor.client.okhttp)
+            implementation(libs.pdfbox)
+            implementation(libs.jbig2.imageio)
             implementation(projects.komeliaInfra.jni)
         }
     }

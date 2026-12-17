@@ -71,6 +71,20 @@ scripts/check-release-notes.sh \
 
 The scripts reject skipped version cores, a level that does not match the numeric increment, malformed pre-release labels, mismatched application version files, a nonstandard Release title, and invalid language sections.
 
+## Android APK distribution
+
+Android builds produce one universal APK and one standalone APK for each of `arm64-v8a`, `armeabi-v7a`, `x86`, and `x86_64`. They share the release application ID, version, version code, and signing identity. Debug APKs retain their separate `.debug` identity.
+
+`scripts/build-release.sh --apk` builds and stages them under `build/android-release/<version>/`. Staging requires Android build tools from `ANDROID_HOME`/`ANDROID_SDK_ROOT` or `PATH`. It verifies package identity, version, ABI and every signature, and rejects differing signing certificates. Upload the contents of `release/` to GitHub for every Android release, including betas.
+
+- By default, publish exactly five Android packages on GitHub for stable and beta releases. Upload the universal APK and four direct `Komelia-<version>_<abi>.apk` downloads. Link the APKs in both languages and verify each download against its staged checksum.
+- Upload the universal APK first. The underscore sorts after the dot in `Komelia-<version>.apk`. GitHub does not guarantee asset order. Check the tag and releases list APIs after upload. Older clients install the first APK regardless of architecture, so confirm the first APK is universal before announcing the release. If the order changes, direct legacy users to the universal download.
+- With a separate immutable HTTPS host, pass `--abi-base-url https://example.org/path/<version>/` to stage `android-abi-apks.json` in place of the ZIPs. Upload all four raw APKs from `abi/` to that directory and verify the downloaded hashes before publishing the manifest. Link the individual APKs in both languages. Without a manifest, in-app updates use the universal APK.
+
+`SHA256SUMS` in the staging root records all staged files. Include the checksums of the published assets in the Release checksum file using their download filenames.
+
+Verify each signed output's package ID, version, certificate, ABI and required native libraries. Compare the certificate with the previous Release or an approved signing lineage; matching the new APKs to each other is not enough. Check the 64-bit ZIP and ELF 16 KiB alignment and install the final artifacts on the relevant devices or emulators. Test an upgrade from the previous signed Release, including the path where an old client skips the transition release. A debug APK cannot replace a release APK. Google Play bundles use `--bundle --variant play` and retain the app bundle's versioning and Play signing rules. Run APK and bundle builds in separate Gradle invocations: AGP 9.1.1 cannot reuse the release resource-shrinker outputs from ABI-split APKs when building an app bundle.
+
 ## Publish without changing a released version
 
 Create a draft Release first. Attach every listed package and checksum, then run the checks. Publish only after the assets and notes match. If a published package needs a correction, increment PATCH and publish a new Release. Do not replace a published tag or binary.

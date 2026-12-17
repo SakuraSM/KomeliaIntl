@@ -15,6 +15,8 @@ object AppSettingsTable : Table("AppSettings") {
     val bookListLayout = text("book_list_layout")
     val appTheme = text("app_theme")
     val appLanguage = text("app_language").nullable()
+    val surfaceStyle = text("surface_style")
+    val reduceTransparency = bool("reduce_transparency")
 
     val checkForUpdatesOnStartup = bool("check_for_updates_on_startup")
 
@@ -24,6 +26,10 @@ object AppSettingsTable : Table("AppSettings") {
     val updateLastCheckedTimestamp = text("update_last_checked_timestamp").nullable()
     val updateLastCheckedReleaseVersion = text("update_last_checked_release_version").nullable()
     val updateDismissedVersion = text("update_dismissed_version").nullable()
+
+    val readerKeepScreenOn = bool("reader_keep_screen_on")
+    val readerScreenBrightness = float("reader_screen_brightness").nullable()
+    val readerStatusBarEnabled = bool("reader_status_bar_enabled")
 
     override val primaryKey = PrimaryKey(version)
 }

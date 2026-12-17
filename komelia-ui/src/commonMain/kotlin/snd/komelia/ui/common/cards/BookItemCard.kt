@@ -4,30 +4,24 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.SyncProblem
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -35,7 +29,6 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -48,12 +41,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.Res
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.actions_show_more
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.book_downloaded_outdated_status
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.book_downloaded_status
-import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.book_pages
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.book_unavailable
 import kotlinx.coroutines.flow.filter
 import org.jetbrains.compose.resources.stringResource
@@ -63,15 +56,15 @@ import snd.komelia.offline.sync.model.DownloadEvent
 import snd.komelia.ui.LocalBookDownloadEvents
 import snd.komelia.ui.LocalKomeliaLayout
 import snd.komelia.ui.LocalLibraries
-import snd.komelia.ui.LocalWindowWidth
 import snd.komelia.ui.common.BookReadButton
 import snd.komelia.ui.common.images.BookThumbnail
 import snd.komelia.ui.common.menus.BookActionsMenu
 import snd.komelia.ui.common.menus.BookMenuActions
 import snd.komelia.ui.common.readIsSupported
-import snd.komelia.ui.platform.WindowSizeClass.COMPACT
-import snd.komelia.ui.platform.WindowSizeClass.MEDIUM
-import snd.komelia.ui.platform.cursorForHand
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.home_progress_percent
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.enum_unread
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.enum_in_progress
+import kotlin.math.roundToInt
 
 @Composable
 fun BookImageCard(
@@ -82,13 +75,19 @@ fun BookImageCard(
     isSelected: Boolean = false,
     onSelect: (() -> Unit)? = null,
     showSeriesTitle: Boolean = false,
+    isActive: Boolean = false,
+    showVolumeTitle: Boolean = false,
+    compactCaption: Boolean = false,
     modifier: Modifier = Modifier,
+    compactStackedCaption: Boolean = false,
 ) {
     val libraries = LocalLibraries.current
     val libraryIsDeleted = remember {
         libraries.value.firstOrNull { it.id == book.libraryId }?.unavailable ?: false
     }
     ItemCard(
+        isHighlighted = isActive,
+        coverAspectRatio = if (compactCaption) .635f else if (showVolumeTitle) .66f else 2f / 3f,
         modifier = modifier,
         onClick = onBookClick,
         onLongClick = onSelect,
@@ -106,30 +105,33 @@ fun BookImageCard(
                         book = book,
                         libraryIsDeleted = libraryIsDeleted,
                         showTitle = false,
+                        showProgress = false,
+                        showUnreadTick = !compactStackedCaption,
                     ) {
                         BookThumbnail(
                             book.id,
                             modifier = Modifier.fillMaxSize(),
-                            contentScale = ContentScale.Crop
+                            contentScale = ContentScale.Fit
                         )
-                    }
-                }
-                if (book.deleted || libraryIsDeleted) {
-                    Box(Modifier.align(Alignment.BottomStart)) {
-                        CardStatusBadge(stringResource(Res.string.book_unavailable))
                     }
                 }
             }
         },
         content = {
-            CoverCardCaption(
-                title = book.metadata.title,
-                variant = if (showSeriesTitle) {
-                    CoverCaptionVariant.TitleWithSupporting
-                } else {
-                    CoverCaptionVariant.TitleOnly
+            val progress = bookReadProgressFraction(book)
+            ReadingCoverCaption(
+                prominent = showVolumeTitle,
+                compact = compactCaption,
+                compactStacked = compactStackedCaption,
+                title = if (showVolumeTitle) book.seriesTitle.ifBlank { book.metadata.title } else book.metadata.title,
+                progress = progress,
+                status = when {
+                    book.readProgress == null -> stringResource(Res.string.enum_unread)
+                    progress == null -> stringResource(Res.string.enum_in_progress)
+                    else -> stringResource(Res.string.home_progress_percent, (progress * 100).roundToInt())
                 },
-                supportingText = if (showSeriesTitle && !book.oneshot) book.seriesTitle else null,
+                supportingText = if (showVolumeTitle && book.seriesTitle != book.metadata.title) book.metadata.title
+                    else if (showSeriesTitle && !book.oneshot) book.seriesTitle else null,
             )
         },
     )
@@ -153,7 +155,7 @@ fun BookSimpleImageCard(
                 BookThumbnail(
                     book.id,
                     modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop
+                    contentScale = ContentScale.Fit
                 )
             }
         }
@@ -166,6 +168,8 @@ private fun BookImageOverlay(
     libraryIsDeleted: Boolean,
     showTitle: Boolean = true,
     showSeriesTitle: Boolean = false,
+    showProgress: Boolean = true,
+    showUnreadTick: Boolean = true,
     content: @Composable () -> Unit
 ) {
     val layout = LocalKomeliaLayout.current
@@ -186,7 +190,7 @@ private fun BookImageOverlay(
                 }
 
                 Spacer(Modifier.weight(1f))
-                if (book.readProgress == null) BookUnreadTick()
+                if (showUnreadTick && book.readProgress == null) BookUnreadTick()
             }
 
             Spacer(modifier = Modifier.weight(1f))
@@ -204,21 +208,20 @@ private fun BookImageOverlay(
                         maxLines = 2
                     )
                 }
-                if (book.deleted || libraryIsDeleted) {
-                    CardOutlinedText(
-                        text = stringResource(Res.string.book_unavailable),
-                        textColor = MaterialTheme.colorScheme.error
-                    )
+                if (!snd.komelia.ui.common.bookContentIsAvailable(book, libraryIsDeleted)) {
+                    CardStatusBadge(stringResource(Res.string.book_unavailable))
                 }
             }
 
             val readProgress = book.readProgress
-            if (readProgress != null && !readProgress.completed) {
+            val fraction = bookReadProgressFraction(book)
+            if (showProgress && readProgress != null && !readProgress.completed && fraction != null) {
                 LinearProgressIndicator(
-                    progress = { getReadProgressPercentage(book) },
+                    progress = { fraction },
                     color = MaterialTheme.colorScheme.primary,
                     trackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.28f),
                     modifier = Modifier.height(4.dp).fillMaxWidth().background(Color.Black),
+                    gapSize = 0.dp,
                     drawStopIndicator = {}
                 )
             }
@@ -272,7 +275,7 @@ private fun BookDownloadCardOverlay(book: KomeliaBook) {
                     .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .8f)),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Default.Download, null, tint = MaterialTheme.colorScheme.primary)
+                Icon(Icons.Rounded.Download, null, tint = MaterialTheme.colorScheme.primary)
                 CircularProgressIndicator(
                     progress = { event.completed / event.total.toFloat() },
                     color = MaterialTheme.colorScheme.primary,
@@ -372,15 +375,6 @@ private fun BookHoverOverlay(
     }
 }
 
-private fun getReadProgressPercentage(book: KomeliaBook): Float {
-    val progress = book.readProgress ?: return 0f
-    if (progress.completed) return 1f
-
-    val pageCount = book.media.pagesCount.coerceAtLeast(1)
-    return (progress.page.toFloat() / pageCount).coerceIn(0f, 1f)
-}
-
-
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun BookDetailedListCard(
@@ -390,118 +384,15 @@ fun BookDetailedListCard(
     onBookReadClick: ((Boolean) -> Unit)? = null,
     isSelected: Boolean = false,
     onSelect: (() -> Unit)? = null,
-    modifier: Modifier = Modifier
-) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isHovered = interactionSource.collectIsHoveredAsState()
-    Card(
-        modifier
-            .cursorForHand()
-            .combinedClickable(onClick = onClick ?: {}, onLongClick = onSelect)
-            .hoverable(interactionSource)
-            .fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-    ) {
-        DetailedListCardLayout(
-            modifier = if (isSelected) Modifier.background(
-                MaterialTheme.colorScheme.secondary.copy(alpha = .3f)
-            ) else Modifier,
-            cover = {
-                BookImageOverlay(book = book, libraryIsDeleted = false, showTitle = false) {
-                    BookThumbnail(book.id, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                }
-                if (onSelect != null && (isSelected || isHovered.value)) {
-                    SelectionRadioButton(isSelected, onSelect)
-                }
-            },
-            content = {
-                BookDetailedListDetails(
-                    book = book,
-                    bookMenuActions = bookMenuActions,
-                    onBookReadClick = onBookReadClick,
-                    modifier = Modifier.fillMaxHeight(),
-                )
-            },
-        )
-    }
-
-}
-
-@Composable
-private fun BookDetailedListDetails(
-    book: KomeliaBook,
-    bookMenuActions: BookMenuActions?,
-    onBookReadClick: ((Boolean) -> Unit)? = null,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
+    isActive: Boolean = false,
+    compactCoverSlotWidth: Dp = 80.dp,
+    searchResult: Boolean = false,
+    showTrailingAction: Boolean = true,
 ) {
-    val width = LocalWindowWidth.current
-    val layout = LocalKomeliaLayout.current
-    Column(modifier) {
-        Text(
-            book.metadata.title,
-            style = MaterialTheme.typography.titleSmall,
-            overflow = TextOverflow.Ellipsis,
-            maxLines = when (width) {
-                COMPACT, MEDIUM -> 2
-                else -> 4
-            }
-        )
-
-        Text(
-            stringResource(Res.string.book_pages, book.media.pagesCount),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = layout.controlSpacing / 2),
-        )
-        if (book.metadata.tags.isNotEmpty()) MetadataTagFlow(
-            values = book.metadata.tags,
-            width = width,
-            modifier = Modifier.padding(vertical = 6.dp),
-        )
-
-        if (book.metadata.summary.isNotBlank()) Text(
-            book.metadata.summary,
-            maxLines = when (width) {
-                COMPACT, MEDIUM -> 2
-                else -> 4
-            },
-            style = MaterialTheme.typography.bodyMedium,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.widthIn(max = 1500.dp)
-        )
-
-        Spacer(Modifier.weight(1f))
-        Row(horizontalArrangement = Arrangement.spacedBy(layout.controlSpacing / 2), verticalAlignment = Alignment.CenterVertically) {
-            if (onBookReadClick != null && !book.deleted && readIsSupported(book)) {
-                BookReadButton(
-                    modifier = Modifier.padding(top = layout.controlSpacing),
-                    onRead = { onBookReadClick(true) },
-                    onIncognitoRead = { onBookReadClick(false) }
-                )
-            }
-            if (bookMenuActions != null) {
-                Box {
-                    var isMenuExpanded by remember { mutableStateOf(false) }
-                    IconButton(
-                        onClick = { isMenuExpanded = true },
-                        colors = IconButtonDefaults.iconButtonColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-                    ) {
-                        Icon(Icons.Default.MoreVert, null)
-                    }
-                    BookActionsMenu(
-                        book = book,
-                        actions = bookMenuActions,
-                        expanded = isMenuExpanded,
-                        showEditOption = true,
-                        showDownloadOption = true,
-                        onDismissRequest = { isMenuExpanded = false },
-                    )
-                }
-            }
-        }
-    }
+    CompactBookRow(book, onClick, bookMenuActions, onBookReadClick, isSelected, onSelect, compact, modifier,
+        isActive, compactCoverSlotWidth, searchResult, showTrailingAction)
 }
 
 @Composable
@@ -516,7 +407,7 @@ private fun BookMenuActionsDropdown(
             onClick = { onActionsMenuExpand(true) },
             colors = IconButtonDefaults.iconButtonColors(containerColor = MaterialTheme.colorScheme.surface)
         ) {
-            Icon(Icons.Default.MoreVert, null)
+            Icon(Icons.Rounded.MoreVert, stringResource(Res.string.actions_show_more))
         }
 
         BookActionsMenu(

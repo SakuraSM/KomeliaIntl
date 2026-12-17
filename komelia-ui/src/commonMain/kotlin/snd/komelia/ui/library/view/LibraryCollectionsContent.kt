@@ -36,21 +36,25 @@ fun LibraryCollectionsContent(
     onPageChange: (Int) -> Unit,
     onPageSizeChange: (Int) -> Unit,
 
-    minSize: Dp
+    minSize: Dp,
+    showToolbar: Boolean = true,
+    topContentInset: Dp = 0.dp,
 ) {
-    Column(verticalArrangement = Arrangement.Center) {
+    Column(Modifier.padding(top = if (isLoading) topContentInset else 0.dp), verticalArrangement = Arrangement.Center) {
 
-        Row(
+        if (showToolbar) Row(
             horizontalArrangement = Arrangement.End,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp)
         ) {
             SuggestionChip(
                 onClick = {},
                 label = {
-                    pluralStringResource(
-                        Res.plurals.library_tab_collections_count,
-                        collectionsTotalCount,
-                        collectionsTotalCount
+                    Text(
+                        pluralStringResource(
+                            Res.plurals.library_tab_collections_count,
+                            collectionsTotalCount,
+                            collectionsTotalCount
+                        )
                     )
                 },
                 modifier = Modifier.padding(end = 10.dp)
@@ -71,7 +75,8 @@ fun LibraryCollectionsContent(
                 totalPages = totalPages,
                 currentPage = currentPage,
                 onPageChange = onPageChange,
-                minSize = minSize
+                minSize = minSize,
+                topContentInset = topContentInset,
             )
         }
     }

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="book_annotations_title">Highlights &amp; notes</string>
+    <string name="book_annotations_count">%1$d highlights</string>
+    <string name="book_annotations_view_all">View all</string>
+    <string name="book_annotations_export_markdown">Export Markdown</string>
+    <string name="book_annotations_copy_markdown">Copy Markdown</string>
+    <string name="book_annotations_save_file">Save .md</string>
+    <string name="book_annotations_copied">Copied Markdown notes to clipboard</string>
+    <string name="book_annotations_saved">Markdown notes exported</string>
+    <string name="book_annotations_edit_note">Edit note</string>
+    <string name="book_annotations_note_label">Note</string>
+    <string name="book_annotations_note_hint">Write your thoughts…</string>
+    <string name="book_annotations_style_highlight">Highlight</string>
+    <string name="book_annotations_style_underline">Underline</string>
+    <string name="book_annotations_style_wavy">Wavy</string>
+    <string name="book_annotations_save">Save</string>
+    <string name="book_annotations_cancel">Cancel</string>
+    <string name="book_annotations_delete">Delete</string>
+    <string name="book_annotations_share_image">Share image</string>
+    <string name="book_annotations_save_image">Save image</string>
+    <string name="book_annotations_image_saved">Quote card image saved</string>
+</resources>

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -56,6 +57,21 @@ enum class KomeliaIconButtonSize(val minimumSize: Dp, val iconSize: Dp) {
 }
 
 @Composable
+internal fun FloatingChromeIconButton(
+    onClick: () -> Unit,
+    floating: Boolean,
+    content: @Composable () -> Unit,
+) {
+    if (floating) {
+        val interactions = remember { MutableInteractionSource() }
+        KomeliaChromeSurface(shape = RoundedCornerShape(50),
+            interactionSource = interactions) {
+            IconButton(onClick = onClick, modifier = Modifier.size(48.dp), interactionSource = interactions, content = content)
+        }
+    } else IconButton(onClick = onClick, modifier = Modifier.size(48.dp), content = content)
+}
+
+@Composable
 fun KomeliaIconButton(
     imageVector: ImageVector,
     contentDescription: String,
@@ -64,6 +80,7 @@ fun KomeliaIconButton(
     style: KomeliaIconButtonStyle = KomeliaIconButtonStyle.Standard,
     size: KomeliaIconButtonSize = KomeliaIconButtonSize.Compact,
     enabled: Boolean = true,
+    iconModifier: Modifier = Modifier,
 ) {
     val colors = when (style) {
         KomeliaIconButtonStyle.Standard -> IconButtonDefaults.iconButtonColors()
@@ -82,7 +99,7 @@ fun KomeliaIconButton(
         colors = colors,
         shape = MaterialTheme.shapes.medium,
     ) {
-        Icon(imageVector = imageVector, contentDescription = contentDescription, modifier = Modifier.size(size.iconSize))
+        Icon(imageVector = imageVector, contentDescription = contentDescription, modifier = Modifier.size(size.iconSize).then(iconModifier))
     }
 }
 
@@ -206,15 +223,17 @@ fun DetailMetadataRow(
 
 @Composable
 fun SettingsSection(
-    title: String,
+    title: String? = null,
     modifier: Modifier = Modifier,
     supportingText: String? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val layout = LocalKomeliaLayout.current
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(layout.controlSpacing)) {
-        SectionHeader(title = title, supportingText = supportingText)
-        KomeliaCard(modifier = Modifier.fillMaxWidth()) {
+        if (title != null) SectionHeader(title = title, supportingText = supportingText)
+        if (snd.komelia.ui.LocalMacOS.current) {
+            Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(layout.itemSpacing), content = content)
+        } else KomeliaCard(modifier = Modifier.fillMaxWidth(), containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(layout.cardContentPadding),
                 verticalArrangement = Arrangement.spacedBy(layout.itemSpacing),

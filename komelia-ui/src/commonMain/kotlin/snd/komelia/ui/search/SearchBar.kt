@@ -1,9 +1,13 @@
 package snd.komelia.ui.search
 
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.FocusInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -16,10 +20,12 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.DropdownMenu
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Search
+import snd.komelia.ui.common.components.KomeliaDropdownMenu as DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuAnchorType.Companion.PrimaryEditable
 import androidx.compose.material3.ExposedDropdownMenuBox
@@ -57,13 +63,14 @@ import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.search_series_t
 import org.jetbrains.compose.resources.stringResource
 import snd.komelia.komga.api.model.KomeliaBook
 import snd.komelia.ui.LocalKomeliaLayout
+import snd.komelia.komga.api.model.KomeliaSeries
 import snd.komelia.ui.common.cards.BookSimpleImageCard
 import snd.komelia.ui.common.cards.SeriesSimpleImageCard
 import snd.komelia.ui.common.components.NoPaddingTextField
+import snd.komelia.ui.common.components.PauseGlassWhileBusy
 import snd.komelia.ui.platform.cursorForHand
 import snd.komga.client.library.KomgaLibrary
 import snd.komga.client.library.KomgaLibraryId
-import snd.komga.client.series.KomgaSeries
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -76,7 +83,7 @@ fun SearchBar(
     onSearchAllClick: (String) -> Unit,
     libraryById: (KomgaLibraryId) -> KomgaLibrary?,
     onBookClick: (KomeliaBook) -> Unit,
-    onSeriesClick: (KomgaSeries) -> Unit,
+    onSeriesClick: (KomeliaSeries) -> Unit,
 ) {
     val layout = LocalKomeliaLayout.current
     val interactionSource = remember { MutableInteractionSource() }
@@ -143,7 +150,7 @@ private fun ColumnScope.SearchResultsDropDownBox(
     isLoading: Boolean,
     libraryById: (KomgaLibraryId) -> KomgaLibrary?,
     onSearchAllClick: (String) -> Unit,
-    onSeriesClick: (KomgaSeries) -> Unit,
+    onSeriesClick: (KomeliaSeries) -> Unit,
     onBookClick: (KomeliaBook) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -228,7 +235,7 @@ private fun EntryContainer(
 
 @Composable
 private fun SeriesSearchEntry(
-    series: KomgaSeries,
+    series: KomeliaSeries,
     library: KomgaLibrary?,
     onSeriesClick: () -> Unit,
 ) {
@@ -278,22 +285,32 @@ fun SearchTextField(
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
     modifier: Modifier = Modifier,
     placeholder: String = stringResource(Res.string.search_search_input_placeholder),
+    trailingContent: (@Composable () -> Unit)? = null,
+    horizontalContentPadding: androidx.compose.ui.unit.Dp = 10.dp,
+    paintedHeight: androidx.compose.ui.unit.Dp? = null,
+    onBack: (() -> Unit)? = null,
 ) {
     val focusManager = LocalFocusManager.current
+    val isFocused by interactionSource.collectIsFocusedAsState()
+    PauseGlassWhileBusy(isFocused)
     val layout = LocalKomeliaLayout.current
     NoPaddingTextField(
         text = query,
         placeholder = placeholder,
         onTextChange = onQueryChange,
-        shape = MaterialTheme.shapes.large,
+        shape = MaterialTheme.shapes.medium,
         colors = OutlinedTextFieldDefaults.colors(
             unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
-            unfocusedTextColor = MaterialTheme.colorScheme.surfaceVariant,
-            unfocusedPlaceholderColor = MaterialTheme.colorScheme.surfaceVariant,
-            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow
+            unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+            unfocusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         ),
         interactionSource = interactionSource,
+        horizontalContentPadding = horizontalContentPadding,
+        paintedHeight = paintedHeight,
         modifier = modifier
+            .semantics { contentDescription = placeholder }
             .heightIn(min = layout.minimumTouchTarget)
             .fillMaxWidth()
             .onKeyEvent { keyEvent ->
@@ -305,35 +322,37 @@ fun SearchTextField(
                     }
 
                     keyEvent.key == Key.Back || keyEvent.key == Key.Escape -> {
-                        focusManager.clearFocus()
+                        if (onBack == null) focusManager.clearFocus()
+                        else if (keyEvent.type == KeyEventType.KeyUp) onBack()
                         true
                     }
 
                     else -> false
                 }
             },
+        leadingIcon = { Icon(Icons.Rounded.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
         trailingIcon = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
             if (query.isNotBlank()) {
                 IconButton(onClick = {
                     focusManager.clearFocus()
                     onDismiss()
                 }) {
                     Icon(
-                        Icons.Filled.Close,
+                        Icons.Rounded.Close,
                         stringResource(Res.string.search_clear_query),
                         tint = MaterialTheme.colorScheme.secondary,
                     )
                 }
-            } else {
-                Icon(
-                    Icons.Filled.Search, null,
-                    modifier = Modifier.cursorForHand()
-                )
+            }
+            trailingContent?.invoke()
             }
         },
 
         keyboardActions = KeyboardActions(
             onDone = { onDone(query) },
-        )
+            onSearch = { onDone(query) },
+        ),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
     )
 }

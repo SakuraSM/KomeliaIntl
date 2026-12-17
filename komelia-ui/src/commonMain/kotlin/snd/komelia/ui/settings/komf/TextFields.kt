@@ -1,19 +1,22 @@
 package snd.komelia.ui.settings.komf
 
+import snd.komelia.ui.common.components.KomeliaExposedDropdownMenu
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ElevatedButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuAnchorType.Companion.PrimaryEditable
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -23,28 +26,39 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.Res
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.komf_settings_text_discard
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.komf_settings_text_edit
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.komf_settings_text_save
 import org.jetbrains.compose.resources.stringResource
-import snd.komelia.ui.common.components.HttpTextField
+import snd.komelia.ui.LocalKomeliaMotion
+import snd.komelia.ui.LocalWindowWidth
 import snd.komelia.ui.common.components.LabeledEntry
+import snd.komelia.ui.common.components.OutlinedHttpTextField
 import snd.komelia.ui.common.components.PasswordTextField
+import snd.komelia.ui.platform.WindowSizeClass
 
 @Composable
 fun SavableTextField(
     currentValue: String,
     onValueSave: (String) -> Unit,
-    label: @Composable () -> Unit,
+    label: String,
     supportingText: @Composable (() -> Unit)? = null,
     isError: Boolean = false,
     valueChangePolicy: (String) -> Boolean = { true },
     useEditButton: Boolean = false,
     isPassword: Boolean = false,
 ) {
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    val motion = LocalKomeliaMotion.current
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        maxItemsInEachRow = if (LocalWindowWidth.current == WindowSizeClass.COMPACT) 1 else Int.MAX_VALUE,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
         var isChanged by remember { mutableStateOf(false) }
         var editable by remember { mutableStateOf(!useEditButton) }
         var textFieldValue by remember(currentValue) { mutableStateOf(currentValue) }
@@ -61,11 +75,12 @@ fun SavableTextField(
                 },
                 supportingText = supportingText,
                 isError = isError,
-                label = label,
-                modifier = Modifier.weight(1f).animateContentSize()
+                label = { Text(label) },
+                modifier = Modifier.weight(1f).semantics { contentDescription = label }.animateContentSize(tween(motion.duration(motion.stateDurationMillis), easing = motion.standardEasing))
             )
         } else {
-            TextField(
+            OutlinedTextField(
+                shape = RoundedCornerShape(10.dp),
                 value = textFieldValue,
                 enabled = editable,
                 onValueChange = {
@@ -74,11 +89,11 @@ fun SavableTextField(
                         isChanged = true
                     }
                 },
-                label = label,
+                label = { Text(label) },
                 supportingText = supportingText,
                 isError = isError,
                 singleLine = true,
-                modifier = Modifier.weight(1f).animateContentSize()
+                modifier = Modifier.weight(1f).semantics { contentDescription = label }.animateContentSize(tween(motion.duration(motion.stateDurationMillis), easing = motion.standardEasing))
             )
         }
 
@@ -135,17 +150,22 @@ fun SavableHttpTextField(
     isError: Boolean = false,
     supportingText: @Composable (() -> Unit)? = null,
 ) {
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        maxItemsInEachRow = if (LocalWindowWidth.current == WindowSizeClass.COMPACT) 1 else Int.MAX_VALUE,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
         var isChanged by remember { mutableStateOf(false) }
         var textFieldValue by remember(currentValue) { mutableStateOf(currentValue) }
-        HttpTextField(
+        OutlinedHttpTextField(
             value = textFieldValue,
             onValueChange = {
                 textFieldValue = it
                 isChanged = true
             },
             label = { Text(label) },
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).semantics { contentDescription = label },
             isError = isError,
             supportingText = supportingText
         )
@@ -210,7 +230,8 @@ fun LanguageSelectionField(
             onExpandedChange = { isExpanded = it },
             modifier = Modifier.weight(1f)
         ) {
-            TextField(
+            OutlinedTextField(
+                shape = RoundedCornerShape(10.dp),
                 value = languageValue,
                 onValueChange = {
                     onLanguageValueChange(it)
@@ -219,10 +240,11 @@ fun LanguageSelectionField(
                 label = { Text(label) },
                 modifier = Modifier
                     .fillMaxWidth()
+                    .semantics { contentDescription = label }
                     .menuAnchor(PrimaryEditable)
             )
 
-            ExposedDropdownMenu(
+            KomeliaExposedDropdownMenu(
                 expanded = isExpanded,
                 onDismissRequest = { isExpanded = false }
             ) {

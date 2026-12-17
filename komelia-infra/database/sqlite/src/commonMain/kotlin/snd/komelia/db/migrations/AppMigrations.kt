@@ -22,6 +22,13 @@ class AppMigrations : MigrationResourcesProvider() {
         "V13__app_language.sql",
         "V14__lan_server_url.sql",
         "V15__epub_display_settings.sql",
+        "V16__panel_prerender_count.sql",
+        "V17__default_color_correction.sql",
+        "V18__komf_mangabaka.sql",
+        "V19__surface_style.sql",
+        "V20__reader_mode_hints.sql",
+        "V21__reader_immersion_settings.sql",
+        "V22__reader_annotations.sql",
     )
 
     override suspend fun getMigration(name: String): ByteArray? {

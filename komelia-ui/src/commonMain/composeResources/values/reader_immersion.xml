@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reader_immersion_section">Screen &amp; feel</string>
+    <string name="reader_keep_screen_on">Keep screen on while reading</string>
+    <string name="reader_brightness">Screen brightness</string>
+    <string name="reader_brightness_follow_system">System</string>
+    <string name="reader_brightness_percent">%1$d%%</string>
+    <string name="reader_status_bar">Reading status bar</string>
+    <string name="reader_status_bar_desc">Show title, progress, clock, and battery when controls are hidden</string>
+    <string name="reader_epub_volume_keys">Volume keys turn pages</string>
+    <string name="reader_epub_page_turn_animation">Smooth page-turn animation</string>
+    <string name="reader_jump_return_page">Return to p.%1$d</string>
+    <string name="reader_jump_dismiss">Dismiss return pill</string>
+</resources>

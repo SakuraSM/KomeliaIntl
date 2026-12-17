@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -23,13 +25,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextAlign
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.Res
-import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.login_retry
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.error_retry
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.reader_downloading
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.reader_processing
 import org.jetbrains.compose.resources.stringResource
 import snd.komelia.image.ReaderImage
 import snd.komelia.image.ReaderImageResult
+import snd.komelia.ui.common.archiveErrorMessage
+import snd.komelia.offline.mediacontainer.ArchivePreparation
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.local_archive_preparing
 
 @Composable
 fun ReaderImageContent(
@@ -37,8 +44,8 @@ fun ReaderImageContent(
     onRetry: (() -> Unit)? = null,
 ) {
     when (imageResult) {
-        is ReaderImageResult.Success -> ImageContent(imageResult.image)
-        is ReaderImageResult.Error -> ErrorContent(imageResult, onRetry)
+        is ReaderImageResult.Success -> ImageContent(imageResult.image, onRetry)
+        is ReaderImageResult.Error -> PageLoadError(imageResult.throwable, onRetry)
 
         null -> Box(
             modifier = Modifier.fillMaxHeight().aspectRatio(0.7f).background(Color.White),
@@ -46,7 +53,8 @@ fun ReaderImageContent(
             content = {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     CircularProgressIndicator(color = Color.Black)
-                    Text(stringResource(Res.string.reader_downloading), color = Color.Black)
+                    val preparing = ArchivePreparation.activeCount.collectAsState().value > 0
+                    Text(stringResource(if (preparing) Res.string.local_archive_preparing else Res.string.reader_downloading), color = Color.Black)
                 }
             }
         )
@@ -54,25 +62,26 @@ fun ReaderImageContent(
 }
 
 @Composable
-private fun ErrorContent(
-    imageResult: ReaderImageResult.Error,
+private fun PageLoadError(
+    error: Throwable,
     onRetry: (() -> Unit)?,
 ) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(
-            "${imageResult.throwable::class.simpleName}: ${imageResult.throwable.message}",
-            color = MaterialTheme.colorScheme.error
-        )
+    Column(
+        modifier = Modifier.widthIn(max = 360.dp).padding(16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(archiveErrorMessage(error), color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
         if (onRetry != null) {
             Button(onClick = onRetry) {
-                Text(stringResource(Res.string.login_retry))
+                Text(stringResource(Res.string.error_retry))
             }
         }
     }
 }
 
 @Composable
-private fun ImageContent(image: ReaderImage) {
+private fun ImageContent(image: ReaderImage, onRetry: (() -> Unit)?) {
     // reimplement collectAsState and call remember with image key,
     // this avoids unnecessary recomposition and flickering caused by attempt to render old value on image change
     // without remember key, old painter value is remembered until new value is collected from flow
@@ -87,10 +96,7 @@ private fun ImageContent(image: ReaderImage) {
     val error = errorState.value
     val painter = painterState.value
     if (error != null) {
-        Text(
-            "${error::class.simpleName}: ${error.message}",
-            color = MaterialTheme.colorScheme.error
-        )
+        PageLoadError(error, onRetry)
     } else if (painter == null) {
         val density = LocalDensity.current
         val imageDisplaySize = image.displaySize.collectAsState().value

@@ -8,6 +8,7 @@ import snd.komelia.db.SettingsStateWrapper
 import snd.komelia.settings.CommonSettingsRepository
 import snd.komelia.settings.model.AppLanguage
 import snd.komelia.settings.model.AppTheme
+import snd.komelia.settings.model.AppSurfaceStyle
 import snd.komelia.settings.model.BooksLayout
 import snd.komelia.updates.AppVersion
 import kotlin.time.Instant
@@ -120,12 +121,49 @@ class SettingsRepositoryWrapper(
         wrapper.transform { it.copy(appTheme = theme) }
     }
 
+    override fun getSurfaceStyle(): Flow<AppSurfaceStyle> = wrapper.mapState { it.surfaceStyle }
+
+    override suspend fun putSurfaceStyle(style: AppSurfaceStyle) {
+        wrapper.transform { it.copy(surfaceStyle = style) }
+    }
+
+    override fun getReduceTransparency(): Flow<Boolean> = wrapper.mapState { it.reduceTransparency }
+
+    override suspend fun putReduceTransparency(enabled: Boolean) {
+        wrapper.transform { it.copy(reduceTransparency = enabled) }
+    }
+
     override fun getAppLanguage(): Flow<AppLanguage> {
         return wrapper.state.map { it.appLanguage }.distinctUntilChanged()
     }
 
     override suspend fun putAppLanguage(language: AppLanguage) {
         wrapper.transform { it.copy(appLanguage = language) }
+    }
+
+    override fun getReaderKeepScreenOn(): Flow<Boolean> {
+        return wrapper.state.map { it.readerKeepScreenOn }.distinctUntilChanged()
+    }
+
+    override suspend fun putReaderKeepScreenOn(enabled: Boolean) {
+        wrapper.transform { it.copy(readerKeepScreenOn = enabled) }
+    }
+
+    override fun getReaderScreenBrightness(): Flow<Float?> {
+        return wrapper.state.map { it.readerScreenBrightness }.distinctUntilChanged()
+    }
+
+    override suspend fun putReaderScreenBrightness(brightness: Float?) {
+        val clamped = brightness?.coerceIn(0.02f, 1.0f)
+        wrapper.transform { it.copy(readerScreenBrightness = clamped) }
+    }
+
+    override fun getReaderStatusBarEnabled(): Flow<Boolean> {
+        return wrapper.state.map { it.readerStatusBarEnabled }.distinctUntilChanged()
+    }
+
+    override suspend fun putReaderStatusBarEnabled(enabled: Boolean) {
+        wrapper.transform { it.copy(readerStatusBarEnabled = enabled) }
     }
 
 }

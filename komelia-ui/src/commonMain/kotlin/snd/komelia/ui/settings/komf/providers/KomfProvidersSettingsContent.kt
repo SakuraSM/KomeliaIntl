@@ -1,6 +1,8 @@
 package snd.komelia.ui.settings.komf.providers
 
+import snd.komelia.ui.common.components.KomeliaExposedDropdownMenu
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.Arrangement
@@ -10,14 +12,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -58,15 +61,19 @@ import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.komf_providers_
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.komf_providers_book_release_date
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.komf_providers_book_summary
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.komf_providers_book_tags
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.komf_providers_bookwalker_database
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.komf_providers_bookwalker_database_download
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.komf_providers_bookwalker_database_update
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.komf_providers_comicvine_client_id
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.komf_providers_database_download_date
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.komf_providers_edit
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.komf_providers_edit_close
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.komf_providers_empty
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.komf_providers_mal_client_id
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.komf_providers_mangabaka_database
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.komf_providers_mangabaka_database_checksum
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.komf_providers_mangabaka_database_download
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.komf_providers_mangabaka_database_download_close
-import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.komf_providers_mangabaka_database_download_date
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.komf_providers_mangabaka_database_download_done
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.komf_providers_mangabaka_database_update
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.komf_providers_mangabaka_datasource_type
@@ -76,7 +83,6 @@ import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.komf_providers_
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.komf_providers_media_type
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.komf_providers_name_matching_mode
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.komf_providers_series_age_rating
-import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.komf_providers_series_authors
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.komf_providers_series_book_count
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.komf_providers_series_cover
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.komf_providers_series_genres
@@ -90,6 +96,7 @@ import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.komf_providers_
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.komf_providers_series_tags
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.komf_providers_series_title
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.komf_providers_unset
+import kotlin.time.Instant
 import kotlinx.coroutines.flow.Flow
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.format
@@ -101,6 +108,7 @@ import snd.komelia.ui.LocalWindowWidth
 import snd.komelia.ui.common.components.ChipFieldWithSuggestions
 import snd.komelia.ui.common.components.DropdownChoiceMenu
 import snd.komelia.ui.common.components.DropdownMultiChoiceMenu
+import snd.komelia.ui.common.components.EmptyState
 import snd.komelia.ui.common.components.LabeledEntry
 import snd.komelia.ui.common.components.SwitchWithLabel
 import snd.komelia.ui.common.components.UpdateProgressContent
@@ -125,8 +133,8 @@ import snd.komf.api.KomfNameMatchingMode
 import snd.komf.api.KomfProviders
 import snd.komf.api.MangaBakaMode
 import snd.komf.api.MangaDexLink
+import snd.komf.api.config.DownloadProgress
 import snd.komf.api.config.MangaBakaDatabaseDto
-import snd.komf.api.config.MangaBakaDownloadProgress
 import snd.komf.api.mediaserver.KomfMediaServerLibrary
 import snd.komf.api.mediaserver.KomfMediaServerLibraryId
 
@@ -149,7 +157,9 @@ fun KomfProvidersSettingsContent(
     onMalClientIdSave: (String) -> Unit,
 
     mangaBakaDbMetadata: MangaBakaDatabaseDto?,
-    onMangaBakaUpdate: () -> Flow<MangaBakaDownloadProgress>
+    onMangaBakaUpdate: () -> Flow<DownloadProgress>,
+    bookWalkerDownloadTimestamp: Instant?,
+    onBookWalkerUpdate: () -> Flow<DownloadProgress>,
 ) {
 
     LibraryTabs(
@@ -172,7 +182,9 @@ fun KomfProvidersSettingsContent(
                     malClientId = malClientId,
                     onMalClientIdSave = onMalClientIdSave,
                     mangaBakaDbMetadata = mangaBakaDbMetadata,
-                    onMangaBakaUpdate = onMangaBakaUpdate
+                    onMangaBakaUpdate = onMangaBakaUpdate,
+                    bookWalkerDownloadTimestamp = bookWalkerDownloadTimestamp,
+                    onBookWalkerUpdate = onBookWalkerUpdate,
                 )
 
             }
@@ -189,6 +201,13 @@ private fun ProvidersConfigContent(
     Column(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        if (state.enabledProviders.isEmpty()) {
+            EmptyState(
+                title = stringResource(Res.string.komf_providers_empty),
+                imageVector = Icons.Rounded.Extension,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 180.dp),
+            )
+        }
         ReorderableColumn(
             list = state.enabledProviders,
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -199,12 +218,13 @@ private fun ProvidersConfigContent(
                 ReorderableItem {
                     Row(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(5.dp))
-                            .height(70.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
+                            .heightIn(min = 70.dp)
                             .fillMaxWidth()
                             .background(
                                 if (isDragging) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .5f)
-                                else MaterialTheme.colorScheme.surfaceVariant
+                                else MaterialTheme.colorScheme.surfaceContainerLow
                             ),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -239,7 +259,6 @@ private fun ProvidersConfigContent(
     )
 }
 
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AddNewProviderButton(
@@ -261,7 +280,7 @@ private fun AddNewProviderButton(
         }
 
         val scrollState = rememberScrollState()
-        ExposedDropdownMenu(
+        KomeliaExposedDropdownMenu(
             expanded = addProviderExpanded,
             onDismissRequest = { addProviderExpanded = false },
             scrollState = scrollState,
@@ -269,17 +288,28 @@ private fun AddNewProviderButton(
                 .widthIn(min = 200.dp)
                 .scrollbar(scrollState, Orientation.Vertical)
         ) {
-            KomfCoreProviders.entries.filter { it !in enabledProviders }.forEach {
-                DropdownMenuItem(
-                    text = { Text(AppStrings.forProvider(it)) },
-                    onClick = {
-                        addProviderExpanded = false
-                        onNewProviderAdd(it)
-                    },
-                    modifier = Modifier.cursorForHand()
-                )
+            KomfCoreProviders.entries
+                .filter {
+                    when (it) {
+                        KomfCoreProviders.BANGUMI, KomfCoreProviders.YEN_PRESS,
+                        KomfCoreProviders.VIZ, KomfCoreProviders.WEBTOONS,
+                        KomfCoreProviders.NAUTILJON, KomfCoreProviders.KODANSHA,
+                        KomfCoreProviders.HENTAG -> false
 
-            }
+                        else -> true
+                    }
+                }
+                .filter { it !in enabledProviders }.forEach {
+                    DropdownMenuItem(
+                        text = { Text(AppStrings.forProvider(it)) },
+                        onClick = {
+                            addProviderExpanded = false
+                            onNewProviderAdd(it)
+                        },
+                        modifier = Modifier.cursorForHand()
+                    )
+
+                }
         }
     }
 
@@ -296,9 +326,12 @@ private fun CommonSettingsContent(
     malClientId: String?,
     onMalClientIdSave: (String) -> Unit,
     mangaBakaDbMetadata: MangaBakaDatabaseDto?,
-    onMangaBakaUpdate: () -> Flow<MangaBakaDownloadProgress>
+    onMangaBakaUpdate: () -> Flow<DownloadProgress>,
+    bookWalkerDownloadTimestamp: Instant?,
+    onBookWalkerUpdate: () -> Flow<DownloadProgress>
 ) {
     var showMangaBakaDownloadProgress by remember { mutableStateOf(false) }
+    var showBookWalkerDownloadProgress by remember { mutableStateOf(false) }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         DropdownChoiceMenu(
@@ -318,13 +351,13 @@ private fun CommonSettingsContent(
             currentValue = comicVineClientId ?: "",
             onValueSave = onComicVineClientIdSave,
             useEditButton = true,
-            label = { Text(stringResource(Res.string.komf_providers_comicvine_client_id)) }
+            label = stringResource(Res.string.komf_providers_comicvine_client_id)
         )
         SavableTextField(
             currentValue = malClientId ?: "",
             onValueSave = onMalClientIdSave,
             useEditButton = true,
-            label = { Text(stringResource(Res.string.komf_providers_mal_client_id)) }
+            label = stringResource(Res.string.komf_providers_mal_client_id)
         )
 
         HorizontalDivider()
@@ -338,7 +371,7 @@ private fun CommonSettingsContent(
                     mangaBakaDbMetadata.downloadTimestamp.toLocalDateTime(TimeZone.currentSystemDefault())
                         .format(localDateFormat)
                 }
-                Text(stringResource(Res.string.komf_providers_mangabaka_database_download_date, downloadDate))
+                Text(stringResource(Res.string.komf_providers_database_download_date, downloadDate))
                 Text(
                     stringResource(
                         Res.string.komf_providers_mangabaka_database_checksum, mangaBakaDbMetadata.checksum
@@ -351,21 +384,52 @@ private fun CommonSettingsContent(
             ) {
                 Text(
                     if (mangaBakaDbMetadata != null) stringResource(Res.string.komf_providers_mangabaka_database_update)
-                    else stringResource(Res.string.komf_providers_mangabaka_database_update)
+                    else stringResource(Res.string.komf_providers_mangabaka_database_download)
                 )
             }
         }
+
+        HorizontalDivider()
+        Text(
+            stringResource(Res.string.komf_providers_bookwalker_database),
+            style = MaterialTheme.typography.titleLarge
+        )
+        Column {
+            if (bookWalkerDownloadTimestamp != null) {
+                val downloadDate = remember(bookWalkerDownloadTimestamp) {
+                    bookWalkerDownloadTimestamp.toLocalDateTime(TimeZone.currentSystemDefault())
+                        .format(localDateFormat)
+                }
+                Text(stringResource(Res.string.komf_providers_database_download_date, downloadDate))
+            }
+            FilledTonalButton(
+                onClick = { showBookWalkerDownloadProgress = true },
+                modifier = Modifier.cursorForHand()
+            ) {
+                Text(
+                    if (bookWalkerDownloadTimestamp != null) stringResource(Res.string.komf_providers_bookwalker_database_update)
+                    else stringResource(Res.string.komf_providers_bookwalker_database_download)
+                )
+            }
+        }
+
         if (showMangaBakaDownloadProgress) {
-            MangaBakaDbDownloadContent(
+            DatabaseDownloadContent(
                 onMangaBakaUpdate,
                 { showMangaBakaDownloadProgress = false })
+        }
+
+        if (showBookWalkerDownloadProgress) {
+            DatabaseDownloadContent(
+                onBookWalkerUpdate,
+                { showBookWalkerDownloadProgress = false })
         }
     }
 }
 
 @Composable
-private fun MangaBakaDbDownloadContent(
-    onDownloadRequest: () -> Flow<MangaBakaDownloadProgress>,
+fun DatabaseDownloadContent(
+    onDownloadRequest: () -> Flow<DownloadProgress>,
     onDismiss: () -> Unit,
 ) {
     var progress by remember { mutableStateOf(UpdateProgress(0, 0)) }
@@ -375,18 +439,19 @@ private fun MangaBakaDbDownloadContent(
     LaunchedEffect(Unit) {
         onDownloadRequest().collect { event ->
             when (event) {
-                is MangaBakaDownloadProgress.ProgressEvent -> progress = UpdateProgress(
+                is DownloadProgress.ProgressEvent -> progress = UpdateProgress(
                     event.total,
                     event.completed,
                     event.info
                 )
 
-                is MangaBakaDownloadProgress.ErrorEvent -> {
+                is DownloadProgress.ErrorEvent -> {
                     error = event.message
                     completed = true
                 }
 
-                MangaBakaDownloadProgress.FinishedEvent -> completed = true
+                DownloadProgress.FinishedEvent -> completed = true
+                DownloadProgress.HeartbeatEvent -> {}
             }
         }
     }
@@ -462,14 +527,14 @@ private fun ProviderCard(
             onClick = { showEditDialog = true },
             modifier = Modifier.cursorForHand()
         ) {
-            Icon(Icons.Default.Edit, null)
+            Icon(Icons.Rounded.Edit, null)
         }
         Spacer(Modifier.weight(1.0f))
         IconButton(
             onClick = { onProviderRemove(state) },
             modifier = Modifier.cursorForHand()
         ) {
-            Icon(Icons.Default.Delete, null)
+            Icon(Icons.Rounded.Delete, null)
         }
     }
 
@@ -516,7 +581,7 @@ private class SeriesMetadataTab(private val state: ProviderConfigState) : Dialog
             SwitchWithLabel(
                 checked = state.seriesAuthors,
                 onCheckedChange = state::onSeriesAuthorsChange,
-                label = { Text(stringResource(Res.string.komf_providers_series_authors)) }
+                label = { Text(stringResource(Res.string.komf_providers_series_age_rating)) }
             )
             HorizontalDivider()
 
@@ -753,14 +818,14 @@ private class ProviderSettingsTab(private val state: ProviderConfigState) : Dial
                 currentValue = remember(state.tagScoreThreshold) { state.tagScoreThreshold.toString() },
                 onValueSave = { state.onTagScoreThresholdChange(it.toInt()) },
                 valueChangePolicy = { it.toIntOrNull() != null },
-                label = { Text(stringResource(Res.string.komf_providers_anilist_tag_score_threshold)) }
+                label = stringResource(Res.string.komf_providers_anilist_tag_score_threshold)
             )
 
             SavableTextField(
                 currentValue = remember(state.tagSizeLimit) { state.tagSizeLimit.toString() },
                 onValueSave = { state.onTagSizeLimitChange(it.toInt()) },
                 valueChangePolicy = { it.toIntOrNull() != null },
-                label = { Text(stringResource(Res.string.komf_providers_anilist_tag_score_threshold)) }
+                label = stringResource(Res.string.komf_providers_anilist_tag_score_threshold)
             )
         }
     }

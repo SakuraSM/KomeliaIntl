@@ -12,7 +12,7 @@ group = "io.github.snd-r.komelia"
 version = libs.versions.app.version.get()
 
 
-dependencies{
+dependencies {
     implementation(projects.komeliaApp.shared)
     implementation(projects.komeliaUi)
     implementation(projects.komeliaDomain.core)
@@ -33,6 +33,12 @@ dependencies{
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.filekit.core)
     implementation(libs.filekit.dialogs)
+
+    androidTestImplementation("androidx.test:runner:1.7.0")
+    androidTestImplementation("junit:junit:4.13.2")
+    androidTestImplementation(libs.commons.compress)
+    androidTestImplementation(libs.xz)
+    androidTestImplementation("io.ktor:ktor-client-mock:${libs.versions.ktor.get()}")
 
 }
 
@@ -70,6 +76,16 @@ val releaseSigningProperties = mapOf(
 )
 val hasReleaseSigningConfig = releaseSigningProperties.values.all { !it.isNullOrBlank() }
 
+// AGP 9.1.1 cannot reuse ABI-split resource-shrinker outputs for an app bundle.
+// Select one packaging format per Gradle invocation; bundles generate their own splits.
+val packagingTasks = gradle.startParameter.taskNames.filter { task ->
+    val owner = task.substringBeforeLast(':', "").trimStart(':')
+    owner.isEmpty() || owner == "komelia-app:androidApp"
+}.map { it.substringAfterLast(':').lowercase() }
+val buildingBundle = packagingTasks.any { it.startsWith("bundle") }
+val buildingApk = packagingTasks.any { it.startsWith("assemble") || it == "androiddebug" || it == "androidrelease" }
+require(!(buildingBundle && buildingApk)) { "Build Android APKs and app bundles in separate Gradle invocations." }
+
 android {
     namespace = "io.github.snd_r.komelia"
     compileSdk = libs.versions.android.compileSdk.get().toInt()
@@ -89,8 +105,9 @@ android {
         applicationId = "io.github.zhengningning.komelia"
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
-        versionCode = 43
+        versionCode = 66
         versionName = libs.versions.app.version.get()
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         val enableSelfUpdates = when (androidVariant) {
             AndroidVariant.STANDALONE -> (project.findProperty("snd.enable.self.updates") == "true").toString()
@@ -99,6 +116,14 @@ android {
         }
         buildConfigField("boolean", "ENABLE_SELF_UPDATES", enableSelfUpdates)
         buildConfigField("boolean", "ENABLE_UPDATE_CHECKS", (androidVariant == AndroidVariant.STANDALONE).toString())
+    }
+    splits {
+        abi {
+            isEnable = !buildingBundle
+            reset()
+            include("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
+            isUniversalApk = true
+        }
     }
     packaging {
         resources {
@@ -140,9 +165,20 @@ android {
             }
             isMinifyEnabled = true
             isShrinkResources = true
-            proguardFiles(
-                getDefaultProguardFile("proguard-android-optimize.txt"),
-                "android.pro"
+
+            // required by playstore. helps to reduce apk/bundle size
+            // saves 185KB but mangles stacktraces
+            val obfuscationRule = when (androidVariant) {
+                AndroidVariant.STANDALONE, AndroidVariant.FDROID -> "dont_obfuscate.pro"
+                AndroidVariant.PLAY -> null
+            }
+
+            setProguardFiles(
+                listOfNotNull(
+                    getDefaultProguardFile("proguard-android-optimize.txt"),
+                    obfuscationRule,
+                    "android.pro",
+                )
             )
         }
     }

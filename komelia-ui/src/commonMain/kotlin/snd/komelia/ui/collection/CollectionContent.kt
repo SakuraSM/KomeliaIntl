@@ -1,5 +1,6 @@
 package snd.komelia.ui.collection
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -7,12 +8,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.EditNote
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -22,24 +22,32 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import cafe.adriel.voyager.navigator.LocalNavigator
+import cafe.adriel.voyager.navigator.currentOrThrow
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.Res
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.actions_show_more
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.collection
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.collection_edit
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.collection_edit_mode_desc
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.collection_edit_ordered_mode_desc
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.collection_series_count
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.navigation_back
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
-import snd.komelia.ui.LocalKomgaState
+import snd.komelia.komga.api.model.KomeliaSeries
 import snd.komelia.ui.LocalKomeliaLayout
+import snd.komelia.ui.LocalKomgaState
 import snd.komelia.ui.LocalWindowWidth
+import snd.komelia.ui.common.components.KomeliaPageScaffold
 import snd.komelia.ui.common.components.PageSizeSelectionDropdown
+import snd.komelia.ui.common.components.FloatingChromeIconButton
 import snd.komelia.ui.common.itemlist.SeriesLazyCardGrid
 import snd.komelia.ui.common.menus.CollectionActionsMenu
 import snd.komelia.ui.common.menus.SeriesMenuActions
-import snd.komelia.ui.common.menus.bulk.BottomPopupBulkActionsPanel
+import snd.komelia.ui.common.menus.bulk.BottomBulkActionsPanel
 import snd.komelia.ui.common.menus.bulk.BulkActionsContainer
 import snd.komelia.ui.common.menus.bulk.CollectionBulkActionsContent
 import snd.komelia.ui.platform.WindowSizeClass.COMPACT
@@ -47,25 +55,24 @@ import snd.komelia.ui.platform.WindowSizeClass.EXPANDED
 import snd.komelia.ui.platform.WindowSizeClass.FULL
 import snd.komelia.ui.platform.WindowSizeClass.MEDIUM
 import snd.komga.client.collection.KomgaCollection
-import snd.komga.client.series.KomgaSeries
 
 @Composable
 fun CollectionContent(
     collection: KomgaCollection,
     onCollectionDelete: () -> Unit,
 
-    series: List<KomgaSeries>,
+    series: List<KomeliaSeries>,
     totalSeriesCount: Int,
 
     editMode: Boolean,
     onEditModeChange: (Boolean) -> Unit,
-    onSeriesClick: (KomgaSeries) -> Unit,
+    onSeriesClick: (KomeliaSeries) -> Unit,
     seriesActions: SeriesMenuActions,
     onReorder: (fromIndex: Int, toIndex: Int) -> Unit,
     onReorderDragStateChange: (dragging: Boolean) -> Unit = {},
 
-    selectedSeries: List<KomgaSeries>,
-    onSeriesSelect: (KomgaSeries) -> Unit,
+    selectedSeries: List<KomeliaSeries>,
+    onSeriesSelect: (KomeliaSeries) -> Unit,
 
     totalPages: Int,
     currentPage: Int,
@@ -76,54 +83,52 @@ fun CollectionContent(
     cardMinSize: Dp,
 ) {
     Column {
-        if (editMode) {
-            BulkActionsToolbar(
-                onCancel = { onEditModeChange(false) },
+        KomeliaPageScaffold(modifier = Modifier.weight(1f), topBar = {
+            if (editMode) {
+                BulkActionsToolbar(
+                    onCancel = { onEditModeChange(false) },
+                    collection = collection,
+                    series = series,
+                    selectedSeries = selectedSeries,
+                    onSeriesSelect = onSeriesSelect
+                )
+            } else CollectionToolbar(
                 collection = collection,
+                onCollectionDelete = onCollectionDelete,
+                onEditModeEnable = { onEditModeChange(true) },
+
+                totalSeriesCount = totalSeriesCount,
+                pageSize = pageSize,
+                onPageSizeChange = onPageSizeChange,
+
+                )
+
+        }) { topInset ->
+            SeriesLazyCardGrid(
                 series = series,
+                onSeriesClick = if (editMode) onSeriesSelect else onSeriesClick,
+                seriesMenuActions = if (editMode) null else seriesActions,
                 selectedSeries = selectedSeries,
-                onSeriesSelect = onSeriesSelect
+                onSeriesSelect = onSeriesSelect,
+                reorderable = collection.ordered && editMode,
+                onReorder = onReorder,
+                onReorderDragStateChange = onReorderDragStateChange,
+                totalPages = totalPages,
+                currentPage = currentPage,
+                onPageChange = onPageChange,
+                minSize = cardMinSize,
+                topContentInset = topInset,
             )
-        } else CollectionToolbar(
-            collection = collection,
-            onCollectionDelete = onCollectionDelete,
-            onEditModeEnable = { onEditModeChange(true) },
-
-            totalSeriesCount = totalSeriesCount,
-            pageSize = pageSize,
-            onPageSizeChange = onPageSizeChange,
-
-            )
-
-        SeriesLazyCardGrid(
-            series = series,
-            onSeriesClick = if (editMode) onSeriesSelect else onSeriesClick,
-            seriesMenuActions = if (editMode) null else seriesActions,
-
-            selectedSeries = selectedSeries,
-            onSeriesSelect = onSeriesSelect,
-
-            reorderable = collection.ordered && editMode,
-            onReorder = onReorder,
-            onReorderDragStateChange = onReorderDragStateChange,
-
-            totalPages = totalPages,
-            currentPage = currentPage,
-            onPageChange = onPageChange,
-
-            minSize = cardMinSize,
-            modifier = Modifier.weight(1f)
-        )
+        }
 
         val width = LocalWindowWidth.current
         if ((width == COMPACT || width == MEDIUM) && selectedSeries.isNotEmpty()) {
-            BottomPopupBulkActionsPanel {
+            BottomBulkActionsPanel {
                 CollectionBulkActionsContent(collection, selectedSeries, true)
             }
         }
     }
 }
-
 
 @Composable
 private fun CollectionToolbar(
@@ -137,52 +142,40 @@ private fun CollectionToolbar(
 
     ) {
     val layout = LocalKomeliaLayout.current
-    Row(
-        modifier = Modifier.padding(horizontal = layout.pageHorizontalPadding),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    val navigator = LocalNavigator.currentOrThrow
+    Column(Modifier.padding(horizontal = layout.pageHorizontalPadding)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FloatingChromeIconButton(onClick = { navigator.pop() }, floating = true) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(Res.string.navigation_back))
+            }
+            Spacer(Modifier.weight(1f))
 
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                stringResource(Res.string.collection),
-                style = MaterialTheme.typography.labelMedium,
-                fontStyle = FontStyle.Italic
-            )
-            Spacer(Modifier.width(layout.controlSpacing))
-            Text(collection.name, style = MaterialTheme.typography.titleMedium)
-        }
-        SuggestionChip(
-            onClick = {},
-            label = {
-                Text(
-                    pluralStringResource(Res.plurals.collection_series_count, totalSeriesCount, totalSeriesCount),
-                    style = MaterialTheme.typography.bodyMedium
-                )
-            },
-            modifier = Modifier.padding(horizontal = layout.controlSpacing),
-        )
+            val isAdmin = LocalKomgaState.current.authenticatedUser.collectAsState().value?.roleAdmin() ?: true
+            if (isAdmin) {
+                Box {
+                    var expandActions by remember { mutableStateOf(false) }
+                    FloatingChromeIconButton(onClick = { expandActions = true }, floating = true) {
+                        Icon(Icons.Rounded.MoreVert, stringResource(Res.string.actions_show_more))
+                    }
 
-        val isAdmin = LocalKomgaState.current.authenticatedUser.collectAsState().value?.roleAdmin() ?: true
-        if (isAdmin) {
-            Box {
-                var expandActions by remember { mutableStateOf(false) }
-                IconButton(onClick = { expandActions = true }) {
-                    Icon(Icons.Rounded.MoreVert, null)
+                    CollectionActionsMenu(
+                        collection = collection,
+                        onCollectionDelete = onCollectionDelete,
+                        expanded = expandActions,
+                        onDismissRequest = { expandActions = false }
+                    )
                 }
 
-                CollectionActionsMenu(
-                    collection = collection,
-                    onCollectionDelete = onCollectionDelete,
-                    expanded = expandActions,
-                    onDismissRequest = { expandActions = false }
-                )
+                FloatingChromeIconButton(onClick = onEditModeEnable, floating = true) { Icon(Icons.Rounded.EditNote, stringResource(Res.string.collection_edit)) }
             }
 
-            IconButton(onClick = onEditModeEnable) { Icon(Icons.Default.EditNote, null) }
+            PageSizeSelectionDropdown(pageSize, onPageSizeChange)
         }
-
-        Spacer(Modifier.weight(1f))
-        PageSizeSelectionDropdown(pageSize, onPageSizeChange)
+        Text(collection.name, style = MaterialTheme.typography.headlineLarge,
+            modifier = Modifier.padding(vertical = 12.dp), maxLines = 3, overflow = TextOverflow.Ellipsis)
+        Text(pluralStringResource(Res.plurals.collection_series_count, totalSeriesCount, totalSeriesCount),
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(bottom = 12.dp))
     }
 }
 
@@ -190,9 +183,9 @@ private fun CollectionToolbar(
 private fun BulkActionsToolbar(
     onCancel: () -> Unit,
     collection: KomgaCollection,
-    series: List<KomgaSeries>,
-    selectedSeries: List<KomgaSeries>,
-    onSeriesSelect: (KomgaSeries) -> Unit,
+    series: List<KomeliaSeries>,
+    selectedSeries: List<KomeliaSeries>,
+    onSeriesSelect: (KomeliaSeries) -> Unit,
 ) {
     BulkActionsContainer(
         onCancel = onCancel,

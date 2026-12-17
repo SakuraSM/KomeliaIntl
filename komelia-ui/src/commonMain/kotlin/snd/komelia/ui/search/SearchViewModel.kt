@@ -3,23 +3,24 @@ package snd.komelia.ui.search
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import cafe.adriel.voyager.core.model.StateScreenModel
 import cafe.adriel.voyager.core.model.screenModelScope
 import io.github.oshai.kotlinlogging.KotlinLogging
-import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.debounce
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import snd.komelia.AppNotifications
 import snd.komelia.komga.api.KomgaBookApi
 import snd.komelia.komga.api.KomgaSeriesApi
 import snd.komelia.komga.api.model.KomeliaBook
+import snd.komelia.ui.common.menus.BookMenuActions
+import snd.komelia.ui.common.menus.SeriesMenuActions
+import snd.komelia.offline.tasks.OfflineTaskEmitter
 import snd.komelia.offline.local.LocalLibraryManager
+import snd.komelia.komga.api.model.KomeliaSeries
 import snd.komelia.ui.LoadState
 import snd.komelia.ui.home.bookHomeComparator
 import snd.komelia.ui.home.localBookSearch
@@ -30,12 +31,11 @@ import snd.komga.client.common.KomgaPageRequest
 import snd.komga.client.common.KomgaSort
 import snd.komga.client.common.Page
 import snd.komga.client.library.KomgaLibraryId
-import snd.komga.client.series.KomgaSeries
+import snd.komga.client.library.KomgaLibrary
 import snd.komga.client.series.KomgaSeriesSearch
 
 private val logger = KotlinLogging.logger { }
 
-@OptIn(FlowPreview::class)
 class SearchViewModel(
     private val seriesApi: KomgaSeriesApi,
     private val bookApi: KomgaBookApi,
@@ -43,9 +43,10 @@ class SearchViewModel(
     private val offlineBookApi: KomgaBookApi?,
     private val localLibraryManager: LocalLibraryManager?,
     private val appNotifications: AppNotifications,
+    private val taskEmitter: OfflineTaskEmitter? = null,
 ) : StateScreenModel<LoadState<Unit>>(LoadState.Uninitialized) {
 
-    var seriesResults by mutableStateOf<List<KomgaSeries>>(emptyList())
+    var seriesResults by mutableStateOf<List<KomeliaSeries>>(emptyList())
         private set
     var seriesCurrentPage by mutableStateOf(1)
         private set
@@ -63,87 +64,82 @@ class SearchViewModel(
     var bookCoverage by mutableStateOf(SearchCoverage.COMPLETE)
         private set
 
-    var query by mutableStateOf("")
-
-    private var userSelectedTab by mutableStateOf(SearchResultsTab.SERIES)
-    var currentTab by mutableStateOf(SearchResultsTab.SERIES)
-        private set
-
-    val currentCoverage: SearchCoverage
-        get() = when (currentTab) {
-            SearchResultsTab.SERIES -> seriesCoverage
-            SearchResultsTab.BOOKS -> bookCoverage
+    private var queryText by mutableStateOf("")
+    var query: String
+        get() = queryText
+        set(value) {
+            if (queryText == value) return
+            queryText = value
+            if (initialized) requestPages(1, 1, debounceInput = value.isNotBlank())
         }
 
-    suspend fun initialize(initialQuery: String?) {
-        if (state.value != LoadState.Uninitialized && initialQuery == query) return
-        initialQuery?.let { query = it }
-        loadSearchResults()
+    private var initialized = false
+    private var requestGeneration = 0L
+    private var activeRequest: Job? = null
+    private var displayedQuery: String? = null
 
-        screenModelScope.launch {
-            snapshotFlow { query }
-                .drop(1)
-                .debounce { if (it.isBlank()) 0 else 500 }
-                .distinctUntilChanged()
-                .collectLatest { loadSearchResults() }
-        }
+    fun initialize(initialQuery: String?) {
+        if (initialized) return
+        queryText = initialQuery ?: queryText
+        initialized = true
+        reload()
     }
 
-    fun reload() {
-        screenModelScope.launch { loadSearchResults() }
-    }
+    fun reload() = requestPages(1, 1)
 
-    private suspend fun loadSearchResults() {
-        mutableState.value = LoadState.Loading
-        currentTab = userSelectedTab
-        val localLibraryIds = localLibraryIds()
-        appNotifications.runCatchingToNotifications {
-            coroutineScope {
-                val series = async { fetchSeriesPage(1, localLibraryIds) }
-                val books = async { fetchBookPage(1, localLibraryIds) }
-                series.await() to books.await()
-            }
-        }.onSuccess { (series, books) ->
-            applySeriesPage(series)
-            applyBookPage(books)
-            if (seriesResults.isEmpty() && bookResults.isNotEmpty() && currentTab == SearchResultsTab.SERIES) {
-                currentTab = SearchResultsTab.BOOKS
-            }
-            mutableState.value = LoadState.Success(Unit)
-        }.onFailure { mutableState.value = LoadState.Error(it) }
-    }
+    fun bookMenuActions(): BookMenuActions = BookMenuActions(bookApi, appNotifications, screenModelScope, taskEmitter,
+        localLibraryManager, onReadProgressChanged = { reload() })
 
-    fun onSeriesPageChange(pageNumber: Int) {
-        screenModelScope.launch {
+    fun seriesMenuActions(): SeriesMenuActions = SeriesMenuActions(seriesApi, appNotifications, taskEmitter, screenModelScope)
+
+    fun onSeriesPageChange(pageNumber: Int) = requestPages(pageNumber, null)
+
+    fun onBookPageChange(pageNumber: Int) = requestPages(null, pageNumber)
+
+    private fun requestPages(seriesPage: Int?, bookPage: Int?, debounceInput: Boolean = false) {
+        val term = queryText
+        val generation = ++requestGeneration
+        activeRequest?.cancel()
+        // Page controls still on screen during debounce belong to the previous query.
+        val newQuery = term != displayedQuery
+        val seriesNumber = if (newQuery) 1 else seriesPage
+        val bookNumber = if (newQuery) 1 else bookPage
+        activeRequest = screenModelScope.launch {
+            if (debounceInput) delay(500)
             mutableState.value = LoadState.Loading
-            appNotifications.runCatchingToNotifications {
-                fetchSeriesPage(pageNumber, localLibraryIds())
-            }.onSuccess {
-                applySeriesPage(it)
-                mutableState.value = LoadState.Success(Unit)
-            }.onFailure { mutableState.value = LoadState.Error(it) }
-        }
-    }
-
-    fun onBookPageChange(pageNumber: Int) {
-        screenModelScope.launch {
-            mutableState.value = LoadState.Loading
-            appNotifications.runCatchingToNotifications {
-                fetchBookPage(pageNumber, localLibraryIds())
-            }.onSuccess {
-                applyBookPage(it)
-                mutableState.value = LoadState.Success(Unit)
-            }.onFailure { mutableState.value = LoadState.Error(it) }
+            try {
+                val libraries = localLibraryIds()
+                coroutineScope {
+                    val series = seriesNumber?.let { async { fetchSeriesPage(term, it, libraries) } }
+                    val books = bookNumber?.let { async { fetchBookPage(term, it, libraries) } }
+                    val seriesResult = series?.await()
+                    val bookResult = books?.await()
+                    if (generation == requestGeneration) {
+                        seriesResult?.let(::applySeriesPage)
+                        bookResult?.let(::applyBookPage)
+                        displayedQuery = term
+                        mutableState.value = LoadState.Success(Unit)
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                if (generation == requestGeneration) {
+                    mutableState.value = LoadState.Error(error)
+                    appNotifications.addErrorNotification(error)
+                }
+            }
         }
     }
 
     private suspend fun fetchSeriesPage(
+        term: String,
         pageNumber: Int,
         localLibraryIds: Result<List<KomgaLibraryId>>,
-    ): SearchLoadResult<KomgaSeries> {
+    ): SearchLoadResult<KomeliaSeries> {
         val sort = KomgaSort.KomgaSeriesSort.byLastModifiedDateDesc()
         val pageRequest = searchPageRequest(pageNumber, sort)
-        val search = KomgaSeriesSearch(fullTextSearch = query)
+        val search = KomgaSeriesSearch(fullTextSearch = term)
         val localSearch = localLibraryIds.getOrNull()?.let { localSeriesSearch(search, it) }
         return loadUnifiedSearchPage(
             pageNumber = pageNumber,
@@ -167,12 +163,13 @@ class SearchViewModel(
     }
 
     private suspend fun fetchBookPage(
+        term: String,
         pageNumber: Int,
         localLibraryIds: Result<List<KomgaLibraryId>>,
     ): SearchLoadResult<KomeliaBook> {
         val sort = KomgaSort.KomgaBooksSort.byLastModifiedDateDesc()
         val pageRequest = searchPageRequest(pageNumber, sort)
-        val search = KomgaBookSearch(fullTextSearch = query)
+        val search = KomgaBookSearch(fullTextSearch = term)
         val localSearch = localLibraryIds.getOrNull()?.let { localBookSearch(search, it) }
         return loadUnifiedSearchPage(
             pageNumber = pageNumber,
@@ -195,7 +192,7 @@ class SearchViewModel(
         )
     }
 
-    private fun applySeriesPage(result: SearchLoadResult<KomgaSeries>) {
+    private fun applySeriesPage(result: SearchLoadResult<KomeliaSeries>) {
         seriesResults = result.page.content
         seriesCurrentPage = result.page.currentPage
         seriesTotalPages = result.page.totalPages
@@ -212,11 +209,6 @@ class SearchViewModel(
     private suspend fun localLibraryIds(): Result<List<KomgaLibraryId>> = runCatching {
         localLibraryManager?.getLibraries()?.map { it.id }.orEmpty()
     }.onFailure { logger.catching(it) }
-
-    fun onSearchTypeChange(type: SearchResultsTab) {
-        currentTab = type
-        userSelectedTab = type
-    }
 
     enum class SearchResultsTab {
         SERIES,
@@ -280,6 +272,6 @@ internal suspend fun <T, K> loadUnifiedSearchPage(
 }
 
 data class SearchResults(
-    val series: List<KomgaSeries>,
+    val series: List<KomeliaSeries>,
     val books: List<KomeliaBook>,
 )

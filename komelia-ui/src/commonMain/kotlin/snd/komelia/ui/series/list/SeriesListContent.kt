@@ -15,14 +15,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.DropdownMenu
+import snd.komelia.ui.common.components.KomeliaDropdownMenu as DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import snd.komelia.ui.common.components.KomeliaModalBottomSheet as ModalBottomSheet
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -43,11 +43,12 @@ import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 import snd.komelia.ui.LocalKomeliaLayout
 import snd.komelia.ui.LocalPlatform
+import snd.komelia.komga.api.model.KomeliaSeries
 import snd.komelia.ui.LocalWindowWidth
 import snd.komelia.ui.common.components.PageSizeSelectionDropdown
 import snd.komelia.ui.common.itemlist.SeriesLazyCardGrid
 import snd.komelia.ui.common.menus.SeriesMenuActions
-import snd.komelia.ui.common.menus.bulk.BottomPopupBulkActionsPanel
+import snd.komelia.ui.common.menus.bulk.BottomBulkActionsPanel
 import snd.komelia.ui.common.menus.bulk.BulkActionsContainer
 import snd.komelia.ui.common.menus.bulk.SeriesBulkActionsContent
 import snd.komelia.ui.platform.WindowSizeClass.COMPACT
@@ -58,19 +59,18 @@ import snd.komelia.ui.platform.PlatformType.MOBILE
 import snd.komelia.ui.platform.cursorForHand
 import snd.komelia.ui.series.SeriesFilterState
 import snd.komelia.ui.series.view.SeriesFilterContent
-import snd.komga.client.series.KomgaSeries
 
 @Composable
 fun SeriesListContent(
-    series: List<KomgaSeries>,
+    series: List<KomeliaSeries>,
     seriesTotalCount: Int,
     seriesActions: SeriesMenuActions,
-    onSeriesClick: (KomgaSeries) -> Unit,
+    onSeriesClick: (KomeliaSeries) -> Unit,
 
     editMode: Boolean,
     onEditModeChange: (Boolean) -> Unit,
-    selectedSeries: List<KomgaSeries>,
-    onSeriesSelect: (KomgaSeries) -> Unit,
+    selectedSeries: List<KomeliaSeries>,
+    onSeriesSelect: (KomeliaSeries) -> Unit,
 
     isLoading: Boolean,
     filterState: SeriesFilterState?,
@@ -82,6 +82,10 @@ fun SeriesListContent(
     onPageSizeChange: (Int) -> Unit,
 
     minSize: Dp,
+    showToolbar: Boolean = true,
+    isList: Boolean = false,
+    topContentInset: Dp = 0.dp,
+    leadingContent: (@Composable () -> Unit)? = null,
 ) {
     Column {
         if (editMode) {
@@ -94,6 +98,8 @@ fun SeriesListContent(
         }
 
         SeriesLazyCardGrid(
+            hasBeforeContent = !editMode && (showToolbar || leadingContent != null),
+            isList = isList,
             series = series,
             onSeriesClick = if (editMode) onSeriesSelect else onSeriesClick,
             seriesMenuActions = if (editMode) null else seriesActions,
@@ -106,7 +112,8 @@ fun SeriesListContent(
             onPageChange = onPageChange,
 
             beforeContent = {
-                AnimatedVisibility(!editMode) {
+                leadingContent?.invoke()
+                AnimatedVisibility(showToolbar && !editMode) {
                     ToolBar(
                         seriesTotalCount = seriesTotalCount,
                         pageSize = pageSize,
@@ -118,10 +125,12 @@ fun SeriesListContent(
 
             },
             minSize = minSize,
+            topContentInset = topContentInset,
+            modifier = Modifier.weight(1f),
         )
         val width = LocalWindowWidth.current
         if ((width == COMPACT || width == MEDIUM) && selectedSeries.isNotEmpty()) {
-            BottomPopupBulkActionsPanel {
+            BottomBulkActionsPanel {
                 SeriesBulkActionsContent(selectedSeries, true)
             }
         }
@@ -131,9 +140,9 @@ fun SeriesListContent(
 @Composable
 private fun BulkActionsToolbar(
     onCancel: () -> Unit,
-    series: List<KomgaSeries>,
-    selectedSeries: List<KomgaSeries>,
-    onSeriesSelect: (KomgaSeries) -> Unit,
+    series: List<KomeliaSeries>,
+    selectedSeries: List<KomeliaSeries>,
+    onSeriesSelect: (KomeliaSeries) -> Unit,
 ) {
     BulkActionsContainer(
         onCancel = onCancel,
@@ -239,7 +248,7 @@ private fun ToolBar(
                                 modifier = Modifier.cursorForHand(),
                             ) {
                                 Icon(
-                                    Icons.Default.FilterList,
+                                    Icons.Rounded.FilterList,
                                     contentDescription = stringResource(Res.string.series_filter_title),
                                     tint = color,
                                 )

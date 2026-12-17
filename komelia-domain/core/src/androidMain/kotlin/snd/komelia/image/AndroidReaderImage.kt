@@ -39,7 +39,10 @@ class AndroidReaderImage(
 ) {
 
     override fun closeTileBitmaps(tiles: List<ReaderImageTile>) {
-        tiles.forEach { it.renderImage?.recycle() }
+        // Published tiles can still be held by an outgoing painter, Crossfade or RenderThread.
+        // Let Android release their pixels when those references are gone. isRecycled checks
+        // cannot make a concurrent recycle/draw safe. Unpublished error-path frames below
+        // remain exclusively owned and can still be recycled immediately.
     }
 
     override suspend fun onUpsamplingModeChanged(mode: UpsamplingMode) {
@@ -198,12 +201,14 @@ class AndroidReaderImage(
             tiles.forEach { tile ->
                 if (tile.renderImage != null && !tile.renderImage.isRecycled && tile.isVisible) {
                     val bitmap: Bitmap = tile.renderImage
-                    drawContext.canvas.nativeCanvas.drawBitmap(
-                        bitmap,
-                        null,
-                        tile.displayRegion.toAndroidRectF(),
-                        Paint().apply { flags = paintFlags },
-                    )
+                    withTileFallbackClip(tile, tiles) {
+                        drawContext.canvas.nativeCanvas.drawBitmap(
+                            bitmap,
+                            null,
+                            tile.displayRegion.toAndroidRectF(),
+                            Paint().apply { flags = if (tile.isFallback) FILTER_BITMAP_FLAG else paintFlags },
+                        )
+                    }
 
 //                    drawContext.canvas.drawRect(
 //                        tile.displayRegion,

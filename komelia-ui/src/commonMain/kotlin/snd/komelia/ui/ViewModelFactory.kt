@@ -715,6 +715,10 @@ class ViewModelFactory(
 
     fun getReadingStatsRepository() = appRepositories.readingStatsRepository
 
+    fun getBookApi(bookId: KomgaBookId) = komgaApiFor(bookId = bookId).bookApi
+
+    fun getOfflineBookApi() = dependencies.offlineDependencies?.komgaApi?.bookApi
+
     fun getAppNotifications() = dependencies.appNotifications
 
     fun getPageShareService() = dependencies.pageShareService

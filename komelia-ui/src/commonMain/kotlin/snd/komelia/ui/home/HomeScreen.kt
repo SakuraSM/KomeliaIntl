@@ -24,6 +24,7 @@ import snd.komelia.ui.common.components.LoadingMaxSizeIndicator
 import snd.komelia.ui.platform.ScreenPullToRefreshBox
 import snd.komelia.ui.reader.readerScreen
 import snd.komelia.ui.series.seriesScreen
+import snd.komelia.ui.study.NotesHubScreen
 import snd.komga.client.library.KomgaLibraryId
 
 class HomeScreen(private val libraryId: KomgaLibraryId? = null) : ReloadableScreen {
@@ -42,6 +43,9 @@ class HomeScreen(private val libraryId: KomgaLibraryId? = null) : ReloadableScre
             }
         }
         val vm = rememberScreenModel(vmKey) { viewModelFactory.getHomeViewModel() }
+        val annotationRepo = remember(viewModelFactory) { viewModelFactory.getReaderAnnotationRepository() }
+        val allAnnotations = remember(annotationRepo) { annotationRepo.observeAll() }
+            .collectAsState(initial = emptyList()).value
         val navigator = LocalNavigator.currentOrThrow
         val reloadEvents = LocalReloadEvents.current
         val navigation = LocalAppNavigationController.current
@@ -86,6 +90,9 @@ class HomeScreen(private val libraryId: KomgaLibraryId? = null) : ReloadableScre
                         onBookReadClick = { book, markProgress ->
                             navigator.parent?.push(readerScreen(book, markProgress))
                         },
+                        notesCount = allAnnotations.size,
+                        annotatedNotesCount = allAnnotations.count { it.noteText.isNotBlank() },
+                        onOpenNotesHub = { navigator push NotesHubScreen() },
                     )
 
             }

@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.ImportExport
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lan
 import androidx.compose.material.icons.rounded.Link
@@ -66,6 +67,7 @@ import androidx.compose.ui.unit.Dp
 import cafe.adriel.voyager.core.screen.Screen
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.Res
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.mangabaka_navigation
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.personal_data_title
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.settings_navigation_about
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.settings_navigation_announcements
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.settings_navigation_app_settings
@@ -119,6 +121,7 @@ import snd.komelia.ui.settings.analysis.MediaAnalysisScreen
 import snd.komelia.ui.settings.announcements.AnnouncementsScreen
 import snd.komelia.ui.settings.appearance.AppSettingsScreen
 import snd.komelia.ui.settings.authactivity.AuthenticationActivityScreen
+import snd.komelia.ui.settings.backup.PersonalDataBackupScreen
 import snd.komelia.ui.settings.epub.EpubReaderSettingsScreen
 import snd.komelia.ui.settings.imagereader.ImageReaderSettingsScreen
 import snd.komelia.ui.settings.komf.general.KomfSettingsScreen
@@ -232,6 +235,14 @@ internal fun SettingsNavigationMenu(
         }
         add(
             NavigationEntry(
+                stringResource(Res.string.personal_data_title),
+                Icons.Rounded.ImportExport,
+                PersonalDataBackupScreen(),
+                currentScreen is PersonalDataBackupScreen,
+            )
+        )
+        add(
+            NavigationEntry(
                 stringResource(Res.string.settings_navigation_about),
                 Icons.Rounded.Info,
                 AboutSettingsScreen(),
@@ -246,7 +257,7 @@ internal fun SettingsNavigationMenu(
     }
     val displayedAppEntries = when (mobileSection) {
         MobileSettingsSection.CONNECTIONS -> appEntries.filter { it.screen is NetworkSettingsScreen }
-        MobileSettingsSection.ADVANCED -> appEntries.filter { it.screen is HomeGroupsSettingsScreen }
+        MobileSettingsSection.ADVANCED -> appEntries.filter { it.screen is HomeGroupsSettingsScreen || it.screen is PersonalDataBackupScreen }
         MobileSettingsSection.ABOUT -> appEntries.filter { it.screen is AppUpdatesScreen || it.screen is AboutSettingsScreen }
         null -> if (LocalMacOS.current) appEntries.sortedBy {
             when (it.screen) {
@@ -255,7 +266,8 @@ internal fun SettingsNavigationMenu(
                 is AppSettingsScreen -> 2
                 is LocalLibrarySettingsScreen -> 3
                 is OfflineSettingsScreen -> 4
-                else -> 5
+                is PersonalDataBackupScreen -> 5
+                else -> 6
             }
         } else appEntries
     }

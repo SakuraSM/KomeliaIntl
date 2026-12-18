@@ -6,10 +6,27 @@ import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BookmarkAdded
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.home_notes_hub_summary_count
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.home_notes_hub_summary_empty
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.home_notes_hub_title
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -67,6 +84,9 @@ internal fun HomeContent(
     recentlyReadBooks: List<KomeliaBook> = emptyList(),
     isOffline: Boolean = false,
     onBrowse: (() -> Unit)? = null,
+    notesCount: Int = 0,
+    annotatedNotesCount: Int = 0,
+    onOpenNotesHub: (() -> Unit)? = null,
 ) {
     val gridState = rememberLazyGridState()
     val coroutineScope = rememberCoroutineScope()
@@ -100,6 +120,9 @@ internal fun HomeContent(
             onShowRecent = { showRecent = true },
             isOffline = isOffline,
             onBrowse = onBrowse,
+            notesCount = notesCount,
+            annotatedNotesCount = annotatedNotesCount,
+            onOpenNotesHub = onOpenNotesHub,
         )
     }
     if (showRecent) ModalBottomSheet(onDismissRequest = { showRecent = false }) {
@@ -131,6 +154,9 @@ private fun DisplayContent(
     onShowRecent: () -> Unit,
     isOffline: Boolean,
     onBrowse: (() -> Unit)?,
+    notesCount: Int,
+    annotatedNotesCount: Int,
+    onOpenNotesHub: (() -> Unit)?,
 ) {
     val layout = LocalKomeliaLayout.current
     val mac = LocalMacOS.current
@@ -167,6 +193,27 @@ private fun DisplayContent(
                             }
                         } else null,
                     )
+                }
+            }
+            if (activeFilterNumber == HOME_ALL_TAB_ID && onOpenNotesHub != null) {
+                item(span = { GridItemSpan(maxLineSpan) }, key = "home-reading-shortcuts") {
+                    val notesSummary = if (notesCount > 0) {
+                        stringResource(Res.string.home_notes_hub_summary_count, notesCount, annotatedNotesCount)
+                    } else {
+                        stringResource(Res.string.home_notes_hub_summary_empty)
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(end = if (mac) 0.dp else 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(layout.gridSpacing),
+                    ) {
+                        HomeReadingShortcutCard(
+                            title = stringResource(Res.string.home_notes_hub_title),
+                            summary = notesSummary,
+                            icon = Icons.Rounded.BookmarkAdded,
+                            onClick = onOpenNotesHub,
+                            modifier = Modifier.weight(1f).testTag("home-notes-hub-card"),
+                        )
+                    }
                 }
             }
             if (activeFilterNumber == HOME_ALL_TAB_ID && recentlyReadBooks.isNotEmpty()) {
@@ -224,3 +271,56 @@ internal fun hasHomeResults(filters: List<HomeFilterData>, hasRecent: Boolean, a
             is SeriesFilterData -> entry.series.isNotEmpty()
         }
     }
+
+@Composable
+internal fun HomeReadingShortcutCard(
+    title: String,
+    summary: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        onClick = onClick,
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 1.dp,
+        modifier = modifier.heightIn(min = 68.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Surface(
+                shape = MaterialTheme.shapes.small,
+                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+            ) {
+                Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                    Icon(icon, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
+                }
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = summary,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Icon(
+                Icons.Rounded.ChevronRight,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}

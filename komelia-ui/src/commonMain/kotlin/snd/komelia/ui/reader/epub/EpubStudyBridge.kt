@@ -151,6 +151,7 @@ internal class EpubStudyController(
             locatorJson = request.locatorJson,
             createdAt = existing?.createdAt ?: request.createdAt.takeIf { it > 0L } ?: now,
             updatedAt = request.updatedAt.takeIf { it > 0L } ?: now,
+            bookTitle = existing?.bookTitle?.ifBlank { bookTitleProvider() } ?: bookTitleProvider(),
         )
         annotationRepository.upsert(annotation)
         return annotationRepository.getByBook(currentBookId)

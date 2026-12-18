@@ -31,6 +31,7 @@ import snd.komelia.ui.common.components.KomeliaPageScaffold
 import snd.komelia.ui.common.components.LocalNavigationBarInset
 import snd.komelia.ui.platform.BackPressHandler
 import snd.komelia.ui.settings.appearance.AppSettingsScreen
+import snd.komelia.ui.settings.backup.PersonalDataBackupScreen
 import snd.komelia.ui.settings.epub.EpubReaderSettingsScreen
 import snd.komelia.ui.settings.imagereader.ImageReaderSettingsScreen
 import snd.komelia.ui.settings.local.LocalLibrarySettingsScreen
@@ -102,6 +103,8 @@ internal fun MobileReadingSettingsHome(
                 stringResource(Res.string.reading_account_summary)) { onNavigation(MobileSettingsSectionScreen(MobileSettingsSection.CONNECTIONS)) }
             ReadingSettingsRow(stringResource(Res.string.reading_advanced), Icons.Rounded.Settings,
                 stringResource(Res.string.reading_advanced_summary)) { onNavigation(MobileSettingsSectionScreen(MobileSettingsSection.ADVANCED)) }
+            ReadingSettingsRow(stringResource(Res.string.personal_data_title), Icons.Rounded.ImportExport,
+                stringResource(Res.string.personal_data_summary)) { onNavigation(PersonalDataBackupScreen()) }
         }
         ReadingSettingsGroup {
             ReadingSettingsRow(

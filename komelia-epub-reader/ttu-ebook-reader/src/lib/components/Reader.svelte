@@ -152,6 +152,12 @@
     shouldBlockReaderNavigation,
   } from '../../../../shared/annotation-utils.mjs';
   import {buildTypographyCss} from '../../../../shared/typography.mjs';
+  import {
+    AdaptiveSpeedTracker,
+    countReadableUnits,
+    estimateChapterRemainingMinutes,
+    formatChapterRemainingLabel,
+  } from '../../../../shared/reading-estimate.mjs';
   import {TtuJumpHistory} from '$lib/functions/jump-history';
   import {
     deviceStatus$,
@@ -159,7 +165,7 @@
     refreshDeviceStatus,
     refreshImmersionState,
   } from '$lib/data/immersion';
-  import {t} from '$lib/i18n';
+  import {getLocale, t} from '$lib/i18n';
 
   interface Props {
     onSettingsClick: () => void;
@@ -228,6 +234,9 @@
   const jumpHistory = new TtuJumpHistory();
   let jumpReturnTarget: number | null = $state(null);
   let skipNextJumpObservation = false;
+  const chapterSpeedTracker = new AdaptiveSpeedTracker();
+  const chapterReadableUnitsCache = new Map<string, number>();
+  let chapterUnitsPerMin = $state(chapterSpeedTracker.getUnitsPerMinute());
 
   let initPromise = initialize();
 
@@ -437,6 +446,7 @@
   $effect(() => {
     if (bookCharCount) {
       document.dispatchEvent(new CustomEvent(PAGE_CHANGE, {detail: {exploredCharCount}}));
+      externalFunctions.reportReaderActivity();
     }
     if (skipNextJumpObservation) {
       skipNextJumpObservation = false;
@@ -477,6 +487,30 @@
   let readingProgressPercent = $derived(getReadingProgressPercent(exploredCharCount, bookCharCount));
   let readingProgressLabel = $derived(formatReadingProgress(exploredCharCount, bookCharCount));
   let activeChapterLabel = $derived(getActiveChapterLabel($sectionData$));
+  let activeChapterUnits = $derived(computeActiveChapterUnits($sectionData$, exploredCharCount));
+  $effect(() => {
+    if (activeChapterUnits.reliable && activeChapterUnits.chapterKey) {
+      const nextRate = chapterSpeedTracker.observeProgress({
+        chapterKey: activeChapterUnits.chapterKey,
+        readUnits: activeChapterUnits.readUnits,
+        nowMs: Date.now(),
+      });
+      if (nextRate !== chapterUnitsPerMin) {
+        chapterUnitsPerMin = nextRate;
+      }
+    }
+  });
+  let chapterRemainingMinutes = $derived(
+    estimateChapterRemainingMinutes({
+      totalUnits: activeChapterUnits.totalUnits,
+      readUnits: activeChapterUnits.readUnits,
+      unitsPerMin: chapterUnitsPerMin,
+      reliable: activeChapterUnits.reliable,
+    })
+  );
+  let chapterRemainingLabel = $derived(
+    formatChapterRemainingLabel(chapterRemainingMinutes, getLocale())
+  );
   let currentBookId = $derived($rawBookData$?.id || '');
   let currentBookAnnotations = $derived($studyAnnotations$);
   let readerSearchIndex = $derived(buildReaderSearchIndex($bookData$?.htmlContent || '', $sectionData$));
@@ -813,6 +847,47 @@
     return activeChapter?.label || t('Current chapter');
   }
 
+  function computeActiveChapterUnits(
+    sectionData: SectionWithProgress[] | undefined,
+    explored: number,
+  ): { chapterKey: string; totalUnits: number; readUnits: number; reliable: boolean } {
+    if (!sectionData?.length) {
+      return { chapterKey: '', totalUnits: 0, readUnits: 0, reliable: false };
+    }
+    const [mainChapters, currentChapterIndex] = getChapterData(sectionData);
+    const activeChapter = mainChapters[currentChapterIndex] || sectionData[sectionData.length - 1];
+    if (!activeChapter || activeChapter.characters <= 0) {
+      return { chapterKey: activeChapter?.reference || '', totalUnits: 0, readUnits: 0, reliable: false };
+    }
+
+    const chapterKey = `${currentBookId}:${activeChapter.reference}`;
+    let totalUnits = chapterReadableUnitsCache.get(chapterKey);
+    if (totalUnits === undefined) {
+      let text = '';
+      if (typeof document !== 'undefined') {
+        const parts = sectionData.filter(
+          (section) => section.reference === activeChapter.reference || section.parentChapter === activeChapter.reference
+        );
+        text = parts.map((part) => document.getElementById(part.reference)?.textContent || '').join(' ');
+      }
+      const counted = text.trim() ? countReadableUnits(text).totalEffectiveUnits : 0;
+      if (counted > 0) {
+        totalUnits = counted;
+        chapterReadableUnitsCache.set(chapterKey, counted);
+      } else {
+        totalUnits = activeChapter.characters;
+      }
+    }
+
+    const fraction = Math.min(1, Math.max(0, (explored - activeChapter.startCharacter) / activeChapter.characters));
+    return {
+      chapterKey,
+      totalUnits,
+      readUnits: totalUnits * fraction,
+      reliable: totalUnits > 0,
+    };
+  }
+
   function showReaderMenu() {
     showHeader = true;
     showFooter = true;
@@ -833,6 +908,7 @@
   }
 
   function handleDocumentPointerDown(event: PointerEvent) {
+    externalFunctions.reportReaderActivity();
     hadSelectionAtPointerDown = Boolean(window.getSelection()?.toString().trim());
     if (!selectionToolbarState) {
       return;
@@ -1005,6 +1081,7 @@
   }
 
   function onKeydown(ev: KeyboardEvent) {
+    externalFunctions.reportReaderActivity();
     if (noteEditorState) {
       if (ev.key === 'Escape') {
         ev.preventDefault();
@@ -1825,7 +1902,7 @@
         </div>
       {/if}
       <div class="komelia-micro-bottom">
-        <span class="komelia-micro-pill">{readingProgressPercent.toFixed(1)}% · {exploredCharCount} / {bookCharCount}</span>
+        <span class="komelia-micro-pill">{readingProgressPercent.toFixed(1)}% · {chapterRemainingLabel} · {exploredCharCount} / {bookCharCount}</span>
         {#if microMeta}
           <span class="komelia-micro-pill">{microMeta}</span>
         {/if}
@@ -1999,6 +2076,7 @@
 <svelte:window
     on:keydown={onKeydown}
     on:click={handleReaderChromeClick}
+    on:wheel|passive={() => externalFunctions.reportReaderActivity()}
     on:beforeunload={handleUnload}
     on:resize={() => {
   }}

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.BookmarkAdded
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.Icon
@@ -27,6 +28,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.home_notes_hub_summary_count
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.home_notes_hub_summary_empty
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.home_notes_hub_title
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.home_reading_stats_summary_empty
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.home_reading_stats_summary_goal
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.home_reading_stats_summary_plain
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.home_reading_stats_title
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -87,6 +92,9 @@ internal fun HomeContent(
     notesCount: Int = 0,
     annotatedNotesCount: Int = 0,
     onOpenNotesHub: (() -> Unit)? = null,
+    todayReadingMinutes: Int = 0,
+    dailyGoalMinutes: Int = 30,
+    onOpenReadingStats: (() -> Unit)? = null,
 ) {
     val gridState = rememberLazyGridState()
     val coroutineScope = rememberCoroutineScope()
@@ -123,6 +131,9 @@ internal fun HomeContent(
             notesCount = notesCount,
             annotatedNotesCount = annotatedNotesCount,
             onOpenNotesHub = onOpenNotesHub,
+            todayReadingMinutes = todayReadingMinutes,
+            dailyGoalMinutes = dailyGoalMinutes,
+            onOpenReadingStats = onOpenReadingStats,
         )
     }
     if (showRecent) ModalBottomSheet(onDismissRequest = { showRecent = false }) {
@@ -157,6 +168,9 @@ private fun DisplayContent(
     notesCount: Int,
     annotatedNotesCount: Int,
     onOpenNotesHub: (() -> Unit)?,
+    todayReadingMinutes: Int,
+    dailyGoalMinutes: Int,
+    onOpenReadingStats: (() -> Unit)?,
 ) {
     val layout = LocalKomeliaLayout.current
     val mac = LocalMacOS.current
@@ -195,24 +209,43 @@ private fun DisplayContent(
                     )
                 }
             }
-            if (activeFilterNumber == HOME_ALL_TAB_ID && onOpenNotesHub != null) {
+            if (activeFilterNumber == HOME_ALL_TAB_ID && (onOpenNotesHub != null || onOpenReadingStats != null)) {
                 item(span = { GridItemSpan(maxLineSpan) }, key = "home-reading-shortcuts") {
-                    val notesSummary = if (notesCount > 0) {
-                        stringResource(Res.string.home_notes_hub_summary_count, notesCount, annotatedNotesCount)
-                    } else {
-                        stringResource(Res.string.home_notes_hub_summary_empty)
-                    }
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(end = if (mac) 0.dp else 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(layout.gridSpacing),
                     ) {
-                        HomeReadingShortcutCard(
-                            title = stringResource(Res.string.home_notes_hub_title),
-                            summary = notesSummary,
-                            icon = Icons.Rounded.BookmarkAdded,
-                            onClick = onOpenNotesHub,
-                            modifier = Modifier.weight(1f).testTag("home-notes-hub-card"),
-                        )
+                        if (onOpenNotesHub != null) {
+                            val notesSummary = if (notesCount > 0) {
+                                stringResource(Res.string.home_notes_hub_summary_count, notesCount, annotatedNotesCount)
+                            } else {
+                                stringResource(Res.string.home_notes_hub_summary_empty)
+                            }
+                            HomeReadingShortcutCard(
+                                title = stringResource(Res.string.home_notes_hub_title),
+                                summary = notesSummary,
+                                icon = Icons.Rounded.BookmarkAdded,
+                                onClick = onOpenNotesHub,
+                                modifier = Modifier.weight(1f).testTag("home-notes-hub-card"),
+                            )
+                        }
+                        if (onOpenReadingStats != null) {
+                            val statsSummary = when {
+                                todayReadingMinutes > 0 && dailyGoalMinutes > 0 ->
+                                    stringResource(Res.string.home_reading_stats_summary_goal, todayReadingMinutes, dailyGoalMinutes)
+                                todayReadingMinutes > 0 ->
+                                    stringResource(Res.string.home_reading_stats_summary_plain, todayReadingMinutes)
+                                else ->
+                                    stringResource(Res.string.home_reading_stats_summary_empty)
+                            }
+                            HomeReadingShortcutCard(
+                                title = stringResource(Res.string.home_reading_stats_title),
+                                summary = statsSummary,
+                                icon = Icons.Rounded.BarChart,
+                                onClick = onOpenReadingStats,
+                                modifier = Modifier.weight(1f).testTag("home-reading-stats-card"),
+                            )
+                        }
                     }
                 }
             }
@@ -285,19 +318,19 @@ internal fun HomeReadingShortcutCard(
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surface,
         tonalElevation = 1.dp,
-        modifier = modifier.heightIn(min = 68.dp),
+        modifier = modifier.heightIn(min = 64.dp),
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Surface(
                 shape = MaterialTheme.shapes.small,
                 color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
             ) {
-                Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-                    Icon(icon, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
+                Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
+                    Icon(icon, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
                 }
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {

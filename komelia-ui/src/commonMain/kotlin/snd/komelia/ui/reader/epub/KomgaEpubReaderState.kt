@@ -92,6 +92,7 @@ class KomgaEpubReaderState(
     },
     private val applyTypographyPatch: suspend (EpubTypographyPatch) -> EpubTypographyState = { readTypographyState() },
     private val pageShareService: PageShareService? = null,
+    private val onUserActivity: () -> Unit = {},
 ) : EpubReaderState {
     override val state = MutableStateFlow<LoadState<Unit>>(Uninitialized)
     override val book = MutableStateFlow(book)
@@ -236,6 +237,7 @@ class KomgaEpubReaderState(
             platformType = platformType,
             readState = readImmersionState,
             applyPatch = applyImmersionPatch,
+            onUserActivity = onUserActivity,
         )
         bindEpubStudyBridge(
             webview = webview,
@@ -247,6 +249,7 @@ class KomgaEpubReaderState(
             applyTypographyPatch = applyTypographyPatch,
             pageShareService = pageShareService,
             consumeInitialAnnotationId = consumeFocusAnnotationId,
+            incognito = !markReadProgress,
         )
         bindActive<Unit, String>(webview, session, "bookId") {
             bookId.value.value
@@ -277,8 +280,10 @@ class KomgaEpubReaderState(
         @Serializable
         data class BookUpdateProgression(val bookId: KomgaBookId, val progression: R2Progression)
         webview.bind("bookUpdateProgression") { request: BookUpdateProgression ->
-            // Preserve a queued final progress write for the book being closed.
-            bookApi.updateReadiumProgression(request.bookId, progressionFromWebview(request.progression))
+            if (markReadProgress) {
+                // Preserve a queued final progress write for the book being closed.
+                bookApi.updateReadiumProgression(request.bookId, progressionFromWebview(request.progression))
+            }
         }
 
         bindActive(webview, session, "bookGetBookSiblingNext") { bookId: KomgaBookId ->

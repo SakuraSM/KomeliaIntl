@@ -48,7 +48,9 @@ import snd.komelia.ui.common.components.LoadingMaxSizeIndicator
 import snd.komelia.ui.platform.BackPressHandler
 import snd.komelia.ui.platform.PlatformTitleBar
 import snd.komelia.ui.platform.canIntegrateWithSystemBar
+import snd.komelia.reader.READER_KIND_EPUB
 import snd.komelia.ui.reader.epub.EpubContent
+import snd.komelia.ui.reader.session.rememberReaderSessionEffect
 import snd.komga.client.book.KomgaBookId
 import snd.komga.client.book.MediaProfile
 import kotlin.jvm.Transient
@@ -129,6 +131,19 @@ class EpubScreen(
         val reader = (state as? LoadState.Success)?.value
         val readerState = reader?.state?.collectAsState()?.value
         val readerBackgroundColor = reader?.backgroundColor?.collectAsState()?.value
+        val activeBook = reader?.book?.collectAsState()?.value ?: book
+        val sessionHandle = rememberReaderSessionEffect(
+            bookId = activeBook?.id?.value ?: bookId.value,
+            bookTitle = activeBook?.metadata?.title.orEmpty(),
+            readerKind = READER_KIND_EPUB,
+            incognito = !markReadProgress,
+            statsRepository = viewModelFactory.getReadingStatsRepository(),
+        )
+        LaunchedEffect(vm, sessionHandle) {
+            vm.userActivityFlow.collect {
+                sessionHandle.reportActivity()
+            }
+        }
         val keepScreenOn = vm.readerKeepScreenOn.collectAsState().value
         val screenBrightness = vm.readerScreenBrightness.collectAsState().value
         val windowState = LocalWindowState.current
@@ -162,6 +177,7 @@ class EpubScreen(
         DisposableEffect(windowState, reader, displaySettings.volumeKeysNavigation) {
             if (reader != null && displaySettings.volumeKeysNavigation) {
                 windowState.setVolumeKeyHandler { isVolumeUp ->
+                    sessionHandle.reportActivity()
                     reader.sendReaderCommand(if (isVolumeUp) "page_prev" else "page_next")
                     true
                 }

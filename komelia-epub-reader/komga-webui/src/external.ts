@@ -97,6 +97,7 @@ declare global {
         getReaderImmersionState?: () => Promise<CallbackResponse<EpubImmersionState>>
         updateReaderImmersionState?: (patch: EpubImmersionPatch) => Promise<CallbackResponse<EpubImmersionState>>
         getDeviceStatus?: () => Promise<CallbackResponse<EpubDeviceStatus>>
+        reportReaderActivity?: () => Promise<CallbackResponse<undefined>>
         getBookAnnotations?: () => Promise<CallbackResponse<KomgaReaderAnnotationDto[]>>
         consumeInitialAnnotationId?: () => Promise<CallbackResponse<string | null>>
         upsertBookAnnotation?: (annotation: KomgaAnnotationUpsertPayload) => Promise<CallbackResponse<KomgaReaderAnnotationDto[]>>
@@ -147,6 +148,8 @@ export interface CallbackResponse<T> {
 }
 
 export default class ExternalFunctions {
+    private lastActivityReportMs = 0
+
     async getInitialBookId(): Promise<string> {
         return this.callbackResult(window.bookId())
     }
@@ -274,6 +277,14 @@ export default class ExternalFunctions {
             }
         }
         return this.callbackResult(window.getDeviceStatus())
+    }
+
+    reportReaderActivity(): void {
+        if (typeof window.reportReaderActivity !== 'function') return
+        const now = Date.now()
+        if (now - this.lastActivityReportMs < 5000) return
+        this.lastActivityReportMs = now
+        void window.reportReaderActivity().catch(() => undefined)
     }
 
     async getBookAnnotations(): Promise<KomgaReaderAnnotationDto[]> {

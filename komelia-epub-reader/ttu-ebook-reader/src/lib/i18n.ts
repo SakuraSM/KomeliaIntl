@@ -257,6 +257,10 @@ export function setLocale(locale: string | undefined): void {
   document.documentElement.lang = activeLocale;
 }
 
+export function getLocale(): string {
+  return activeLocale;
+}
+
 export function t(message: string, values: MessageValues = {}): string {
   const translated = activeLocale === 'zh-CN' ? (zhCN[message] ?? message) : message;
   return Object.entries(values).reduce(

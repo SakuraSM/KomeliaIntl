@@ -83,6 +83,8 @@ export interface ExternalFunctionsWindow extends Window {
 
   getDeviceStatus?(): Promise<CallbackResponse<EpubDeviceStatus>>
 
+  reportReaderActivity?(): Promise<CallbackResponse<undefined>>
+
   getBookAnnotations?(): Promise<CallbackResponse<NativeReaderAnnotationDto[]>>
 
   consumeInitialAnnotationId?(): Promise<CallbackResponse<string | null>>
@@ -136,6 +138,8 @@ interface CallbackResponse<T> {
 
 export class ExternalFunctions {
   windowFunctions = window as unknown as ExternalFunctionsWindow;
+
+  private lastActivityReportMs = 0;
 
   async getCurrentBookId(): Promise<string> {
     return this.windowFunctions.getCurrentBookId().then((result) => result.result)
@@ -241,6 +245,14 @@ export class ExternalFunctions {
       };
     }
     return this.windowFunctions.getDeviceStatus().then((result) => result.result);
+  }
+
+  reportReaderActivity(): void {
+    if (typeof this.windowFunctions.reportReaderActivity !== 'function') return;
+    const now = Date.now();
+    if (now - this.lastActivityReportMs < 5000) return;
+    this.lastActivityReportMs = now;
+    void this.windowFunctions.reportReaderActivity().catch(() => undefined);
   }
 
   async enterFullscreen(): Promise<undefined> {

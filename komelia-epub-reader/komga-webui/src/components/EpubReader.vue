@@ -241,6 +241,7 @@
           @touchmove.passive="touchMove"
           @touchcancel="touchCancel"
           @touchend="touchEnd"
+          @wheel.passive="externalFunctions.reportReaderActivity()"
       >
         <div id="reader-loading"></div>
         <div id="reader-error"></div>
@@ -261,10 +262,10 @@
       <div class="komelia-micro-bottom">
         <span class="komelia-micro-pill text-truncate">
           <template v-if="!verticalScroll">
-            {{ t('epubreader.page_of', {page: progressionPage, count: progressionPageCount}) }} · {{ progressionTotalPercentage }}
+            {{ t('epubreader.page_of', {page: progressionPage, count: progressionPageCount}) }} · {{ progressionTotalPercentage }} · {{ chapterRemainingLabel }}
           </template>
           <template v-else>
-            {{ progressionTotalPercentage }}
+            {{ progressionTotalPercentage }} · {{ chapterRemainingLabel }}
           </template>
         </span>
         <span class="komelia-micro-pill" v-if="microDeviceMeta">{{ microDeviceMeta }}</span>
@@ -601,6 +602,12 @@ import {
   type EpubTypographyState,
 } from '../../../shared/typography.mjs'
 import {
+  AdaptiveSpeedTracker,
+  countReadableUnits,
+  estimateChapterRemainingMinutes,
+  formatChapterRemainingLabel,
+} from '../../../shared/reading-estimate.mjs'
+import {
   mdiCheck,
   mdiChevronLeft,
   mdiChevronRight,
@@ -621,7 +628,7 @@ import {
 } from '@mdi/js'
 
 const bookId = ref('')
-const {t} = useI18n()
+const {t, locale} = useI18n()
 const {width, height, smAndUp} = useDisplay()
 const {isRtl} = useRtl()
 isRtl.value = false
@@ -650,6 +657,10 @@ const deviceStatus = reactive<EpubDeviceStatus>({
 
 const jumpHistory = new KomgaJumpHistory()
 const jumpReturnTarget = ref<Locator | null>(null)
+const chapterSpeedTracker = new AdaptiveSpeedTracker()
+const chapterUnitsCache = new Map<string, number>()
+const chapterUnitsVersion = ref(0)
+const trackedUnitsPerMin = ref(chapterSpeedTracker.getUnitsPerMinute())
 const typographyState = reactive<EpubTypographyState>({...DEFAULT_TYPOGRAPHY_STATE})
 const bookAnnotations = ref<KomgaReaderAnnotationDto[]>([])
 const selectionToolbar = ref<IframeSelectionInfo | undefined>()
@@ -712,6 +723,60 @@ const microDeviceMeta = computed(() => {
     ? `${deviceStatus.isCharging ? '⚡' : ''}${deviceStatus.batteryPercent}%`
     : ''
   return [deviceStatus.timeText, battery].filter(Boolean).join(' · ')
+})
+
+function resolveKomgaChapterProgress(location: Locator | undefined): {
+  chapterKey: string
+  totalUnits: number
+  readUnits: number
+  reliable: boolean
+} {
+  const doc = getReaderContentDocument()
+  const rawHref = location?.href || doc?.baseURI || ''
+  const normalizedHref = rawHref ? normalizeChapterHref(rawHref) : ''
+  const chapterKey = normalizedHref ? `${bookId.value}:${normalizedHref}` : ''
+  let totalUnits = chapterKey ? (chapterUnitsCache.get(chapterKey) ?? 0) : 0
+  if (chapterKey && totalUnits <= 0 && doc?.body) {
+    const text = doc.body.innerText || doc.body.textContent || ''
+    const counted = countReadableUnits(text).totalEffectiveUnits
+    if (counted > 0) {
+      totalUnits = counted
+      chapterUnitsCache.set(chapterKey, counted)
+    }
+  }
+  const locProg = location?.locations?.progression
+  let fraction: number | null = null
+  if (typeof locProg === 'number' && Number.isFinite(locProg)) {
+    fraction = Math.min(1, Math.max(0, locProg))
+  } else if (
+    !verticalScroll.value &&
+    typeof progressionPage.value === 'number' &&
+    typeof progressionPageCount.value === 'number' &&
+    progressionPageCount.value > 0
+  ) {
+    fraction = Math.min(1, Math.max(0, (progressionPage.value - 1) / progressionPageCount.value))
+  }
+  if (!chapterKey || totalUnits <= 0 || fraction === null) {
+    return {chapterKey, totalUnits: 0, readUnits: 0, reliable: false}
+  }
+  return {
+    chapterKey,
+    totalUnits,
+    readUnits: totalUnits * fraction,
+    reliable: true,
+  }
+}
+
+const chapterRemainingLabel = computed(() => {
+  void chapterUnitsVersion.value
+  const metrics = resolveKomgaChapterProgress(currentLocation.value)
+  const minutes = estimateChapterRemainingMinutes({
+    totalUnits: metrics.totalUnits,
+    readUnits: metrics.readUnits,
+    unitsPerMin: trackedUnitsPerMin.value,
+    reliable: metrics.reliable,
+  })
+  return formatChapterRemainingLabel(minutes, locale.value)
 })
 
 const searchResults = computed<KomgaBookSearchResult[]>(() =>
@@ -1819,6 +1884,7 @@ let hadSelectionAtTouchStart = false
 let touchGestureBlocked = false
 
 function keyPressed(e: KeyboardEvent) {
+  externalFunctions.reportReaderActivity()
   if (isOverflowMenuOpen.value) return
   if (hasAnyOverlayOrStudyUi.value) {
     if (e.key === 'Escape') {
@@ -1836,6 +1902,7 @@ function keyPressed(e: KeyboardEvent) {
 }
 
 function clickThrough(e: MouseEvent) {
+  externalFunctions.reportReaderActivity()
   const blockedTarget = matchesElementSelector(
     e.target,
     '[data-reader-mark-id], [data-komelia-study-ui], [data-komelia-chrome], [data-komelia-popup], [role="toolbar"], [role="dialog"], [role="menu"]',
@@ -1868,6 +1935,7 @@ function clickThrough(e: MouseEvent) {
 }
 
 function touchStart(e: TouchEvent) {
+  externalFunctions.reportReaderActivity()
   const touchTargetBlocked = matchesElementSelector(
     e.target,
     '[data-komelia-study-ui], [data-komelia-chrome], [data-komelia-popup], [role="toolbar"], [role="dialog"], [role="menu"]',
@@ -2331,6 +2399,26 @@ function updateCurrentLocation(location: Locator): Promise<Locator> {
   const nextHref = normalizeChapterHref(location.href || '')
   if (doc && (lastRenderedStudyDoc !== doc || lastRenderedStudyHref !== nextHref || !!pendingFocusAnnotationId)) {
     applyIframeStudyState()
+  }
+  externalFunctions.reportReaderActivity()
+  const chapterKey = nextHref ? `${bookId.value}:${nextHref}` : ''
+  if (chapterKey && doc?.body) {
+    const existing = chapterUnitsCache.get(chapterKey) ?? 0
+    if (existing <= 0) {
+      const counted = countReadableUnits(doc.body.innerText || doc.body.textContent || '').totalEffectiveUnits
+      if (counted > 0) {
+        chapterUnitsCache.set(chapterKey, counted)
+        chapterUnitsVersion.value += 1
+      }
+    }
+  }
+  const metrics = resolveKomgaChapterProgress(location)
+  if (metrics.reliable) {
+    trackedUnitsPerMin.value = chapterSpeedTracker.observeProgress({
+      chapterKey: metrics.chapterKey,
+      readUnits: metrics.readUnits,
+      nowMs: Date.now(),
+    })
   }
   return new Promise(function (resolve, _) {
     resolve(location)

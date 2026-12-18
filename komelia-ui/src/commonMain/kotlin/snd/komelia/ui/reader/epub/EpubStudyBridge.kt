@@ -5,6 +5,7 @@ import snd.komelia.AppWindowState
 import snd.komelia.image.PageShareService
 import snd.komelia.image.SharedPageImage
 import snd.komelia.reader.DEFAULT_ANNOTATION_COLOR
+import snd.komelia.reader.InMemoryReaderAnnotationRepository
 import snd.komelia.reader.ReaderAnnotation
 import snd.komelia.reader.ReaderAnnotationRepository
 import snd.komelia.reader.ReaderAnnotationStyle
@@ -110,7 +111,7 @@ private fun sanitizeQuoteCardBaseName(fileName: String): String {
 internal class EpubStudyController(
     private val bookIdProvider: () -> String,
     private val bookTitleProvider: () -> String,
-    private val annotationRepository: ReaderAnnotationRepository,
+    annotationRepository: ReaderAnnotationRepository,
     private val windowState: AppWindowState,
     private val readTypographyState: () -> EpubTypographyState,
     private val applyTypographyPatch: suspend (EpubTypographyPatch) -> EpubTypographyState,
@@ -118,7 +119,10 @@ internal class EpubStudyController(
     private val pageShareService: PageShareService? = null,
     private val saveQuoteCardPng: suspend (String, ByteArray) -> Boolean = ::saveBookQuoteCardPngFile,
     private val consumeInitialAnnotationId: () -> String? = { null },
+    private val incognito: Boolean = false,
 ) {
+    private val effectiveRepository: ReaderAnnotationRepository =
+        if (incognito) InMemoryReaderAnnotationRepository() else annotationRepository
     private var migratedBookId: String? = null
 
     fun consumeInitialAnnotationId(): String? = consumeInitialAnnotationId.invoke()
@@ -126,17 +130,17 @@ internal class EpubStudyController(
     suspend fun getBookAnnotations(): List<ReaderAnnotation> {
         val currentBookId = bookIdProvider()
         if (currentBookId.isBlank()) return emptyList()
-        if (migratedBookId != currentBookId) {
+        if (!incognito && migratedBookId != currentBookId) {
             migrateLegacyAnnotations(currentBookId)
             migratedBookId = currentBookId
         }
-        return annotationRepository.getByBook(currentBookId)
+        return effectiveRepository.getByBook(currentBookId)
     }
 
     suspend fun upsertBookAnnotation(request: EpubAnnotationUpsertRequest): List<ReaderAnnotation> {
         val currentBookId = request.bookId.ifBlank { bookIdProvider() }
         val now = Clock.System.now().toEpochMilliseconds()
-        val existing = annotationRepository.getByBook(currentBookId).firstOrNull { it.id == request.id }
+        val existing = effectiveRepository.getByBook(currentBookId).firstOrNull { it.id == request.id }
         val annotation = ReaderAnnotation(
             id = request.id,
             bookId = currentBookId,
@@ -153,14 +157,14 @@ internal class EpubStudyController(
             updatedAt = request.updatedAt.takeIf { it > 0L } ?: now,
             bookTitle = existing?.bookTitle?.ifBlank { bookTitleProvider() } ?: bookTitleProvider(),
         )
-        annotationRepository.upsert(annotation)
-        return annotationRepository.getByBook(currentBookId)
+        effectiveRepository.upsert(annotation)
+        return effectiveRepository.getByBook(currentBookId)
     }
 
     suspend fun deleteBookAnnotation(request: EpubAnnotationDeleteRequest): List<ReaderAnnotation> {
         val currentBookId = request.bookId.ifBlank { bookIdProvider() }
-        annotationRepository.delete(currentBookId, request.id)
-        return annotationRepository.getByBook(currentBookId)
+        effectiveRepository.delete(currentBookId, request.id)
+        return effectiveRepository.getByBook(currentBookId)
     }
 
     suspend fun exportBookAnnotationsMarkdown(): EpubAnnotationsMarkdownExport {
@@ -213,6 +217,7 @@ suspend fun bindEpubStudyBridge(
     pageShareService: PageShareService? = null,
     saveQuoteCardPng: suspend (String, ByteArray) -> Boolean = ::saveBookQuoteCardPngFile,
     consumeInitialAnnotationId: () -> String? = { null },
+    incognito: Boolean = false,
 ) {
     val controller = EpubStudyController(
         bookIdProvider = bookIdProvider,
@@ -225,6 +230,7 @@ suspend fun bindEpubStudyBridge(
         pageShareService = pageShareService,
         saveQuoteCardPng = saveQuoteCardPng,
         consumeInitialAnnotationId = consumeInitialAnnotationId,
+        incognito = incognito,
     )
     webview.bind<Unit, List<ReaderAnnotation>>("getBookAnnotations") {
         controller.getBookAnnotations()

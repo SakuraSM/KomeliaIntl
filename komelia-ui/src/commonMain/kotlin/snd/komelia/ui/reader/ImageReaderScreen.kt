@@ -19,6 +19,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.zIndex
 import cafe.adriel.voyager.core.model.rememberScreenModel
 import cafe.adriel.voyager.core.screen.Screen
@@ -44,8 +47,10 @@ import snd.komelia.ui.platform.PlatformTitleBar
 import snd.komelia.ui.platform.canIntegrateWithSystemBar
 import snd.komelia.ui.reader.image.ReaderViewModel
 import snd.komelia.ui.newReaderSessionId
+import snd.komelia.reader.READER_KIND_IMAGE
 import snd.komelia.ui.reader.image.PageShareAction
 import snd.komelia.ui.reader.image.common.ReaderContent
+import snd.komelia.ui.reader.session.rememberReaderSessionEffect
 import snd.komga.client.book.KomgaBookId
 import snd.komga.client.book.MediaProfile.DIVINA
 import snd.komga.client.book.MediaProfile.EPUB
@@ -137,8 +142,35 @@ class ImageReaderScreen(
 
         val vmState = vm.readerState.state.collectAsState(Dispatchers.Main.immediate)
         val currentBook = vm.readerState.booksState.collectAsState().value?.currentBook
+        val activeBookId = currentBook?.id?.value ?: currentBookId
+        val activeBookTitle = currentBook?.metadata?.title ?: book?.metadata?.title.orEmpty()
+        val sessionHandle = rememberReaderSessionEffect(
+            bookId = activeBookId,
+            bookTitle = activeBookTitle,
+            readerKind = READER_KIND_IMAGE,
+            incognito = !markReadProgress,
+            statsRepository = viewModelFactory.getReadingStatsRepository(),
+        )
+        val readProgressPage = vm.readerState.readProgressPage.collectAsState().value
+        LaunchedEffect(activeBookId, readProgressPage) {
+            sessionHandle.reportActivity()
+        }
 
-        Column {
+        Column(
+            modifier = Modifier
+                .pointerInput(sessionHandle) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            awaitPointerEvent(PointerEventPass.Initial)
+                            sessionHandle.reportActivity()
+                        }
+                    }
+                }
+                .onPreviewKeyEvent {
+                    sessionHandle.reportActivity()
+                    false
+                }
+        ) {
             PlatformTitleBar(Modifier.zIndex(10f), false) {
                 if (snd.komelia.ui.LocalMacOS.current) {
                     val isFullscreen = LocalWindowState.current.isFullscreen.collectAsState(false)

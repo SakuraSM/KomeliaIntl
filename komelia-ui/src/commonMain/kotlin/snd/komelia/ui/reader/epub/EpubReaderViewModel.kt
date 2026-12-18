@@ -26,8 +26,10 @@ import snd.komelia.komga.api.KomgaReadListApi
 import snd.komelia.komga.api.KomgaSeriesApi
 import snd.komelia.komga.api.model.KomeliaBook
 import snd.komelia.reader.InMemoryReaderAnnotationRepository
+import snd.komelia.reader.InMemoryReaderBookmarkRepository
 import snd.komelia.reader.InMemoryReadingStatsRepository
 import snd.komelia.reader.ReaderAnnotationRepository
+import snd.komelia.reader.ReaderBookmarkRepository
 import snd.komelia.reader.ReadingCompletionRecord
 import snd.komelia.reader.ReadingStatsRepository
 import snd.komelia.reader.defaultTimezoneAndOffset
@@ -61,6 +63,7 @@ class EpubReaderViewModel(
     private val platformType: PlatformType,
     private val bookSiblingsContext: BookSiblingsContext,
     private val readerAnnotationRepository: ReaderAnnotationRepository = InMemoryReaderAnnotationRepository(),
+    private val readerBookmarkRepository: ReaderBookmarkRepository = InMemoryReaderBookmarkRepository(),
     private val readingStatsRepository: ReadingStatsRepository = InMemoryReadingStatsRepository(),
     private val pageShareService: PageShareService? = null,
 ) : StateScreenModel<LoadState<EpubReaderState>>(LoadState.Uninitialized) {
@@ -175,6 +178,7 @@ class EpubReaderViewModel(
             readImmersionState = ::readImmersionState,
             applyImmersionPatch = ::applyImmersionPatch,
             annotationRepository = readerAnnotationRepository,
+            bookmarkRepository = readerBookmarkRepository,
             readTypographyState = ::readTypographyState,
             applyTypographyPatch = ::applyTypographyPatch,
             pageShareService = pageShareService,
@@ -201,6 +205,7 @@ class EpubReaderViewModel(
             readImmersionState = ::readImmersionState,
             applyImmersionPatch = ::applyImmersionPatch,
             annotationRepository = readerAnnotationRepository,
+            bookmarkRepository = readerBookmarkRepository,
             readTypographyState = ::readTypographyState,
             applyTypographyPatch = ::applyTypographyPatch,
             pageShareService = pageShareService,

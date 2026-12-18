@@ -829,6 +829,21 @@
       "edit_note": "编辑笔记",
       "mark_actions": "划线操作"
     },
+    "bookmarks": {
+      "tab_title": "书签",
+      "add": "添加书签",
+      "remove": "移除书签",
+      "added": "已添加书签",
+      "removed": "已移除书签",
+      "deleted": "已删除书签",
+      "empty": "还没有书签",
+      "count": "共 {count} 个书签",
+      "pull_hint": "下拉添加书签",
+      "release_add": "松手添加书签",
+      "release_remove": "松手移除书签",
+      "delete": "删除",
+      "jump_failed": "无法跳转到该书签位置"
+    },
     "return_to_previous_position": "返回跳转前位置",
     "dismiss_return_pill": "关闭返回提示",
     "shortcuts": {

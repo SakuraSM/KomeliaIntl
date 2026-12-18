@@ -156,3 +156,12 @@ boundary; a successful Wasm compile alone does not verify the runtime pairing.
 `SingleLayerPageTransition` presents the requested destination or detail screen immediately. It animates only the incoming layer, keeps initial content visible and respects reduced motion. Navigation must not wait for the outgoing page to fade before composing the requested screen. Backdrop capture scopes and the Balanced glass-quality profile remain unchanged.
 
 Komga EPUB's `TocListItem` owns separate chapter and expansion buttons. Expansion uses a transparent 48px control with a 20px chevron, an accessible label and expanded state. Chapter titles wrap within the available width. `TocList` owns the opened groups; the reader still owns navigation and progress.
+
+## Personal reading data, stats, and EPUB study features
+
+- Domain contracts and pure logic live under `komelia-domain/core/src/commonMain/kotlin/snd/komelia/reader/` (`ReaderAnnotation`, `ReaderAnnotationExport`, `ReaderBookmark`, `ReadingStats`, `ReadingStatsAggregator`, `ReadingSessionTracker`, and `ReaderDataBackup`).
+- SQLite adds migrations V23 (`book_title`, `book_author`, `deleted_at`, `sync_version`), V24 (`READER_BOOKMARK`), and V25 (`READING_SESSION`, `READING_COMPLETION`, `READING_GOAL`), with matching browser storage repositories in `komelia-infra/database/wasm`.
+- `NotesHubScreen` (`komelia-ui/.../study/`) provides cross-book highlight/note search, filters, Markdown/Obsidian export, editing/deletion, and direct book jump from the Home shortcut card.
+- `PersonalDataBackupScreen` (`komelia-ui/.../settings/backup/`) handles JSON export and validated preview/conflict/tombstone-safe import from Settings without exporting credentials or local paths.
+- `ReadingStatsScreen` (`komelia-ui/.../reader/stats/`) and `rememberReaderSessionEffect` (`komelia-ui/.../reader/session/`) track foreground reading time, daily goals, streaks, and annual heatmaps across Image and EPUB readers.
+- `komelia-epub-reader/shared/{reading-estimate.mjs,bookmarks.mjs}` drive remaining chapter read-time estimation and multi-bookmark matching/pull-down gesture handling across both `komga-webui` and `ttu-ebook-reader`, communicating with native hosts via `EpubImmersionBridge`, `EpubStudyBridge`, and `EpubBookmarkBridge`.

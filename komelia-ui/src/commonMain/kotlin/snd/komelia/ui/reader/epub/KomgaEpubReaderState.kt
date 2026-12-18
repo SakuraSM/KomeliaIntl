@@ -27,7 +27,9 @@ import snd.komelia.komga.api.KomgaSeriesApi
 import snd.komelia.komga.api.model.KomeliaBook
 import snd.komelia.offline.local.isLocalLibrary
 import snd.komelia.reader.InMemoryReaderAnnotationRepository
+import snd.komelia.reader.InMemoryReaderBookmarkRepository
 import snd.komelia.reader.ReaderAnnotationRepository
+import snd.komelia.reader.ReaderBookmarkRepository
 import snd.komelia.settings.EpubReaderSettingsRepository
 import snd.komelia.ui.BookSiblingsContext
 import snd.komelia.ui.LoadState
@@ -81,6 +83,7 @@ class KomgaEpubReaderState(
     },
     private val applyImmersionPatch: suspend (EpubImmersionPatch) -> EpubImmersionState = { readImmersionState() },
     private val annotationRepository: ReaderAnnotationRepository = InMemoryReaderAnnotationRepository(),
+    private val bookmarkRepository: ReaderBookmarkRepository = InMemoryReaderBookmarkRepository(),
     private val readTypographyState: () -> EpubTypographyState = {
         EpubTypographyState(
             paragraphSpacingEm = displaySettings.value.clampedParagraphSpacingEm,
@@ -249,6 +252,13 @@ class KomgaEpubReaderState(
             applyTypographyPatch = applyTypographyPatch,
             pageShareService = pageShareService,
             consumeInitialAnnotationId = consumeFocusAnnotationId,
+            incognito = !markReadProgress,
+        )
+        bindEpubBookmarkBridge(
+            webview = webview,
+            bookIdProvider = { bookId.value.value },
+            bookTitleProvider = { book.value?.metadata?.title.orEmpty() },
+            bookmarkRepository = bookmarkRepository,
             incognito = !markReadProgress,
         )
         bindActive<Unit, String>(webview, session, "bookId") {

@@ -745,6 +745,7 @@ class ViewModelFactory(
             platformType = platformType,
             bookSiblingsContext = bookSiblingsContext,
             readerAnnotationRepository = appRepositories.readerAnnotationRepository,
+            readerBookmarkRepository = appRepositories.readerBookmarkRepository,
             readingStatsRepository = appRepositories.readingStatsRepository,
             pageShareService = dependencies.pageShareService,
         )

@@ -829,6 +829,21 @@
       "edit_note": "Edit Note",
       "mark_actions": "Highlight actions"
     },
+    "bookmarks": {
+      "tab_title": "Bookmarks",
+      "add": "Add bookmark",
+      "remove": "Remove bookmark",
+      "added": "Bookmark added",
+      "removed": "Bookmark removed",
+      "deleted": "Bookmark deleted",
+      "empty": "No bookmarks yet",
+      "count": "{count} bookmarks",
+      "pull_hint": "Pull down to add bookmark",
+      "release_add": "Release to add bookmark",
+      "release_remove": "Release to remove bookmark",
+      "delete": "Delete",
+      "jump_failed": "Unable to jump to bookmark"
+    },
     "return_to_previous_position": "Return to previous position",
     "dismiss_return_pill": "Dismiss return pill",
     "shortcuts": {

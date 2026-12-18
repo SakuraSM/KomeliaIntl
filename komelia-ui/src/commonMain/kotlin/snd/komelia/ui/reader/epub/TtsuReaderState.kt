@@ -39,7 +39,9 @@ import snd.komelia.fonts.getSystemFontNames
 import snd.komelia.komga.api.KomgaBookApi
 import snd.komelia.komga.api.model.KomeliaBook
 import snd.komelia.reader.InMemoryReaderAnnotationRepository
+import snd.komelia.reader.InMemoryReaderBookmarkRepository
 import snd.komelia.reader.ReaderAnnotationRepository
+import snd.komelia.reader.ReaderBookmarkRepository
 import snd.komelia.reader.convertLegacyTtsuAnnotations
 import snd.komelia.resolve
 import snd.komelia.settings.EpubReaderSettingsRepository
@@ -102,6 +104,7 @@ class TtsuReaderState(
     },
     private val applyImmersionPatch: suspend (EpubImmersionPatch) -> EpubImmersionState = { readImmersionState() },
     private val annotationRepository: ReaderAnnotationRepository = InMemoryReaderAnnotationRepository(),
+    private val bookmarkRepository: ReaderBookmarkRepository = InMemoryReaderBookmarkRepository(),
     private val readTypographyState: () -> EpubTypographyState = {
         EpubTypographyState(
             paragraphSpacingEm = displaySettings.value.clampedParagraphSpacingEm,
@@ -270,6 +273,13 @@ class TtsuReaderState(
             migrateLegacyAnnotations = ::migrateLegacyTtsuBookAnnotations,
             pageShareService = pageShareService,
             consumeInitialAnnotationId = consumeFocusAnnotationId,
+            incognito = !markReadProgress,
+        )
+        bindEpubBookmarkBridge(
+            webview = webview,
+            bookIdProvider = { bookId.value.value },
+            bookTitleProvider = { book.value?.metadata?.title.orEmpty() },
+            bookmarkRepository = bookmarkRepository,
             incognito = !markReadProgress,
         )
         webview.bind<Unit, String>("getCurrentBookId") { bookId.value.value }

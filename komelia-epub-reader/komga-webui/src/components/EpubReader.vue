@@ -72,6 +72,16 @@
 
         <v-spacer/>
 
+        <v-btn
+            icon
+            :aria-label="currentBookmark ? t('epubreader.bookmarks.remove') : t('epubreader.bookmarks.add')"
+            :aria-pressed="Boolean(currentBookmark)"
+            :title="currentBookmark ? t('epubreader.bookmarks.remove') : t('epubreader.bookmarks.add')"
+            @click="toggleCurrentBookmark"
+        >
+          <v-icon :icon="currentBookmark ? mdiBookmark : mdiBookmarkOutline"/>
+        </v-btn>
+
         <v-btn data-komelia-reader-progress-detail icon :disabled="readerLoading || siblings?.next.status === SiblingStatus.Loading"
                :aria-label="t('epubreader.next_book')" @click="nextBook">
           <v-icon :icon="mdiRedo"/>
@@ -91,6 +101,9 @@
         </v-tab>
         <v-tab value="search">
           <v-icon :icon="mdiMagnify"/>
+        </v-tab>
+        <v-tab value="bookmarks" :aria-label="t('epubreader.bookmarks.tab_title')">
+          <v-icon :icon="mdiBookmarkOutline"/>
         </v-tab>
         <v-tab value="notes">
           <v-icon :icon="mdiNoteText"/>
@@ -138,6 +151,52 @@
                   <span class="opacity-70">{{ result.snippetBefore }}</span>
                   <mark class="komelia-search-snippet-mark">{{ result.snippetMatch }}</mark>
                   <span class="opacity-70">{{ result.snippetAfter }}</span>
+                </div>
+              </v-list-item>
+            </v-list>
+          </div>
+        </v-tabs-window-item>
+        <v-tabs-window-item value="bookmarks">
+          <div class="pa-4">
+            <div class="d-flex align-center justify-space-between ga-2 mb-3">
+              <span class="text-body-2">
+                {{ bookBookmarks.length ? t('epubreader.bookmarks.count', {count: bookBookmarks.length}) : t('epubreader.bookmarks.empty') }}
+              </span>
+              <v-btn
+                  size="small"
+                  variant="tonal"
+                  :prepend-icon="currentBookmark ? mdiBookmark : mdiBookmarkOutline"
+                  @click="toggleCurrentBookmark"
+              >
+                {{ currentBookmark ? t('epubreader.bookmarks.remove') : t('epubreader.bookmarks.add') }}
+              </v-btn>
+            </div>
+            <v-list v-if="bookBookmarks.length" density="comfortable" class="bg-transparent pa-0">
+              <v-list-item
+                  v-for="bm in bookBookmarks"
+                  :key="bm.id"
+                  rounded="lg"
+                  class="komelia-note-item mb-2"
+              >
+                <div class="d-flex ga-3 py-1 cursor-pointer" @click="goToBookmark(bm)">
+                  <v-icon :icon="mdiBookmark" size="18" color="primary" class="mt-1 flex-shrink-0"/>
+                  <div class="flex-grow-1" style="min-width: 0">
+                    <div class="text-body-2 font-weight-medium">{{ bm.label || bm.chapterTitle || bm.chapterHref }}</div>
+                    <div v-if="bm.excerpt" class="text-caption komelia-note-quote mt-1">{{ bm.excerpt }}</div>
+                    <div class="text-caption opacity-60 mt-1">
+                      <template v-if="typeof bm.progression === 'number'">
+                        {{ Math.round(bm.progression * 100) }}%
+                      </template>
+                      <template v-else-if="bm.characterOffset">
+                        #{{ bm.characterOffset }}
+                      </template>
+                    </div>
+                  </div>
+                </div>
+                <div class="d-flex justify-end mt-1">
+                  <v-btn size="small" variant="text" color="error" :prepend-icon="mdiDelete" @click="deleteBookmark(bm)">
+                    {{ t('epubreader.bookmarks.delete') }}
+                  </v-btn>
                 </div>
               </v-list-item>
             </v-list>
@@ -270,6 +329,20 @@
         </span>
         <span class="komelia-micro-pill" v-if="microDeviceMeta">{{ microDeviceMeta }}</span>
       </div>
+    </div>
+
+    <div
+        v-if="pullBookmarkState.active && !showToc"
+        class="komelia-pull-bookmark-pill"
+        :class="{'is-armed': pullBookmarkState.armed, 'is-reduced-motion': prefersReducedMotion()}"
+        :style="{top: `calc(var(--komelia-safe-top, env(safe-area-inset-top, 0px)) + ${Math.round(Math.min(36, 12 + pullBookmarkState.deltaY * 0.25))}px)`}"
+        aria-live="polite"
+    >
+      {{
+        pullBookmarkState.armed
+          ? (currentBookmark ? t('epubreader.bookmarks.release_remove') : t('epubreader.bookmarks.release_add'))
+          : t('epubreader.bookmarks.pull_hint')
+      }}
     </div>
 
     <div
@@ -565,9 +638,20 @@ import {createR2Progression, r2ProgressionToReadingPosition} from '@/functions/r
 import {useDisplay, useRtl} from "vuetify";
 import {EpubReaderSettings} from "@/types/epub-reader-settings";
 import {externalFunctions} from "@/main"
-import type {EpubDeviceStatus, EpubImmersionPatch, EpubImmersionState, KomgaReaderAnnotationDto} from "@/external"
+import type {
+  EpubDeviceStatus,
+  EpubImmersionPatch,
+  EpubImmersionState,
+  KomgaReaderAnnotationDto,
+  KomgaReaderBookmarkDto,
+} from "@/external"
 import {KomgaJumpHistory} from '@/functions/jumpHistory'
 import {watchNativeExit} from '../../../shared/native-exit'
+import {
+  createPullDownBookmarkRecognizer,
+  extractReadableExcerpt,
+  findMatchingBookmark,
+} from '../../../shared/bookmarks.mjs'
 import {listenForFootnotes} from '@/functions/footnote'
 import {loadPublicationContent} from '@/functions/publicationContent'
 import {
@@ -608,6 +692,8 @@ import {
   formatChapterRemainingLabel,
 } from '../../../shared/reading-estimate.mjs'
 import {
+  mdiBookmark,
+  mdiBookmarkOutline,
   mdiCheck,
   mdiChevronLeft,
   mdiChevronRight,
@@ -663,6 +749,11 @@ const chapterUnitsVersion = ref(0)
 const trackedUnitsPerMin = ref(chapterSpeedTracker.getUnitsPerMinute())
 const typographyState = reactive<EpubTypographyState>({...DEFAULT_TYPOGRAPHY_STATE})
 const bookAnnotations = ref<KomgaReaderAnnotationDto[]>([])
+const bookBookmarks = ref<KomgaReaderBookmarkDto[]>([])
+const pullBookmarkRecognizer = createPullDownBookmarkRecognizer()
+const pullBookmarkState = reactive({active: false, deltaY: 0, progress: 0, armed: false})
+let activePullSource: 'parent' | 'iframe' | null = null
+let removeIframePullListeners: (() => void)[] = []
 const selectionToolbar = ref<IframeSelectionInfo | undefined>()
 const activeMarkPopover = ref<{
   annotation: KomgaReaderAnnotationDto
@@ -782,6 +873,15 @@ const chapterRemainingLabel = computed(() => {
 const searchResults = computed<KomgaBookSearchResult[]>(() =>
   searchChapterSources(indexedChapterSources.value, searchQuery.value)
 )
+
+const currentBookmark = computed<KomgaReaderBookmarkDto | null>(() => {
+  const loc = currentLocation.value
+  if (!loc?.href) return null
+  return findMatchingBookmark(bookBookmarks.value, {
+    chapterHref: loc.href,
+    progression: loc.locations?.progression ?? null,
+  })
+})
 
 function getSafeAreaInsets(): {safeTop: number; safeBottom: number} {
   if (typeof document === 'undefined') return {safeTop: 0, safeBottom: 0}
@@ -1126,6 +1226,167 @@ function resolveReaderResourceHref(chapterHref: string): string {
   if (matchedToc) return matchedToc
   if (chapterHref.includes('://') || !cachedServerUrl || !target) return chapterHref
   return `${cachedServerUrl}/api/v1/books/${encodeURIComponent(bookId.value)}/resource/${target}`
+}
+
+function extractCurrentKomgaExcerpt(): string {
+  const doc = getReaderContentDocument()
+  const sel = doc?.defaultView?.getSelection()?.toString()
+  if (sel?.trim()) return extractReadableExcerpt(sel, 64)
+  const text = doc?.body?.innerText || doc?.body?.textContent || ''
+  return extractReadableExcerpt(text, 64)
+}
+
+async function toggleCurrentBookmark(): Promise<void> {
+  const loc = currentLocation.value
+  if (!loc?.href) return
+  cancelPendingClick()
+  setStudyNavigationCooldown()
+  const prog = typeof loc.locations?.progression === 'number' && Number.isFinite(loc.locations.progression)
+    ? loc.locations.progression
+    : null
+  const res = await externalFunctions.toggleBookBookmark({
+    chapterHref: loc.href,
+    chapterTitle: progressionTitle.value || loc.title || '',
+    label: progressionTitle.value || loc.title || '',
+    excerpt: extractCurrentKomgaExcerpt(),
+    progression: prog,
+    locatorJson: JSON.stringify(loc),
+    engine: 'komga',
+  })
+  if (!res) return
+  bookBookmarks.value = res.bookmarks
+  sendNotification(
+    t(res.action === 'removed' ? 'epubreader.bookmarks.removed' : 'epubreader.bookmarks.added'),
+    1600,
+  )
+}
+
+async function deleteBookmark(bm: KomgaReaderBookmarkDto): Promise<void> {
+  cancelPendingClick()
+  setStudyNavigationCooldown()
+  bookBookmarks.value = await externalFunctions.deleteBookBookmark(bm.id)
+  sendNotification(t('epubreader.bookmarks.deleted'), 1600)
+}
+
+async function goToBookmark(bm: KomgaReaderBookmarkDto): Promise<void> {
+  cancelPendingClick()
+  setStudyNavigationCooldown()
+  showToc.value = false
+  showToolbars.value = false
+  const targetHref = resolveReaderResourceHref(bm.chapterHref)
+  if (!targetHref) {
+    sendNotification(t('epubreader.bookmarks.jump_failed'), 2000)
+    return
+  }
+  const originLocation = currentLocation.value
+  let targetLocator: Locator | undefined
+  if (bm.engine === 'komga' && bm.locatorJson) {
+    try {
+      const parsed = JSON.parse(bm.locatorJson) as Locator
+      if (parsed && typeof parsed === 'object') {
+        targetLocator = {
+          ...parsed,
+          href: resolveReaderResourceHref(parsed.href || bm.chapterHref),
+        } as Locator
+      }
+    } catch {
+      targetLocator = undefined
+    }
+  }
+  if (!targetLocator) {
+    const prog = typeof bm.progression === 'number' && Number.isFinite(bm.progression)
+      ? Math.min(1, Math.max(0, bm.progression))
+      : 0
+    targetLocator = {
+      href: targetHref,
+      locations: {progression: prog} as Locations,
+    } as Locator
+  }
+  requestedChapterHref = targetHref
+  try {
+    await Promise.resolve(d2Reader.value.goTo(targetLocator))
+    jumpReturnTarget.value = jumpHistory.recordJump(originLocation, targetHref)
+  } catch {
+    sendNotification(t('epubreader.bookmarks.jump_failed'), 2000)
+  }
+}
+
+function attachIframePullListeners(): void {
+  removeIframePullListeners.forEach(remove => remove())
+  removeIframePullListeners = []
+  for (const frame of Array.from(document.querySelectorAll<HTMLIFrameElement>('#iframe-wrapper iframe'))) {
+    const doc = frame.contentDocument ?? frame.contentWindow?.document
+    if (!doc) continue
+    const mapTouch = (touch: Touch): {x: number; y: number} => {
+      const frameRect = frame.getBoundingClientRect()
+      const wrapper = frame.parentElement?.parentElement
+      const scale = wrapper && wrapper.offsetWidth > 0 ? wrapper.getBoundingClientRect().width / wrapper.offsetWidth : 1
+      return {
+        x: frameRect.left + touch.clientX * scale,
+        y: frameRect.top + touch.clientY * scale,
+      }
+    }
+    const isBlocked = (target: EventTarget | null) =>
+      readerLoading.value ||
+      hasAnyOverlayOrStudyUi.value ||
+      hasActiveIframeSelection() ||
+      document.documentElement.dataset.komeliaImeOpen === 'true' ||
+      (window.visualViewport?.scale ?? 1) > 1.02 ||
+      matchesElementSelector(target, '[data-komelia-study-ui], [data-komelia-chrome], [data-komelia-popup], [role="toolbar"], [role="dialog"], [role="menu"]')
+    const onStart = (e: TouchEvent) => {
+      if (activePullSource && activePullSource !== 'iframe') return
+      const touch = e.changedTouches[0]
+      if (!touch) return
+      const pt = mapTouch(touch)
+      const next = pullBookmarkRecognizer.onStart({
+        x: pt.x,
+        y: pt.y,
+        safeTop: getSafeAreaInsets().safeTop,
+        touchCount: e.touches.length,
+        scrollTop: getReaderScrollElement()?.scrollTop ?? 0,
+        zoomScale: window.visualViewport?.scale ?? 1,
+        blocked: isBlocked(e.target),
+      })
+      Object.assign(pullBookmarkState, next)
+      activePullSource = next.active ? 'iframe' : null
+    }
+    const onMove = (e: TouchEvent) => {
+      if (activePullSource !== 'iframe' || !pullBookmarkState.active) return
+      const touch = e.changedTouches[0]
+      if (!touch) return
+      if (e.touches.length !== 1 || isBlocked(null)) {
+        Object.assign(pullBookmarkState, pullBookmarkRecognizer.onCancel())
+        activePullSource = null
+        return
+      }
+      const pt = mapTouch(touch)
+      const next = pullBookmarkRecognizer.onMove({x: pt.x, y: pt.y, blocked: false})
+      Object.assign(pullBookmarkState, next)
+      if (!next.active) activePullSource = null
+    }
+    const onEnd = () => {
+      if (activePullSource !== 'iframe') return
+      activePullSource = null
+      const {triggered} = pullBookmarkRecognizer.onEnd()
+      Object.assign(pullBookmarkState, pullBookmarkRecognizer.getState())
+      if (triggered) void toggleCurrentBookmark()
+    }
+    const onCancel = () => {
+      if (activePullSource !== 'iframe') return
+      activePullSource = null
+      Object.assign(pullBookmarkState, pullBookmarkRecognizer.onCancel())
+    }
+    doc.addEventListener('touchstart', onStart, {passive: true})
+    doc.addEventListener('touchmove', onMove, {passive: true})
+    doc.addEventListener('touchend', onEnd, {passive: true})
+    doc.addEventListener('touchcancel', onCancel, {passive: true})
+    removeIframePullListeners.push(() => {
+      doc.removeEventListener('touchstart', onStart)
+      doc.removeEventListener('touchmove', onMove)
+      doc.removeEventListener('touchend', onEnd)
+      doc.removeEventListener('touchcancel', onCancel)
+    })
+  }
 }
 
 function goToAnnotation(annotation: KomgaReaderAnnotationDto): void {
@@ -1790,6 +2051,10 @@ function disposeReaderNavigation(): void {
   removeFootnoteListeners = []
   removeStudyListeners.forEach(remove => remove())
   removeStudyListeners = []
+  removeIframePullListeners.forEach(remove => remove())
+  removeIframePullListeners = []
+  activePullSource = null
+  Object.assign(pullBookmarkState, pullBookmarkRecognizer.onCancel())
   siblingState.dispose()
   readerLoadGeneration++
   cleanupReaderContentSwipeNavigation()
@@ -1957,9 +2222,36 @@ function touchStart(e: TouchEvent) {
   touchAxisLock = null
   isDraggingHorizontal.value = false
   dragPreviewX.value = 0
+  if (activePullSource === null) {
+    const imeOrZoomBlocked = document.documentElement.dataset.komeliaImeOpen === 'true' || (window.visualViewport?.scale ?? 1) > 1.02
+    const nextPull = pullBookmarkRecognizer.onStart({
+      x: touch.clientX,
+      y: touch.clientY,
+      safeTop: getSafeAreaInsets().safeTop,
+      touchCount: e.touches.length,
+      scrollTop: getReaderScrollElement()?.scrollTop ?? 0,
+      zoomScale: window.visualViewport?.scale ?? 1,
+      blocked: imeOrZoomBlocked,
+    })
+    Object.assign(pullBookmarkState, nextPull)
+    activePullSource = nextPull.active ? 'parent' : null
+  }
 }
 
 function touchMove(e: TouchEvent) {
+  if (activePullSource === 'parent' && pullBookmarkState.active) {
+    const touch = e.changedTouches[0]
+    const imeOrZoomBlocked = document.documentElement.dataset.komeliaImeOpen === 'true' || (window.visualViewport?.scale ?? 1) > 1.02
+    if (!touch || e.touches.length !== 1 || imeOrZoomBlocked || isReaderNavigationBlocked(false, hadSelectionAtTouchStart)) {
+      Object.assign(pullBookmarkState, pullBookmarkRecognizer.onCancel())
+      activePullSource = null
+    } else {
+      const nextPull = pullBookmarkRecognizer.onMove({x: touch.clientX, y: touch.clientY, blocked: false})
+      Object.assign(pullBookmarkState, nextPull)
+      if (!nextPull.active) activePullSource = null
+      if (nextPull.active) return
+    }
+  }
   if (touchGestureBlocked || isReaderNavigationBlocked(false, hadSelectionAtTouchStart)) {
     isDraggingHorizontal.value = false
     dragPreviewX.value = 0
@@ -1987,9 +2279,23 @@ function touchCancel() {
   dragPreviewX.value = 0
   touchGestureBlocked = false
   hadSelectionAtTouchStart = false
+  if (activePullSource === 'parent') {
+    activePullSource = null
+    Object.assign(pullBookmarkState, pullBookmarkRecognizer.onCancel())
+  }
 }
 
 function touchEnd(e: TouchEvent) {
+  if (activePullSource === 'parent') {
+    activePullSource = null
+    const {triggered} = pullBookmarkRecognizer.onEnd()
+    Object.assign(pullBookmarkState, pullBookmarkRecognizer.getState())
+    if (triggered) {
+      touchCancel()
+      void toggleCurrentBookmark()
+      return
+    }
+  }
   const blockedTarget = matchesElementSelector(
     e.target,
     '[data-komelia-study-ui], [data-komelia-chrome], [data-komelia-popup], [role="toolbar"], [role="dialog"], [role="menu"]',
@@ -2166,11 +2472,13 @@ async function setupState(currentBookId: string): Promise<void> {
 async function loadPublication(currentBookId: string, loadGeneration: number) {
   siblingState.reset(currentBookId)
   bookId.value = currentBookId
-  const [loadedAnnotations, initialFocusId] = await Promise.all([
+  const [loadedAnnotations, initialFocusId, loadedBookmarks] = await Promise.all([
     externalFunctions.getBookAnnotations().catch(() => []),
     externalFunctions.consumeInitialAnnotationId().catch(() => null),
+    externalFunctions.getBookBookmarks().catch(() => []),
   ])
   bookAnnotations.value = loadedAnnotations
+  bookBookmarks.value = loadedBookmarks
   pendingFocusAnnotationId = initialFocusId || undefined
   book.value = await externalFunctions.bookGet(currentBookId)
   series.value = await externalFunctions.getOneSeries(book.value.seriesId)
@@ -2296,6 +2604,7 @@ async function loadPublication(currentBookId: string, loadGeneration: number) {
 function handleResourceReady(loadGeneration: number): void {
   if (loadGeneration !== readerLoadGeneration || failedLoadGeneration === loadGeneration) return
   attachIframeStudyListeners()
+  attachIframePullListeners()
   attachFootnoteListeners()
   applyIframeStudyState()
   scheduleReaderContentSwipeNavigationSetup()
@@ -2908,5 +3217,29 @@ async function markProgress(location: Locator) {
 .komelia-drawer-tabs-window {
   height: calc(100% - 48px);
   overflow-y: auto;
+}
+.komelia-pull-bookmark-pill {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 46;
+  padding: 5px 14px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  color: #f8fafc;
+  background: rgba(15, 23, 42, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.25);
+  backdrop-filter: blur(10px);
+  pointer-events: none;
+  transition: transform 120ms ease-out, background-color 120ms ease-out;
+}
+.komelia-pull-bookmark-pill.is-armed {
+  background: rgba(29, 78, 216, 0.92);
+  border-color: rgba(147, 197, 253, 0.55);
+}
+.komelia-pull-bookmark-pill.is-reduced-motion {
+  transition: none;
 }
 </style>

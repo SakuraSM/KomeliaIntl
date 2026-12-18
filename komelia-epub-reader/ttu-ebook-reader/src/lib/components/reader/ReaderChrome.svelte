@@ -1,6 +1,8 @@
 <script lang="ts">
+  import {faBookmark as farBookmark} from '@fortawesome/free-regular-svg-icons';
   import {
     faBackwardStep,
+    faBookmark as fasBookmark,
     faChevronLeft,
     faChevronRight,
     faCopy,
@@ -43,6 +45,8 @@
     onCopyProgress: (event: MouseEvent) => void;
     onToggleAutoScroll: () => void;
     onAutoScrollMultiplierChange: (offset: number) => void;
+    isCurrentBookmarked?: boolean;
+    onToggleBookmark?: () => void;
   }
 
   let {
@@ -72,7 +76,9 @@
     onNextChapter,
     onCopyProgress,
     onToggleAutoScroll,
-    onAutoScrollMultiplierChange
+    onAutoScrollMultiplierChange,
+    isCurrentBookmarked = false,
+    onToggleBookmark,
   }: Props = $props();
 
   function stopEvent(event: Event): void {
@@ -208,6 +214,19 @@
         >
           <Fa icon={faForwardStep}/>
         </button>
+
+        {#if onToggleBookmark}
+          <button
+              type="button"
+              class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-white/85 transition hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 active:scale-95"
+              title={t(isCurrentBookmarked ? 'Remove bookmark' : 'Add bookmark')}
+              aria-label={t(isCurrentBookmarked ? 'Remove bookmark' : 'Add bookmark')}
+              aria-pressed={isCurrentBookmarked}
+              onclick={onToggleBookmark}
+          >
+            <Fa icon={isCurrentBookmarked ? fasBookmark : farBookmark}/>
+          </button>
+        {/if}
 
         {#if viewMode === ViewMode.Continuous}
           <div class="hidden h-8 w-px bg-white/15 sm:block"></div>

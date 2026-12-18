@@ -1,5 +1,6 @@
 <script lang="ts">
-  import {faChevronDown, faChevronRight, faFileExport, faPen, faTrashCan, faXmark} from '@fortawesome/free-solid-svg-icons';
+  import {faBookmark as farBookmark} from '@fortawesome/free-regular-svg-icons';
+  import {faBookmark as fasBookmark, faChevronDown, faChevronRight, faFileExport, faPen, faTrashCan, faXmark} from '@fortawesome/free-solid-svg-icons';
   import Fa from 'svelte-fa';
   import {fly} from 'svelte/transition';
   import {quintInOut} from 'svelte/easing';
@@ -9,6 +10,7 @@
     type SectionWithProgress
   } from '$lib/components/book-reader/book-toc/book-toc';
   import type {ReaderAnnotation} from '$lib/data/reader-annotation';
+  import type {NativeReaderBookmarkDto} from '$lib/external';
   import type {TocEntry} from '$lib/data/books-db';
   import type {ReaderSearchResult} from '$lib/functions/reader-interactions';
   import ReaderSearchPanel from '$lib/components/reader/ReaderSearchPanel.svelte';
@@ -18,7 +20,7 @@
   import {findCurrentTocPath} from '$lib/functions/reader-toc-location';
   import {prefersReducedChromeMotion} from '../../../../../shared/chrome-appearance.mjs';
 
-  type DrawerTab = 'toc' | 'search' | 'marks';
+  type DrawerTab = 'toc' | 'search' | 'bookmarks' | 'marks';
 
   interface Props {
     sectionData: SectionWithProgress[];
@@ -31,6 +33,11 @@
     searchResults: ReaderSearchResult[];
     activeSearchResultId?: string;
     annotations: ReaderAnnotation[];
+    bookmarks?: NativeReaderBookmarkDto[];
+    isCurrentBookmarked?: boolean;
+    onToggleCurrentBookmark?: () => void;
+    onBookmarkClick?: (bookmark: NativeReaderBookmarkDto) => void;
+    onBookmarkDelete?: (bookmark: NativeReaderBookmarkDto) => void;
     onClose: () => void;
     onSearchQueryInput: (query: string) => void;
     onPreviousSearchResult: () => void;
@@ -53,6 +60,11 @@
     searchResults,
     activeSearchResultId,
     annotations,
+    bookmarks = [],
+    isCurrentBookmarked = false,
+    onToggleCurrentBookmark,
+    onBookmarkClick,
+    onBookmarkDelete,
     onClose,
     onSearchQueryInput,
     onPreviousSearchResult,
@@ -147,10 +159,11 @@
     <h2><span class="navigation-mode"><select aria-label={t('Navigation type')} value={activeTab}
         onchange={(event) => {
           const value = event.currentTarget.value;
-          if (value === 'toc' || value === 'search' || value === 'marks') activeTab = value;
+          if (value === 'toc' || value === 'search' || value === 'bookmarks' || value === 'marks') activeTab = value;
         }}>
       <option value="toc">{t('Table of Contents')}</option>
       <option value="search">{t('Search')}</option>
+      <option value="bookmarks">{t('Bookmarks')}</option>
       <option value="marks">{t('Marks')}</option>
     </select><Fa icon={faChevronDown}/></span></h2>
     <button type="button" aria-label={t('Close navigation')} onclick={onClose}><Fa icon={faXmark}/></button>
@@ -194,6 +207,62 @@
           onNextResult={onNextSearchResult}
           onResultClick={onSearchResultClick}
       />
+    {:else if activeTab === 'bookmarks'}
+      <section class="flex h-full flex-col gap-3" aria-label={t('Bookmarks')}>
+        <div class="flex items-center justify-between gap-2 text-sm text-current">
+          <span>{bookmarks.length ? t('{count} bookmarks', {count: bookmarks.length}) : t('No bookmarks yet')}</span>
+          {#if onToggleCurrentBookmark}
+            <button
+                type="button"
+                class="flex h-9 items-center gap-1.5 rounded-xl border border-current/20 px-3 text-xs font-medium transition hover:bg-current/10"
+                aria-pressed={isCurrentBookmarked}
+                onclick={onToggleCurrentBookmark}
+            >
+              <Fa icon={isCurrentBookmarked ? fasBookmark : farBookmark}/>
+              <span>{t(isCurrentBookmarked ? 'Remove bookmark' : 'Add bookmark')}</span>
+            </button>
+          {/if}
+        </div>
+        <ol class="min-h-0 flex-1 space-y-2 overflow-auto pb-8">
+          {#each bookmarks as bookmark (bookmark.id)}
+            <li class="rounded-lg border border-current/10 p-2">
+              <button
+                  type="button"
+                  class="flex w-full items-start gap-2.5 rounded-lg px-2 py-2 text-left transition hover:bg-current/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#70d9ff]/70"
+                  onclick={() => onBookmarkClick?.(bookmark)}
+              >
+                <span class="mt-1 shrink-0 opacity-80"><Fa icon={fasBookmark}/></span>
+                <span class="min-w-0 flex-1">
+                  <span class="block truncate text-sm font-medium">{bookmark.label || bookmark.chapterTitle || bookmark.chapterHref}</span>
+                  {#if bookmark.excerpt?.trim()}
+                    <span class="mt-1 block max-h-[3.5rem] overflow-hidden text-xs leading-5 opacity-85">{bookmark.excerpt}</span>
+                  {/if}
+                  <span class="mt-1 block text-xs opacity-65">
+                    {#if typeof bookmark.progression === 'number'}
+                      {Math.round(bookmark.progression * 100)}%
+                    {:else if bookmark.characterOffset}
+                      {t('Position {position}', {position: bookmark.characterOffset})}
+                    {/if}
+                  </span>
+                </span>
+              </button>
+              {#if onBookmarkDelete}
+                <div class="mt-1 flex justify-end gap-1">
+                  <button
+                      type="button"
+                      class="flex h-8 items-center gap-2 rounded-xl px-3 text-xs text-current/70 transition hover:bg-red-500/15 hover:text-red-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400/70"
+                      aria-label={t('Delete bookmark')}
+                      onclick={() => onBookmarkDelete?.(bookmark)}
+                  >
+                    <Fa icon={faTrashCan}/>
+                    {t('Delete')}
+                  </button>
+                </div>
+              {/if}
+            </li>
+          {/each}
+        </ol>
+      </section>
     {:else}
       <section class="flex h-full flex-col gap-3" aria-label={t('Marks')}>
         <div class="flex items-center justify-between gap-2 text-sm text-current">

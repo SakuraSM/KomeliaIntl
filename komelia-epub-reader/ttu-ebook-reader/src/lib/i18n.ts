@@ -248,6 +248,19 @@ const zhCN: Record<string, string> = {
   'Original script': '原文',
   'Simplified Chinese': '简体',
   'Traditional Chinese': '繁體',
+  'Bookmarks': '书签',
+  'Add bookmark': '添加书签',
+  'Remove bookmark': '移除书签',
+  'Bookmark added': '已添加书签',
+  'Bookmark removed': '已移除书签',
+  'Bookmark deleted': '已删除书签',
+  'No bookmarks yet': '还没有书签',
+  '{count} bookmarks': '共 {count} 个书签',
+  'Pull down to add bookmark': '下拉添加书签',
+  'Release to add bookmark': '松手添加书签',
+  'Release to remove bookmark': '松手移除书签',
+  'Delete bookmark': '删除书签',
+  'Unable to jump to bookmark': '无法跳转到该书签位置',
 };
 
 let activeLocale = 'en';

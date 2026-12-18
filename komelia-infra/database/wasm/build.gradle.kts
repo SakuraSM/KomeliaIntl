@@ -18,6 +18,7 @@ kotlin {
     sourceSets {
         all {
             languageSettings.optIn("kotlin.js.ExperimentalWasmJsInterop")
+            languageSettings.optIn("kotlin.time.ExperimentalTime")
         }
         wasmJsMain.dependencies {
             implementation(projects.komeliaDomain.core)

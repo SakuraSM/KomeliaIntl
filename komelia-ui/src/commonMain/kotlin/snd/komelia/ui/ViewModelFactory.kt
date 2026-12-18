@@ -711,6 +711,10 @@ class ViewModelFactory(
 
     fun getReaderAnnotationRepository() = appRepositories.readerAnnotationRepository
 
+    fun getReaderBookmarkRepository() = appRepositories.readerBookmarkRepository
+
+    fun getReadingStatsRepository() = appRepositories.readingStatsRepository
+
     fun getAppNotifications() = dependencies.appNotifications
 
     fun getPageShareService() = dependencies.pageShareService

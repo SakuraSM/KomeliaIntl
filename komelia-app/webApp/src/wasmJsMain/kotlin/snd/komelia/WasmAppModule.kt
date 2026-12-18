@@ -14,6 +14,8 @@ import snd.komelia.db.color.IDBColorCurvesPresetRepository
 import snd.komelia.db.color.IDBColorLevelsPresetRepository
 import snd.komelia.db.homescreen.LocalStorageHomeScreenFilterRepository
 import snd.komelia.db.reader.LocalStorageReaderAnnotationRepository
+import snd.komelia.db.reader.LocalStorageReaderBookmarkRepository
+import snd.komelia.db.reader.LocalStorageReadingStatsRepository
 import snd.komelia.db.repository.EpubReaderSettingsRepositoryWrapper
 import snd.komelia.db.repository.HomeScreenFilterRepositoryWrapper
 import snd.komelia.db.repository.KomfSettingsRepositoryWrapper
@@ -92,6 +94,8 @@ class WasmAppModule(
                 )
             ),
             readerAnnotationRepository = LocalStorageReaderAnnotationRepository(),
+            readerBookmarkRepository = LocalStorageReaderBookmarkRepository(),
+            readingStatsRepository = LocalStorageReadingStatsRepository(),
         )
     }
 

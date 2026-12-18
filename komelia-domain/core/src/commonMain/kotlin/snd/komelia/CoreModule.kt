@@ -6,7 +6,11 @@ import snd.komelia.color.repository.ColorLevelsPresetRepository
 import snd.komelia.fonts.UserFontsRepository
 import snd.komelia.homefilters.HomeScreenFilterRepository
 import snd.komelia.offline.OfflineModule
+import snd.komelia.reader.InMemoryReaderBookmarkRepository
+import snd.komelia.reader.InMemoryReadingStatsRepository
 import snd.komelia.reader.ReaderAnnotationRepository
+import snd.komelia.reader.ReaderBookmarkRepository
+import snd.komelia.reader.ReadingStatsRepository
 import snd.komelia.settings.CommonSettingsRepository
 import snd.komelia.settings.EpubReaderSettingsRepository
 import snd.komelia.settings.ImageReaderSettingsRepository
@@ -31,4 +35,6 @@ data class AppRepositories(
     val komfSettingsRepository: KomfSettingsRepository,
     val homeScreenFilterRepository: HomeScreenFilterRepository,
     val readerAnnotationRepository: ReaderAnnotationRepository,
+    val readerBookmarkRepository: ReaderBookmarkRepository = InMemoryReaderBookmarkRepository(),
+    val readingStatsRepository: ReadingStatsRepository = InMemoryReadingStatsRepository(),
 )

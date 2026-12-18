@@ -71,6 +71,8 @@ import snd.komf.client.KomfMangaBakaClient
 import snd.komga.client.KomgaClientFactory
 import snd.komga.client.sse.KomgaEvent
 import snd.komga.client.user.KomgaUser
+import kotlin.time.Clock
+import kotlin.time.ExperimentalTime
 import kotlin.time.measureTimedValue
 
 private val logger = KotlinLogging.logger { }
@@ -82,6 +84,7 @@ abstract class AppModule {
     suspend fun initDependencies(): DependencyContainer {
         beforeInit()
         val appRepositories = createAppRepositories()
+        closeInterruptedReadingCheckpoints(appRepositories)
         val offlineRepositories = createOfflineRepositories()
         val appJson = Json {
             ignoreUnknownKeys = true
@@ -293,6 +296,15 @@ abstract class AppModule {
 
     protected open suspend fun beforeInit() = Unit
     protected open suspend fun afterInit(dependencies: DependencyContainer) = Unit
+
+    @OptIn(ExperimentalTime::class)
+    private suspend fun closeInterruptedReadingCheckpoints(appRepositories: AppRepositories) {
+        runCatching {
+            appRepositories.readingStatsRepository.markOpenCheckpointsInterrupted(
+                Clock.System.now().toEpochMilliseconds()
+            )
+        }
+    }
 
     protected fun createRemoteApi(
         komgaClientFactory: KomgaClientFactory,

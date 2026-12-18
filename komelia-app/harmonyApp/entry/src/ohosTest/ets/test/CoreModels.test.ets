@@ -1,3 +1,4 @@
+import { withAdministrator } from '../../../main/ets/model/UserPresentation';
 import { TaskPhase } from '../../../main/ets/core/model/UiState';
 import { MetadataEditSession } from '../../../main/ets/model/MetadataEditSession';
 import { affectsAvailableBooks } from '../../../main/ets/domain/service/DownloadRuntimeEvents';
@@ -276,9 +277,9 @@ export default function coreModelsTest(): void {
     });
 
     it('keeps the OLED surface hierarchy distinct from the dark palette', 0, () => {
-      expect(KomeliaColors.oledSurface).assertEqual('#08080C');
-      expect(KomeliaColors.oledSurfaceContainer).assertEqual('#12111A');
-      expect(KomeliaColors.oledSurfaceContainerHigh).assertEqual('#191824');
+      expect(KomeliaColors.oledSurface).assertEqual('#000000');
+      expect(KomeliaColors.oledSurfaceContainer).assertEqual('#101D2B');
+      expect(KomeliaColors.oledSurfaceContainerHigh).assertEqual('#172638');
       expect(KomeliaColors.oledSurfaceHigh).assertEqual('#000000');
     });
 
@@ -378,9 +379,9 @@ export default function coreModelsTest(): void {
     });
 
     it('matches the measured Android compact settings field geometry', 0, () => {
-      expect(KomeliaSettingsField.width).assertEqual(250);
-      expect(KomeliaSettingsField.height).assertEqual(62);
-      expect(KomeliaSettingsField.selectHeight).assertEqual(32);
+      expect(KomeliaSettingsField.width).assertEqual('54%');
+      expect(KomeliaSettingsField.height).assertEqual(48);
+      expect(KomeliaSettingsField.selectHeight).assertEqual(42);
     });
 
     it('removes motion when requested', 0, () => {
@@ -1308,6 +1309,32 @@ export default function coreModelsTest(): void {
       expect(affectsAvailableBooks({ namespace: 'A', jobId: '1', removed: true }, 'A')).assertFalse();
       expect(affectsAvailableBooks({ namespace: 'A', jobId: '1', phase: TaskPhase.RUNNING }, 'A')).assertFalse();
       expect(affectsAvailableBooks({ namespace: 'A', jobId: '1', phase: TaskPhase.COMPLETED }, 'B')).assertFalse();
+    });
+    it('clears idle images without releasing active pages or corrupting cache weight', 0, async () => {
+      const disposed: string[] = [];
+      const cache = new RetainedAsyncLruCache<string>(3, (v: string) => { disposed.push(v); },
+        100, (v: string) => v.length);
+      await cache.acquire('A', () => Promise.resolve('page'));
+      await cache.acquire('B', () => Promise.resolve('cover'));
+      cache.release('B', 'cover');
+      cache.clearUnused();
+      expect(cache.weight()).assertEqual(4);
+      expect(cache.size()).assertEqual(1);
+      expect(disposed.join(',')).assertEqual('cover');
+      cache.release('A', 'page');
+      cache.clearUnused();
+      cache.clearUnused();
+      expect(disposed.join(',')).assertEqual('cover,page');
+      expect(cache.weight()).assertEqual(0);
+    });
+
+    it('preserves existing roles when toggling administrator access', 0, () => {
+      const roles = ['USER', 'FILE_DOWNLOAD', 'PAGE_STREAMING', 'KOBO_SYNC'];
+      const elevated = withAdministrator(roles, true);
+      expect(roles.length).assertEqual(4);
+      expect(withAdministrator(elevated, true).length).assertEqual(5);
+      expect(withAdministrator(elevated, false).join(',')).assertEqual(roles.join(','));
+      expect(withAdministrator(['ADMIN','CUSTOM'], false).join(',')).assertEqual('CUSTOM');
     });
     it('orders and updates Android-compatible default providers', 0, () => {
       const config = JSON.parse('{"metadataProviders":{"nameMatchingMode":"EXACT",' +

@@ -5,7 +5,7 @@ import { i18n } from '@kit.LocalizationKit';
 import { AppContainer } from '../core/di/AppContainer';
 import { AppLanguage, AppThemeMode, KomeliaGrid } from '../core/design/KomeliaDesign';
 import { preferredLanguageFor, shouldApplyPreferredLanguageOnStartup } from '../core/i18n/AppLocale';
-import { preferredAppOrientation } from '../core/window/AppWindowPolicy';
+import { preferredAppOrientation, themeSystemBars } from '../core/window/AppWindowPolicy';
 import { AppPreferences } from '../persistence/AppPreferences';
 import { AppDestination } from '../state/AppState';
 import { localLibraryService } from '../domain/service/LocalLibraryService';
@@ -56,11 +56,7 @@ export default class EntryAbility extends UIAbility {
         hilog.warn(DOMAIN, TAG, `Unable to restore system window orientation policy: ${(error as Error).message}`);
       }
       mainWindow.setWindowLayoutFullScreen(false);
-      mainWindow.setWindowSystemBarProperties({
-        statusBarColor: '#00000000', navigationBarColor: '#00000000',
-        statusBarContentColor: theme === AppThemeMode.LIGHT ? '#202027' : '#F2EEF8',
-        navigationBarContentColor: theme === AppThemeMode.LIGHT ? '#202027' : '#F2EEF8'
-      });
+      await mainWindow.setWindowSystemBarProperties(themeSystemBars(theme === AppThemeMode.LIGHT));
     } catch (error) {
       hilog.warn(DOMAIN, TAG, `Unable to restore presentation settings: ${(error as Error).message}`);
     }

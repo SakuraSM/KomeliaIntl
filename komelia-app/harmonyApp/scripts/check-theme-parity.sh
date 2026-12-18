@@ -16,23 +16,23 @@ assert_color() {
   fi
 }
 
-assert_color "${base_colors}" surface '#FCFCFF'
-assert_color "${base_colors}" surface_container '#EFEEF8'
-assert_color "${base_colors}" surface_high '#FFFFFF'
-assert_color "${base_colors}" primary '#5F5D8E'
-assert_color "${base_colors}" primary_container '#E5E3F5'
-assert_color "${base_colors}" on_surface '#1B1C20'
-assert_color "${base_colors}" on_surface_variant '#555964'
-assert_color "${base_colors}" outline '#D9D7E4'
+assert_color "${base_colors}" surface '#F4F7FB'
+assert_color "${base_colors}" surface_container '#EAF0F7'
+assert_color "${base_colors}" surface_high '#F8FBFE'
+assert_color "${base_colors}" primary '#00638D'
+assert_color "${base_colors}" primary_container '#D0E8FA'
+assert_color "${base_colors}" on_surface '#13283E'
+assert_color "${base_colors}" on_surface_variant '#465D74'
+assert_color "${base_colors}" outline '#CCD8E5'
 
-assert_color "${dark_colors}" surface '#15151A'
-assert_color "${dark_colors}" surface_container '#1D1C24'
-assert_color "${dark_colors}" surface_high '#0B0C0E'
-assert_color "${dark_colors}" primary '#C5C2F0'
-assert_color "${dark_colors}" primary_container '#454269'
-assert_color "${dark_colors}" on_surface '#F0F0F3'
-assert_color "${dark_colors}" on_surface_variant '#C5C6CD'
-assert_color "${dark_colors}" outline '#34363E'
+assert_color "${dark_colors}" surface '#09121E'
+assert_color "${dark_colors}" surface_container '#172536'
+assert_color "${dark_colors}" surface_high '#142538'
+assert_color "${dark_colors}" primary '#70D9FF'
+assert_color "${dark_colors}" primary_container '#203B53'
+assert_color "${dark_colors}" on_surface '#EDF4FB'
+assert_color "${dark_colors}" on_surface_variant '#B8C8DC'
+assert_color "${dark_colors}" outline '#2B3B4E'
 
 if grep -R -E -n "app\.color\.(surface|surface_container|surface_high)" \
   "${source_root}/pages" "${source_root}/components"; then

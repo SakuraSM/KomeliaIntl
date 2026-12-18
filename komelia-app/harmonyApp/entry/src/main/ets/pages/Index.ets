@@ -9,9 +9,14 @@ struct Index {
   @State state: AppState = AppState.getInstance();
   @StorageProp('oledMode') oledMode: boolean = false;
 
+  @StorageLink('settingsSection') settingsSection: number = 0;
   @State selectedSeriesIds: string[] = [];
 
   onBackPress(): boolean {
+    if (this.settingsSection !== 0) {
+      this.settingsSection = 0;
+      return true;
+    }
     if (!this.selectedSeriesIds.length) return false;
     this.selectedSeriesIds = [];
     return true;

@@ -21,6 +21,7 @@ import { AppState } from '../state/AppState';
 @Entry
 @Component
 struct ImageReaderSettings {
+  @State advanced: boolean = false;
   @State displayState: ReaderDisplay = new ReaderDisplay('image');
   @State readerType: ImageReaderType = ImageReaderType.PAGED;
   @State pagedDirection: PagedReadingDirection = PagedReadingDirection.LEFT_TO_RIGHT;
@@ -141,17 +142,24 @@ struct ImageReaderSettings {
   @Builder
   private pageContent() {
     Scroll() {
-      Column({ space: 16 }) {
+      Column({ space: 8 }) {
         Row({ space: 8 }) {
           Button({ type: ButtonType.Circle }) { Image($r('app.media.navigation_back')).width(24).height(24).fillColor($r('app.color.on_surface')) }.width(48).height(48).fontColor($r('app.color.on_surface'))
             .backgroundColor(Color.Transparent).onClick(() => router.back())
             .accessibilityText($r('app.string.back'))
-          Text($r('app.string.image_reader')).fontSize(22).fontWeight(FontWeight.Bold)
+          Text($r('app.string.image_reader')).fontSize(20).fontWeight(FontWeight.Bold)
             .fontColor($r('app.color.on_surface')).layoutWeight(1)
-        }.height(64).width('100%')
+        }.height(76).width('100%')
 
+        ReaderDisplayOptions({ displayState: this.displayState })
+        Button($r('app.string.prefs_advanced_image')).fontSize(15).fontColor($r('app.color.primary'))
+          .backgroundColor(Color.Transparent).height(48).onClick(() => { this.advanced = !this.advanced; })
+        if (this.advanced) {
         Column({ space: 10 }) {
-          ReaderDisplayOptions({ displayState: this.displayState })
+          this.toggleRow($r('app.string.prefs_motion'), () => this.displayState.smooth, (value: boolean) => {
+            this.displayState.smooth = value;
+            this.displayState.save().catch(() => {});
+          })
           Button($r('app.string.reader_color_global')).onClick(() => {
             router.pushUrl({ url: 'pages/ColorCorrection', params: { globalDefault: true } })
           })
@@ -300,7 +308,8 @@ struct ImageReaderSettings {
         .padding({ top: 16, bottom: 4 }).width('100%').alignItems(HorizontalAlign.Start)
         .backgroundColor(KomeliaColors.surfaceHigh()).borderRadius(16)
         .border({ width: 1, color: $r('app.color.outline') })
-      }.padding({ left: 12, right: 12, bottom: 32 }).width('100%')
+        }
+      }.padding({ left: 20, right: 20, bottom: 32 }).width('100%')
         .alignItems(HorizontalAlign.Start).justifyContent(FlexAlign.Start)
     }.width('100%').height('100%').align(Alignment.Top)
       .backgroundColor(KomeliaColors.surface())

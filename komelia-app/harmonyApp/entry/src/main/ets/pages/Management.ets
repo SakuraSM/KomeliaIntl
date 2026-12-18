@@ -141,6 +141,11 @@ struct Management {
 
       List({ space: 12 }) {
         ListItem() {
+          Button($r('app.string.media_analysis')).height(48).width('100%').id('settings_media_analysis')
+            .fontColor($r('app.color.primary')).backgroundColor(KomeliaColors.surfaceHigh())
+            .onClick(() => router.pushUrl({ url: 'pages/MediaAnalysis' }))
+        }
+        ListItem() {
           Column({ space: 12 }) {
             this.sectionTitle($r('app.string.all_libraries'), $r('app.string.all_libraries_task_description'))
             Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.Start }) {

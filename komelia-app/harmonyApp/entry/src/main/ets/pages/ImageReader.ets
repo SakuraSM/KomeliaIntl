@@ -1,3 +1,4 @@
+import { PagePreview } from '../components/PagePreview';
 import { localizedString } from '../core/i18n/LocalizedResources';
 import { shareReaderPage } from '../domain/service/ShareReaderPage';
 import { ReaderDisplay, ReaderDisplayOptions, ReaderOverlay } from '../components/ReaderDisplay';
@@ -271,12 +272,12 @@ struct RemotePage {
         LoadingProgress().width(36).height(36).color('#FFFFFF')
       } else if (this.failed) {
         Column({ space: 12 }) {
-          Text(this.failureText).fontSize(16).fontColor(Color.White)
+          Text(this.failureText).fontSize(16).fontColor($r('app.color.on_surface'))
           Button($r('app.string.retry')).height(44).onClick(() => { if (!this.loading) this.load(); })
         }.justifyContent(FlexAlign.Center)
       }
     }
-    .width('100%').height('100%').backgroundColor(Color.Black)
+    .width('100%').height('100%').backgroundColor(KomeliaColors.surfaceHigh())
     .clip(true)
     .onAreaChange((_, area) => {
       this.viewportWidth = Number(area.width);
@@ -538,24 +539,24 @@ struct PanelRemotePage {
       }
       if (this.loading) {
         Column({ space: 12 }) {
-          LoadingProgress().width(36).height(36).color(Color.White)
+          LoadingProgress().width(36).height(36).color($r('app.color.primary'))
           Text($r('app.string.panel_detection_loading')).fontSize(14).fontColor('#CCFFFFFF')
         }.justifyContent(FlexAlign.Center)
       } else if (this.failed) {
         Column({ space: 12 }) {
-          Text(this.failureText).fontSize(16).fontColor(Color.White)
+          Text(this.failureText).fontSize(16).fontColor($r('app.color.on_surface'))
           Button($r('app.string.retry')).height(44).onClick(() => { if (!this.loading) this.load(); })
         }.justifyContent(FlexAlign.Center)
       }
       if (!this.loading && !this.failed && this.panels.length > 0) {
         Text(this.zoomOutActive ? $r('app.string.panel_full_page') :
           `${this.panelIndex + 1} / ${this.panels.length}`)
-          .fontSize(12).fontColor('#DFFFFFFF').backgroundColor('#66121217')
+          .fontSize(12).fontColor('#DFFFFFFF').backgroundColor(Color.Transparent)
           .padding({ left: 10, right: 10, top: 6, bottom: 6 }).borderRadius(14)
           .position({ right: 12, bottom: 12 }).hitTestBehavior(HitTestMode.None)
       }
     }
-    .width('100%').height('100%').backgroundColor(Color.Black).clip(true)
+    .width('100%').height('100%').backgroundColor(KomeliaColors.surfaceHigh()).clip(true)
     .onAreaChange((_, area) => {
       this.viewportWidth = Number(area.width);
       this.viewportHeight = Number(area.height);
@@ -576,6 +577,7 @@ struct ImageReader {
   private history: JumpHistory = new JumpHistory();
 
   onPageHide(): void {
+    this.preview = -1;
     this.displayState.hide().catch(() => {});
   }
 
@@ -898,23 +900,23 @@ struct ImageReader {
     if (this.pages.length === 0) return;
     const target = Math.max(0, Math.min(this.pages.length - 1, index));
     if (this.isContinuous()) {
-      this.listScroller.scrollToIndex(target, !this.reducedMotion, ScrollAlign.START);
+      this.listScroller.scrollToIndex(target, !this.reducedMotion && this.displayState.smooth, ScrollAlign.START);
     } else if (this.isPanels()) {
       this.updatePage(target);
     } else {
-      this.swiperController.changeIndex(spreadIndexForPage(this.pageSpreads(), target), !this.reducedMotion);
+      this.swiperController.changeIndex(spreadIndexForPage(this.pageSpreads(), target), !this.reducedMotion && this.displayState.smooth);
     }
   }
 
   private goPrevious(): void {
     if (this.isContinuous() || this.isPanels()) this.goToIndex(this.currentPage - 1);
-    else this.swiperController.changeIndex(Math.max(0, this.currentSpreadIndex() - 1), !this.reducedMotion);
+    else this.swiperController.changeIndex(Math.max(0, this.currentSpreadIndex() - 1), !this.reducedMotion && this.displayState.smooth);
   }
 
   private goNext(): void {
     if (this.isContinuous() || this.isPanels()) this.goToIndex(this.currentPage + 1);
     else this.swiperController.changeIndex(
-      Math.min(this.pageSpreads().length - 1, this.currentSpreadIndex() + 1), !this.reducedMotion);
+      Math.min(this.pageSpreads().length - 1, this.currentSpreadIndex() + 1), !this.reducedMotion && this.displayState.smooth);
   }
 
   private handlePageTap(positionFraction: number, verticalFraction: number): void {
@@ -1036,8 +1038,12 @@ struct ImageReader {
   @Builder
   private readingSheetContent() {
     Column({ space: 10 }) {
-      Button($r('app.string.reader_share_page')).enabled(!this.sharing).onClick(() => this.share())
       ReaderDisplayOptions({ displayState: this.displayState })
+      this.sheetToggleRow($r('app.string.prefs_motion'), () => this.displayState.smooth,
+        (value: boolean) => {
+          this.displayState.smooth = value;
+          this.displayState.save().catch(() => {});
+        })
       this.sheetLabel($r('app.string.reader_type'))
       Flex({ wrap: FlexWrap.Wrap }) {
         this.sheetOptionButton($r('app.string.paginated'), () => this.readerType === ImageReaderType.PAGED,
@@ -1287,7 +1293,7 @@ struct ImageReader {
           .width('100%').height('100%')
           .direction(this.pagedDirection === PagedReadingDirection.RIGHT_TO_LEFT ? Direction.Rtl : Direction.Ltr)
         } else {
-          Blank().width('100%').height('100%').backgroundColor(Color.Black)
+          Blank().width('100%').height('100%').backgroundColor(KomeliaColors.surfaceHigh())
         }
       }, (spread: ImageReaderSpread) => spread.key)
     }
@@ -1296,7 +1302,7 @@ struct ImageReader {
     .displayCount(1)
     .direction(this.pagedDirection === PagedReadingDirection.RIGHT_TO_LEFT ? Direction.Rtl : Direction.Ltr)
     .disableSwipe(this.pageZoomed)
-    .duration(this.reducedMotion ? 0 : 180)
+    .duration(this.reducedMotion || !this.displayState.smooth ? 0 : 180)
     .onChange((index: number) => this.updateSpread(index))
   }
 
@@ -1317,7 +1323,7 @@ struct ImageReader {
               onPageTap: () => this.toggleChrome(),
               onZoomChange: (zoomed: boolean) => this.pageZoomed = zoomed })
           } else {
-            Blank().width('100%').height('100%').backgroundColor(Color.Black)
+            Blank().width('100%').height('100%').backgroundColor(KomeliaColors.surfaceHigh())
           }
         }
         .width(this.continuousItemWidth(page)).height(this.continuousItemHeight(page))
@@ -1345,10 +1351,10 @@ struct ImageReader {
   build() {
     Stack() {
       if (this.isLoading) {
-        LoadingProgress().width(42).height(42).color(Color.White)
+        LoadingProgress().width(42).height(42).color($r('app.color.primary'))
       } else if (this.pages.length === 0) {
         Column({ space: 12 }) {
-          Text($r('app.string.reader_page_load_failed')).fontColor(Color.White)
+          Text($r('app.string.reader_page_load_failed')).fontColor($r('app.color.on_surface'))
           Button($r('app.string.retry')).onClick(() => { this.isLoading = true; this.restoreAndLoad(); })
           Button($r('app.string.back')).onClick(() => router.back())
         }
@@ -1366,44 +1372,54 @@ struct ImageReader {
         Column() {
           Row() {
             Button({ type: ButtonType.Circle }) {
-              Image($r('app.media.navigation_back')).width(24).height(24).fillColor(Color.White)
+              Image($r('app.media.navigation_back')).width(24).height(24).fillColor($r('app.color.on_surface'))
             }
-            .width(48).height(48).backgroundColor('#66121217').onClick(() => router.back())
+            .width(48).height(48).backgroundColor(Color.Transparent).onClick(() => router.back())
             .accessibilityText($r('app.string.back'))
             Column({ space: 2 }) {
               if (this.bookTitle.length > 0) {
-                Text(this.bookTitle).fontSize(15).fontWeight(FontWeight.Medium).fontColor(Color.White)
+                Text(this.seriesTitle || this.bookTitle).fontSize(16).fontWeight(FontWeight.Medium).fontColor($r('app.color.on_surface'))
                   .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
               }
               if (this.seriesTitle.length > 0 && this.seriesTitle !== this.bookTitle) {
-                Text(this.seriesTitle).fontSize(12).fontColor('#C8FFFFFF')
+                Text(this.bookTitle).fontSize(12).fontColor($r('app.color.on_surface_variant'))
                   .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
               }
             }.layoutWeight(1).alignItems(HorizontalAlign.Start)
             Button({ type: ButtonType.Circle }) {
-              Image($r('app.media.nav_settings')).width(22).height(22).fillColor(Color.White)
+              Image($r('app.media.reader_share')).width(22).height(22).fillColor($r('app.color.on_surface'))
+            }.width(48).height(48).backgroundColor(Color.Transparent)
+              .accessibilityText($r('app.string.reader_share_page')).enabled(!this.sharing)
+              .onClick(() => this.share())
+            Button({ type: ButtonType.Circle }) {
+              Image($r('app.media.nav_settings')).width(22).height(22).fillColor($r('app.color.on_surface'))
                 .hitTestBehavior(HitTestMode.None)
             }
-            .width(44).height(44).backgroundColor('#66121217')
+            .width(44).height(44).backgroundColor(Color.Transparent)
             .accessibilityText($r('app.string.settings'))
             .onClick(() => this.openSettings())
             .gesture(TapGesture({ fingers: 1, count: 1 }).onAction(() => this.openSettings()))
-            Text(this.pageCounter())
-              .fontSize(14).fontColor(Color.White).backgroundColor('#66121217')
-              .padding({ left: 12, right: 12, top: 8, bottom: 8 }).borderRadius(16)
-          }.width('100%').padding({ left: 12, right: 12, top: 12 })
+          }.width('100%').padding({ left: 8, right: 8 }).backgroundColor(KomeliaColors.surface()).borderRadius(14)
+          Row() {
+            Blank()
+            Text(this.pageCounter()).fontSize(14).fontColor($r('app.color.on_surface'))
+              .padding({ left: 16, right: 16, top: 5, bottom: 5 }).borderRadius(16)
+              .backgroundColor(KomeliaColors.surface()).border({ width: 0.6, color: $r('app.color.outline') })
+          }.width('100%').padding({ top: 10 })
           Blank()
             .hitTestBehavior(HitTestMode.Block)
             .onClick(() => this.toggleChrome())
           Row({ space: 12 }) {
-            Text('‹').fontSize(32).fontColor(Color.White)
+            Text('‹').fontSize(32).fontColor($r('app.color.on_surface'))
               .onClick(() => {
                 this.goPrevious();
                 this.scheduleHide();
               })
+            Text(String((this.preview >= 0 ? this.preview : this.currentPage) + 1)).fontSize(13)
+              .fontColor($r('app.color.on_surface'))
             Slider({ value: this.preview >= 0 ? this.preview : this.currentPage,
               min: 0, max: Math.max(1, this.pages.length - 1), step: 1 })
-              .enabled(this.pages.length > 1).layoutWeight(1).selectedColor($r('app.color.primary'))
+              .enabled(this.pages.length > 1).layoutWeight(1).blockColor($r('app.color.on_surface')).selectedColor($r('app.color.primary'))
               .onTouch((event: TouchEvent) => {
                 if (event.type === TouchType.Cancel) { this.preview = -1; this.scheduleHide(); }
               })
@@ -1422,19 +1438,29 @@ struct ImageReader {
                   clearTimeout(this.hideTimer);
                 }
               })
-            Text('›').fontSize(32).fontColor(Color.White)
+            Text(String(this.pages.length)).fontSize(13).fontColor($r('app.color.on_surface'))
+            Text('›').fontSize(32).fontColor($r('app.color.on_surface'))
               .onClick(() => {
                 this.goNext();
                 this.scheduleHide();
               })
           }
-          .height(64).width('calc(100% - 24vp)').padding({ left: 16, right: 16 })
-          .margin({ bottom: 14 }).backgroundColor('#E6181824').borderRadius(22)
+          .height(48).width('100%').padding({ left: 16, right: 16 })
+          .margin({ bottom: 6 }).backgroundColor(KomeliaColors.surface()).borderRadius(24)
+          .shadow({ radius: 12, color: '#30000000', offsetY: 6 })
         }
         .width('100%').height('100%')
+        .padding({ top: 48, left: 12, right: 12, bottom: 26 })
         .hitTestBehavior(HitTestMode.Transparent)
       }
-      if (!this.settingsVisible && this.pages.length > 0) {
+      if (this.preview >= 0 && this.displayState.previews && this.chromeVisible) {
+        Column() {
+          PagePreview({ namespace: this.namespace, bookId: this.bookId, page: this.pageAt(this.preview),
+            label: this.preview + 1 })
+        }.width('100%').height('100%').justifyContent(FlexAlign.End).padding({ bottom: 88 })
+          .hitTestBehavior(HitTestMode.None)
+      }
+      if (!this.settingsVisible && this.pages.length > 0 && this.preview < 0) {
         ReaderOverlay({
           title: this.pageCounter() + '  ' + this.bookTitle,
           chrome: this.chromeVisible, showStatus: this.displayState.status, canReturn: this.canReturn,
@@ -1456,7 +1482,7 @@ struct ImageReader {
         this.settingsOverlay()
       }
     }
-    .width('100%').height('100%').backgroundColor(Color.Black)
+    .width('100%').height('100%').backgroundColor(KomeliaColors.surfaceHigh())
     .onAreaChange((_, area) => {
       this.viewportWidth = Number(area.width);
       this.viewportHeight = Number(area.height);

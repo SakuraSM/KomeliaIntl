@@ -24,6 +24,7 @@ export struct MainShell {
   }
 
   private onDestinationChanged(): void {
+    AppStorage.setOrCreate('settingsSection', 0);
     this.selectedSeriesIds = [];
     this.markDestinationVisited();
   }

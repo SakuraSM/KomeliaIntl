@@ -179,11 +179,8 @@ struct UsersSettings {
         Button({ type: ButtonType.Circle }) { Image($r('app.media.navigation_back')).width(24).height(24).fillColor($r('app.color.on_surface')) }.width(48).height(48).fontColor($r('app.color.on_surface'))
           .backgroundColor(Color.Transparent).onClick(() => router.back())
           .accessibilityText($r('app.string.back'))
-        Text(this.text($r('app.string.user_management_count'), this.users.length))
-          .fontSize(22).fontWeight(FontWeight.Bold).layoutWeight(1)
-        Button(this.addVisible ? $r('app.string.collapse') : $r('app.string.add'))
-          .height(40).onClick(() => this.addVisible = !this.addVisible)
-      }.height(64).width('100%')
+        Text($r('app.string.prefs_user')).fontSize(20).fontWeight(FontWeight.Bold).layoutWeight(1)
+      }.height(80).width('100%')
 
       if (this.loading) {
         LoadingState()
@@ -191,10 +188,15 @@ struct UsersSettings {
         ErrorState(this.errorMessage, () => this.load())
       } else {
         List({ space: 10 }) {
-          if (this.addVisible) ListItem() { this.addUserCard() }
           ForEach(this.users, (user: KomgaUser) => {
             ListItem() { this.userCard(user) }
           }, (user: KomgaUser) => user.id)
+          ListItem() {
+            Button(this.addVisible ? $r('app.string.collapse') : $r('app.string.add_user'))
+              .height(44).fontSize(14).backgroundColor(KomeliaColors.surfaceContainerHigh())
+              .fontColor($r('app.color.on_surface')).onClick(() => { this.addVisible = !this.addVisible; })
+          }
+          if (this.addVisible) ListItem() { this.addUserCard() }
         }.layoutWeight(1).width('100%').constraintSize({ maxWidth: 840 })
       }
       if (this.message.length > 0) {
@@ -202,7 +204,7 @@ struct UsersSettings {
           .padding({ top: 8, bottom: 12 }).width('100%')
       }
     }
-    .padding({ left: 12, right: 12 }).width('100%').height('100%').align(Alignment.Top)
+    .padding({ left: 20, right: 20 }).width('100%').height('100%').align(Alignment.Top)
     .justifyContent(FlexAlign.Start)
     .backgroundColor(KomeliaColors.surface())
   }

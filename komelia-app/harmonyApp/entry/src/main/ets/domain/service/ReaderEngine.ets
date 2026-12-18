@@ -39,9 +39,9 @@ export class ReaderEngine {
   private epubProgressWriters: Map<string, LatestAsyncTask<EpubProgressUpdate>> = new Map();
 
   async pageSource(namespace: string, bookId: string, page: number,
-    token?: ReaderRequestToken, editable: boolean = false): Promise<PixelMap> {
+    token?: ReaderRequestToken, editable: boolean = false, maxSide: number = 2048): Promise<PixelMap> {
     token?.throwIfCancelled();
-    if (isLocalBook(bookId)) return localPublicationReader.page(bookId, page, token, editable);
+    if (isLocalBook(bookId)) return localPublicationReader.page(bookId, page, token, editable, maxSide);
     try {
       const local = await offlineRepository.getPage(namespace, bookId, page);
       token?.throwIfCancelled();
@@ -52,7 +52,11 @@ export class ReaderEngine {
         const localSource = image.createImageSource(local.localPath);
         if (localSource !== undefined) {
           try {
+            const info = await localSource.getImageInfo();
+            const scale = Math.min(1, maxSide / Math.max(1, info.size.width, info.size.height));
             const localPixelMap = await localSource.createPixelMap({
+              desiredSize: { width: Math.max(1, Math.round(info.size.width * scale)),
+                height: Math.max(1, Math.round(info.size.height * scale)) },
               editable: editable,
               desiredPixelFormat: image.PixelMapFormat.RGBA_8888
             });
@@ -109,8 +113,8 @@ export class ReaderEngine {
         try {
           const longestSide = Math.max(width, height);
           token?.throwIfCancelled();
-          if (longestSide > 2048) {
-            const scale = 2048 / longestSide;
+          if (longestSide > maxSide) {
+            const scale = maxSide / longestSide;
             const scaled = await source.createPixelMap({
               editable: editable,
               desiredPixelFormat: image.PixelMapFormat.RGBA_8888,

@@ -25,6 +25,7 @@ export struct HomePage {
   @State areaWidth: number = 360;
   @StorageLink('gridCardWidth') cardWidth: number = KomeliaGrid.defaultCardWidth;
   @State groups: HomeGroup[] = defaultHomeGroups();
+  @StorageProp('glassNavigation') glass: boolean = false;
   @State activeGroupId: string = 'all';
   @State compact: boolean = true;
   @State availableGroupWidth: number = 336;
@@ -156,7 +157,7 @@ export struct HomePage {
         Button($r('app.string.done')).height(40).onClick(() => this.groupSheetVisible = false)
       }.height(56).width('100%')
       List({ space: 4 }) {
-        ForEach(this.overflowGroups(), (group: HomeGroup) => {
+        ForEach(this.glass ? this.navigationGroups() : this.overflowGroups(), (group: HomeGroup) => {
           ListItem() {
             Row({ space: 12 }) {
               Text(this.effectiveActiveGroupId() === group.id ? '✓' : '')
@@ -193,7 +194,7 @@ export struct HomePage {
   }
 
   private displayedBooks(group: HomeGroup): KomgaBook[] {
-    const start = group.id === 'keepReading' && this.effectiveActiveGroupId() === 'all' ? 1 : 0;
+    const start = group.id === 'keepReading' && this.effectiveActiveGroupId() === 'all' && this.booksForGroup(group.id)[0]?.readProgress ? 1 : 0;
     return this.booksForGroup(group.id).slice(start,
       homeOverviewItemLimit(this.gridColumnCount(), this.effectiveActiveGroupId() === 'all'));
   }
@@ -249,7 +250,7 @@ export struct HomePage {
     Row() {
       Column() { SectionTitle(homeGroupLabel(group.id)) }.layoutWeight(1)
       if (this.effectiveActiveGroupId() === 'all' && this.groupCount(group) > 1) {
-        Button($r('app.string.browse_all')).height(48).backgroundColor(Color.Transparent)
+        Button($r('app.string.browse_all')).fontSize(13).height(48).backgroundColor(Color.Transparent)
           .fontColor($r('app.color.primary')).onClick(() => {
             this.activeGroupId = group.id;
             this.feedScroller.scrollEdge(Edge.Top);
@@ -304,11 +305,19 @@ export struct HomePage {
         }
       } else {
         this.groupHeading(group)
-        if (group.id === 'keepReading' && this.effectiveActiveGroupId() === 'all') {
+        if (group.id === 'keepReading' && this.effectiveActiveGroupId() === 'all' && this.booksForGroup(group.id)[0].readProgress) {
           this.resumeCard(this.booksForGroup(group.id)[0])
         }
         if (this.displayedBooks(group).length > 0) {
-          this.bookGrid(group.id, this.displayedBooks(group))
+          if (this.glass && (group.id === 'keepReading' || group.id === 'onDeck' || group.id === 'recentlyReleased')) {
+            ForEach(this.displayedBooks(group), (item: KomgaBook) => {
+              BookCard({ book: item, listMode: true, onOpen: (id: string) =>
+                router.pushUrl({ url: bookDetailPage(item.oneshot, id), params: { bookId: id } }) })
+              Divider().color($r('app.color.outline'))
+            }, (item: KomgaBook) => item.id + ':' + (item.readProgress?.readDate || ''))
+          } else {
+            this.bookGrid(group.id, this.displayedBooks(group))
+          }
         }
       }
     }
@@ -316,7 +325,22 @@ export struct HomePage {
 
   build() {
     Column() {
-      if (this.navigationGroups().length > 1) {
+      if (this.glass) {
+        Row() {
+          Text('Komelia').fontSize(20).fontWeight(FontWeight.Bold).layoutWeight(1).fontColor($r('app.color.on_surface'))
+          Button() {
+            Row({ space: 10 }) {
+              Text(this.effectiveActiveGroupId() === 'all' ? $r('app.string.browse_groups') :
+                homeGroupLabel(this.effectiveActiveGroupId())).fontSize(13).fontColor($r('app.color.on_surface'))
+              Image($r('app.media.library_expand_more')).width(20).height(20).fillColor($r('app.color.on_surface'))
+            }
+          }.height(36).borderRadius(18).backgroundColor(KomeliaColors.surfaceHigh())
+            .border({ width: 1, color: $r('app.color.outline') }).onClick(() => {
+              if (this.effectiveActiveGroupId() !== 'all') this.activeGroupId = 'all';
+              else this.groupSheetVisible = true;
+            })
+        }.height(64).padding({ left: 20, right: 20 }).width('100%')
+      } else if (this.navigationGroups().length > 1) {
         Row({ space: 8 }) {
           this.groupChip('all', $r('app.string.overview'))
           ForEach(this.visibleGroups(), (group: HomeGroup) => {
@@ -342,7 +366,7 @@ export struct HomePage {
       }
 
       Scroll(this.feedScroller) {
-        Column({ space: this.layout().gridSpacing }) {
+        Column({ space: this.glass ? 6 : this.layout().gridSpacing }) {
           if (this.state.homeLoading && !hasHomeFeedItems(this.state.homeFeed)) {
             LoadingState()
           } else if (this.state.homeErrorMessage.length > 0 && !hasHomeFeedItems(this.state.homeFeed)) {

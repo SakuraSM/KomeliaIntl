@@ -1,3 +1,5 @@
+import { coverImageCache } from '../components/AuthenticatedImage';
+import { panelDetectionCache, readerPageByteCache, readerPageImageCache } from '../domain/service/ReaderPageCache';
 import { openReaderPage } from '../core/navigation/ReaderNavigation';
 import { KomeliaColors } from '../core/design/KomeliaDesign';
 import { AppNavigationFrame } from '../components/AppNavigationFrame';
@@ -21,7 +23,8 @@ interface OfflineRoute { downloads?: boolean; }
 enum OfflineSettingsTab {
   ACCOUNTS = 0,
   DOWNLOADS = 1,
-  LOGS = 2
+  LOGS = 2,
+  CACHE = 3
 }
 
 @Entry
@@ -37,6 +40,11 @@ struct OfflineDownloads {
   @State totalLogPages: number = 0;
   @State loading: boolean = true;
   @State actionMessage: string = '';
+  @State manageProfiles: boolean = false;
+  @State bySeries: boolean = true;
+  @State cacheType: number = 0;
+  @State memoryBytes: number = 0;
+  @State deleting: boolean = false;
   private namespace: string = '';
   private readonly logPageSize: number = 20;
   private readonly downloadListener: DownloadRuntimeListener = (event: DownloadRuntimeEvent): void => {
@@ -138,13 +146,15 @@ struct OfflineDownloads {
   private selectTab(tab: OfflineSettingsTab): void {
     if (this.selectedTab === tab) return;
     this.selectedTab = tab;
+    if (tab === OfflineSettingsTab.CACHE) this.measureMemory();
   }
 
   private async refreshSelectedTab(): Promise<void> {
     if (this.selectedTab === OfflineSettingsTab.ACCOUNTS) {
       this.profiles = await sessionRepository.offlineProfiles();
-    } else if (this.selectedTab === OfflineSettingsTab.DOWNLOADS) {
+    } else if (this.selectedTab === OfflineSettingsTab.DOWNLOADS || this.selectedTab === OfflineSettingsTab.CACHE) {
       await this.refreshDownloads(true);
+      this.measureMemory();
     } else {
       await this.loadLogs();
     }
@@ -287,9 +297,76 @@ struct OfflineDownloads {
     return `${Math.max(0, value / 1024).toFixed(1)} KiB`;
   }
 
-  private async deleteBook(bookId: string): Promise<void> {
-    await offlineDownloadService.delete(this.namespace, bookId);
+  private confirmDeleteBook(book: OfflineBookRecord): void {
+    const namespace = this.namespace;
+    this.getUIContext().showAlertDialog({
+      title: $r('app.string.book_delete_download_title'),
+      message: localizedString($r('app.string.book_delete_download_message'), book.title),
+      buttons: [
+        { value: $r('app.string.cancel'), action: () => {} },
+        { value: $r('app.string.delete'), fontColor: $r('app.color.error'), action: () => {
+          if (this.deleting || namespace !== this.namespace || namespace !== book.namespace) return;
+          this.deleting = true;
+          offlineDownloadService.delete(namespace, book.bookId).catch(() => {
+            this.getUIContext().getPromptAction().showToast({ message: $r('app.string.prefs_delete_error') });
+          }).finally(() => { this.deleting = false; });
+        } }
+      ]
+    });
   }
+
+  private measureMemory(): void {
+    this.memoryBytes = coverImageCache.weight() + readerPageByteCache.weight() + readerPageImageCache.weight();
+  }
+
+  private confirmMemory(): void {
+    this.measureMemory();
+    this.getUIContext().showAlertDialog({
+      title: localizedString($r('app.string.prefs_memory')) + ' · ' + this.formatBytes(this.memoryBytes),
+      message: $r('app.string.prefs_clear_hint'),
+      buttons: [
+        { value: $r('app.string.cancel'), action: () => {} },
+        { value: $r('app.string.prefs_clear'), action: () => this.clearUnused() }
+      ]
+    });
+  }
+
+  private clearUnused(): void {
+    coverImageCache.clearUnused();
+    readerPageByteCache.clearUnused();
+    readerPageImageCache.clearUnused();
+    panelDetectionCache.clearUnused();
+    this.measureMemory();
+    this.getUIContext().getPromptAction().showToast({ message: $r('app.string.prefs_freed') });
+  }
+
+  private cachedSeries(record: OfflineBookRecord): string {
+    const item = AppState.getInstance().availableBooks.find(value => value.namespace === record.namespace &&
+      value.book.id === record.bookId);
+    return item?.book.seriesTitle || record.title;
+  }
+
+  private cachedBooks(): OfflineBookRecord[] {
+    const books = this.books.filter(record => {
+      if (this.cacheType === 0) return true;
+      if (record.mediaKind === OfflineMediaKind.EPUB_FILE) return this.cacheType === 2;
+      const item = AppState.getInstance().availableBooks.find(value => value.namespace === record.namespace &&
+        value.book.id === record.bookId);
+      const type = item?.book.media.mediaType.toLowerCase() || '';
+      const category = type.includes('pdf') ? 3 : type.includes('zip') || type.includes('rar') ||
+        type.includes('cbz') || type.includes('cbr') || type.startsWith('image/') ? 1 : 4;
+      return category === this.cacheType;
+    });
+    if (!this.bySeries) return books;
+    const names = new Map<string, string>();
+    books.forEach(book => { names.set(book.bookId, this.cachedSeries(book)); });
+    return books.sort((a, b) => (names.get(a.bookId) || '').localeCompare(names.get(b.bookId) || ''));
+  }
+
+  private downloadedBytes(): number {
+    return this.books.reduce((sum: number, book: OfflineBookRecord) => sum + Math.max(0, book.sizeBytes), 0);
+  }
+
 
   private openBook(book: OfflineBookRecord): void {
     openReaderPage(this.getUIContext(), book.mediaKind === OfflineMediaKind.EPUB_FILE, {
@@ -329,7 +406,11 @@ struct OfflineDownloads {
       else if (action === 'cancel') {
         await offlineDownloadService.cancel(this.namespace, job.bookId, job.jobId);
       } else {
-        offlineDownloadService.resume(this.namespace, job.bookId, job.jobId).catch(() => {});
+        offlineDownloadService.resume(this.namespace, job.bookId, job.jobId).catch(() => {
+          if (this.namespace !== job.namespace) return;
+          this.actionMessage = localizedString($r('app.string.prefs_retry_error'));
+          this.refreshDownloads().catch(() => {});
+        });
       }
       this.actionMessage = action === 'pause' ? localizedString($r('app.string.download_paused')) :
         action === 'cancel' ? localizedString($r('app.string.download_cancelled')) :
@@ -390,14 +471,13 @@ struct OfflineDownloads {
 
   @Builder
   private tabButton(tab: OfflineSettingsTab, label: ResourceStr) {
-    Button(label)
-      .height(44)
+    Button(label).padding({ left: 2, right: 2 }).fontSize(16)
+      .height(42)
       .layoutWeight(1)
-      .fontColor(this.selectedTab === tab ? $r('app.color.primary') :
+      .fontColor(this.selectedTab === tab ? $r('app.color.on_surface') :
         $r('app.color.on_surface_variant'))
-      .backgroundColor(this.selectedTab === tab ? $r('app.color.primary_container') :
-        Color.Transparent)
-      .borderRadius(14)
+      .type(ButtonType.Normal).backgroundColor(Color.Transparent).borderRadius(0)
+      .border({ width: { bottom: this.selectedTab === tab ? 2 : 0 }, color: $r('app.color.primary') })
       .onClick(() => this.selectTab(tab))
   }
 
@@ -411,18 +491,17 @@ struct OfflineDownloads {
         }
       }
       ListItem() {
-        Column({ space: 8 }) {
-          Text($r('app.string.current_account')).fontSize(14).fontWeight(FontWeight.Bold)
-            .fontColor($r('app.color.on_surface_variant')).width('100%')
-          Text(AppState.getInstance().user?.email || '-')
-            .fontSize(16).fontWeight(FontWeight.Medium).width('100%')
-          Text(localizedString($r('app.string.offline_account_status'),
-            AppState.getInstance().isOnline ? localizedString($r('app.string.online')) :
-              localizedString($r('app.string.offline'))))
-            .fontSize(13).fontColor($r('app.color.on_surface_variant')).width('100%')
-          Text(AppState.getInstance().effectiveServerUrl || '-')
-            .fontSize(13).fontColor($r('app.color.on_surface_variant')).maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
+        Column({ space: 5 }) {
+          Text(localizedString($r('app.string.prefs_user')) + '  ' + (AppState.getInstance().user?.email || '-'))
+            .fontSize(16).width('100%')
+          Text(localizedString($r('app.string.offline_account_status'), AppState.getInstance().isOnline ?
+            localizedString($r('app.string.online')) : localizedString($r('app.string.offline')))).fontSize(16).width('100%')
+          Text(localizedString($r('app.string.prefs_current_server')) + '  ' + AppState.getInstance().effectiveServerUrl)
+            .fontSize(16).width('100%').maxLines(2)
+          Button($r('app.string.prefs_show_offline')).height(44).fontSize(14)
+            .fontColor($r('app.color.primary')).backgroundColor(Color.Transparent)
+            .onClick(() => { this.manageProfiles = !this.manageProfiles; })
+          if (this.manageProfiles) {
           if (AppState.getInstance().isOnline &&
             this.profiles.some((profile: OfflineSessionProfile) => this.isCurrentProfile(profile))) {
             Button($r('app.string.enter_offline')).height(40)
@@ -435,10 +514,9 @@ struct OfflineDownloads {
             Button($r('app.string.go_online')).height(40).onClick(() => this.goOnline())
           }
         }
-        .padding(16).width('100%').alignItems(HorizontalAlign.Start)
-        .backgroundColor(KomeliaColors.surfaceHigh())
-        .border({ width: 1, color: $r('app.color.outline') }).borderRadius(16)
+        }.padding(10).width('100%').alignItems(HorizontalAlign.Start)
       }
+      if (this.manageProfiles) {
       if (this.profiles.length === 0) {
         ListItem() { EmptyState($r('app.string.no_offline_accounts')) }
       } else {
@@ -486,13 +564,24 @@ struct OfflineDownloads {
           }
         }, (serverId: string) => serverId)
       }
+      }
     }.layoutWeight(1).width('100%')
   }
 
   @Builder
   private downloadsContent() {
-    if (this.books.length === 0 && this.jobs.length === 0) {
-      EmptyState($r('app.string.no_offline_content'))
+    if (this.jobs.length === 0) {
+      Column({ space: 22 }) {
+        Text($r('app.string.prefs_storage')).fontSize(14)
+        Text($r('app.string.prefs_app_storage')).fontSize(13)
+        Flex({ wrap: FlexWrap.Wrap }) {
+          Button($r('app.string.prefs_manage_space')).margin({ right: 8, bottom: 6 }).height(44).fontSize(13).backgroundColor($r('app.color.primary'))
+          .fontColor(KomeliaColors.surface()).onClick(() => this.selectTab(OfflineSettingsTab.CACHE))
+          Button($r('app.string.prefs_clear_images')).height(44).fontSize(14).backgroundColor($r('app.color.primary'))
+            .fontColor(KomeliaColors.surface()).onClick(() => this.clearUnused())
+        }
+        Text($r('app.string.prefs_await')).fontSize(14).fontColor($r('app.color.on_surface_variant'))
+      }.width('100%').padding(12).alignItems(HorizontalAlign.Start)
     } else {
       List({ space: 8 }) {
         if (this.actionMessage.length > 0) {
@@ -522,12 +611,12 @@ struct OfflineDownloads {
                   `${(job.totalBytes || 0) > 0 ? this.formatBytes(job.totalBytes || 0) : '—'}` +
                   `${job.phase === TaskPhase.RUNNING ? ' · ' + this.formatBytes(job.bytesPerSecond || 0) + '/s' : ''}`)
                   .fontSize(12).fontColor($r('app.color.on_surface_variant')).width('100%')
-                Row({ space: 8 }) {
+                Flex({ wrap: FlexWrap.Wrap }) {
                   if (job.phase === TaskPhase.RUNNING) {
                     Button($r('app.string.pause')).height(40)
                       .onClick((): void => this.startTaskAction(job, 'pause'))
                   } else if (job.phase === TaskPhase.PAUSED || job.phase === TaskPhase.FAILED || job.phase === TaskPhase.CANCELLED) {
-                    Button($r('app.string.resume')).height(40)
+                    Button(job.phase === TaskPhase.FAILED ? $r('app.string.retry') : $r('app.string.resume')).height(48).enabled(AppState.getInstance().isOnline)
                       .onClick((): void => this.startTaskAction(job, 'resume'))
                   }
                   if (job.phase === TaskPhase.RUNNING || job.phase === TaskPhase.QUEUED || job.phase === TaskPhase.PAUSED) {
@@ -543,24 +632,68 @@ struct OfflineDownloads {
                 .border({ width: 1, color: $r('app.color.outline') }).borderRadius(16)
             }
           }
-        }, (job: DownloadJobRecord) => job.jobId)
-        ForEach(this.books, (book: OfflineBookRecord) => {
+        }, (job: DownloadJobRecord) => `${job.jobId}:${job.phase}:${job.completedParts}:${job.completedBytes}:${job.bytesPerSecond}:${job.errorMessage}`)
+      }.layoutWeight(1).width('100%')
+    }
+  }
+
+  @Builder
+  private cacheContent() {
+    List({ space: 18 }) {
+      ListItem() {
+        Row({ space: 6 }) {
+          Text(localizedString($r('app.string.card_books'), this.books.length) + ' · ' + (this.downloadedBytes() ? this.formatBytes(this.downloadedBytes()) : '0 B'))
+            .fontWeight(FontWeight.Bold).fontSize(14).layoutWeight(1).fontColor($r('app.color.on_surface'))
+          Button($r('app.string.card_clear')).fontSize(14).height(44).accessibilityText($r('app.string.prefs_memory')).backgroundColor(Color.Transparent)
+            .fontColor($r('app.color.primary')).onClick(() => this.confirmMemory())
+        }.padding({ left: 22, right: 22, top: 12, bottom: 12 }).width('100%').backgroundColor(KomeliaColors.surfaceContainer()).borderRadius(14)
+          .margin({ top: 10, bottom: 8 })
+      }
+        ListItem() {
+          Row({ space: 6 }) {
+            ForEach([localizedString($r('app.string.all')), localizedString($r('app.string.prefs_comics')), 'EPUB', 'PDF', localizedString($r('app.string.prefs_other'))],
+              (label: string, index: number) => {
+                Button(label).type(ButtonType.Normal).borderRadius(12).height(36).layoutWeight(1).fontSize(15).padding(2)
+                  .border({ width: 1, color: $r('app.color.outline') })
+                  .backgroundColor(this.cacheType === index ? KomeliaColors.surfaceContainerHigh() : Color.Transparent)
+                  .fontColor($r('app.color.on_surface')).onClick(() => { this.cacheType = index; })
+              })
+          }.width('100%')
+        }
+        ListItem() {
+          Row({ space: 8 }) {
+            Button($r('app.string.prefs_group')).fontSize(15).height(40).fontColor($r('app.color.on_surface'))
+              .backgroundColor(this.bySeries ? $r('app.color.primary_container') : KomeliaColors.surfaceContainer())
+              .onClick(() => { this.bySeries = true; })
+            Button($r('app.string.prefs_single')).fontSize(15).height(40).fontColor($r('app.color.on_surface'))
+              .backgroundColor(!this.bySeries ? $r('app.color.primary_container') : KomeliaColors.surfaceContainer())
+              .onClick(() => { this.bySeries = false; })
+          }.width('100%')
+        }
+        if (this.cachedBooks().length === 0) {
+          ListItem() {
+            Column({ space: 8 }) {
+              Text($r('app.string.prefs_empty_cache')).fontSize(16).fontWeight(FontWeight.Bold)
+              Text($r('app.string.prefs_cached_desc')).fontSize(16).lineHeight(24).padding({ right: 22 }).fontColor($r('app.color.on_surface_variant'))
+            }.width('100%').padding({ left: 24, right: 12, top: 20, bottom: 16 }).alignItems(HorizontalAlign.Start)
+          }
+        }
+        ForEach(this.cachedBooks(), (book: OfflineBookRecord) => {
           ListItem() {
             Row({ space: 12 }) {
               Column({ space: 4 }) {
+                if (this.bySeries) Text(this.cachedSeries(book)).fontSize(12).fontColor($r('app.color.primary'))
                 Text(book.title).fontSize(16).fontWeight(FontWeight.Medium).maxLines(2).width('100%')
                 Text(`${book.downloadedPages}/${book.pageCount} · ${this.formatBytes(book.sizeBytes)}`)
                   .fontSize(13).fontColor($r('app.color.on_surface_variant')).width('100%')
-              }.layoutWeight(1).alignItems(HorizontalAlign.Start)
-              Button($r('app.string.delete')).height(40).fontColor($r('app.color.error'))
-                .backgroundColor(Color.Transparent).onClick(() => this.deleteBook(book.bookId))
+              }.layoutWeight(1).alignItems(HorizontalAlign.Start).onClick(() => this.openBook(book))
+              Button($r('app.string.delete')).height(48).enabled(!this.deleting).fontColor($r('app.color.error'))
+                .backgroundColor(Color.Transparent).onClick(() => this.confirmDeleteBook(book))
             }.padding(16).width('100%').backgroundColor(KomeliaColors.surfaceHigh())
-              .onClick(() => this.openBook(book))
               .border({ width: 1, color: $r('app.color.outline') }).borderRadius(16)
           }
         }, (book: OfflineBookRecord) => book.bookId)
-      }.layoutWeight(1).width('100%')
-    }
+    }.layoutWeight(1).width('100%')
   }
 
   @Builder
@@ -611,7 +744,7 @@ struct OfflineDownloads {
                 .border({ width: 1, color: $r('app.color.outline') }).borderRadius(14)
             }
           }, (record: OfflineLogRecord) => `${record.id}`)
-        }.layoutWeight(1).width('100%')
+      }.layoutWeight(1).width('100%')
       }
     }.layoutWeight(1).width('100%')
   }
@@ -623,21 +756,19 @@ struct OfflineDownloads {
         Button({ type: ButtonType.Circle }) { Image($r('app.media.navigation_back')).width(24).height(24).fillColor($r('app.color.on_surface')) }.width(48).height(48).fontColor($r('app.color.on_surface'))
           .backgroundColor(Color.Transparent).onClick(() => router.back())
           .accessibilityText($r('app.string.back'))
-        Column({ space: 2 }) {
-          Text($r('app.string.downloads_and_offline')).fontSize(22).fontWeight(FontWeight.Bold)
-            .fontColor($r('app.color.on_surface')).width('100%')
-          Text($r('app.string.offline_settings_description')).fontSize(13)
-            .fontColor($r('app.color.on_surface_variant')).width('100%')
-        }.layoutWeight(1).alignItems(HorizontalAlign.Start)
-        Button($r('app.string.refresh')).height(40)
+        Text($r('app.string.offline_mode')).fontSize(20).fontWeight(FontWeight.Bold)
+          .fontColor($r('app.color.on_surface')).layoutWeight(1)
+        Button($r('app.string.refresh')).height(48).fontSize(14).fontColor($r('app.color.primary'))
+          .backgroundColor(Color.Transparent)
           .onClick(() => this.refreshSelectedTab().catch((error: Error) => this.actionMessage = error.message))
-      }.height(68).width('100%')
+      }.height(80).width('100%')
 
-      Row({ space: 6 }) {
-        this.tabButton(OfflineSettingsTab.ACCOUNTS, $r('app.string.accounts'))
+      Row({ space: 0 }) {
+        this.tabButton(OfflineSettingsTab.ACCOUNTS, $r('app.string.prefs_user'))
         this.tabButton(OfflineSettingsTab.DOWNLOADS, $r('app.string.downloads'))
+        this.tabButton(OfflineSettingsTab.CACHE, $r('app.string.prefs_cache'))
         this.tabButton(OfflineSettingsTab.LOGS, $r('app.string.logs'))
-      }.width('100%').padding(4).backgroundColor(KomeliaColors.surfaceContainer()).borderRadius(16)
+      }.width('100%').backgroundColor(KomeliaColors.surfaceHigh()).borderRadius(6)
         .margin({ bottom: 12 })
 
       if (this.loading) {
@@ -646,6 +777,8 @@ struct OfflineDownloads {
         this.accountContent()
       } else if (this.selectedTab === OfflineSettingsTab.DOWNLOADS) {
         this.downloadsContent()
+      } else if (this.selectedTab === OfflineSettingsTab.CACHE) {
+        this.cacheContent()
       } else {
         this.logsContent()
       }

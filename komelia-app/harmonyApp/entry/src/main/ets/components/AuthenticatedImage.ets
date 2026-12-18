@@ -7,7 +7,7 @@ import { isLocalBook } from '../model/LocalContentModels';
 import { localPublicationReader } from '../domain/service/LocalPublicationReader';
 
 const coverLoadGate = new ConcurrentTaskGate(6);
-const coverImageCache = new RetainedAsyncLruCache<PixelMap>(96, (pixelMap: PixelMap): void => {
+export const coverImageCache = new RetainedAsyncLruCache<PixelMap>(96, (pixelMap: PixelMap): void => {
   pixelMap.release();
 }, 48 * 1024 * 1024, (pixelMap: PixelMap): number => pixelMap.getPixelBytesNumber());
 const coverFailureBackoff = new RecentFailureBackoff(30000, 96);

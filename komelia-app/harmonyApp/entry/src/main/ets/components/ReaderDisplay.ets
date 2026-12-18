@@ -1,3 +1,5 @@
+import { KomeliaColors } from '../core/design/KomeliaDesign';
+import { readerPageByteCache, readerPageImageCache, panelDetectionCache } from '../domain/service/ReaderPageCache';
 import { common } from '@kit.AbilityKit';
 import { window } from '@kit.ArkUI';
 import { batteryInfo } from '@kit.BasicServicesKit';
@@ -15,6 +17,8 @@ export class ReaderDisplay {
   status: boolean = true;
   volume: boolean = false;
   hints: boolean = true;
+  previews: boolean = true;
+  smooth: boolean = true;
   imageMode(): boolean { return this.prefix === 'image'; }
   private prefix: string;
   private active: boolean = false;
@@ -29,7 +33,11 @@ export class ReaderDisplay {
     this.brightness = readerBrightness(await AppPreferences.getNumber(this.prefix + '.brightness', -1));
     this.keepOn = await AppPreferences.getBoolean(this.prefix + '.keepScreenOn');
     this.status = await AppPreferences.getBoolean(this.prefix + '.status', true);
-    if (this.imageMode()) this.hints = await AppPreferences.getBoolean('image.modeHints', true);
+    if (this.imageMode()) {
+      this.hints = await AppPreferences.getBoolean('image.modeHints', true);
+      this.previews = await AppPreferences.getBoolean('image.previews', true);
+    }
+    this.smooth = await AppPreferences.getBoolean(this.prefix + '.smooth', true);
     this.volume = await AppPreferences.getBoolean(this.prefix + '.volume');
   }
 
@@ -76,7 +84,11 @@ export class ReaderDisplay {
         await this.main.setWindowBrightness(this.brightness);
         await this.main.setWindowKeepScreenOn(this.keepOn);
       }
-      if (this.imageMode()) await AppPreferences.putBoolean('image.modeHints', this.hints);
+      if (this.imageMode()) {
+        await AppPreferences.putBoolean('image.modeHints', this.hints);
+        await AppPreferences.putBoolean('image.previews', this.previews);
+      }
+      await AppPreferences.putBoolean(this.prefix + '.smooth', this.smooth);
       await AppPreferences.putNumber(this.prefix + '.brightness', this.brightness);
       await AppPreferences.putBoolean(this.prefix + '.keepScreenOn', this.keepOn);
       await AppPreferences.putBoolean(this.prefix + '.status', this.status);
@@ -105,35 +117,73 @@ export struct ReaderDisplayOptions {
   }
 
   @Builder
-  option(label: Resource, checked: boolean, toggle: (value: boolean) => void) {
-    Row() {
-      Text(label).layoutWeight(1)
-      Toggle({ type: ToggleType.Switch, isOn: checked })
-        .onChange((value: boolean) => { toggle(value); this.save(); })
-    }.width('100%').constraintSize({ minHeight: 44 })
+  option(label: Resource, checked: () => boolean, toggle: (value: boolean) => void, hint?: Resource) {
+    Row({ space: 8 }) {
+      Column({ space: 2 }) {
+        Text(label).fontSize(16).fontColor($r('app.color.on_surface'))
+        if (hint) Text(hint).fontSize(12).lineHeight(17).fontColor($r('app.color.on_surface_variant'))
+      }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+      Toggle({ type: ToggleType.Switch, isOn: checked() }).selectedColor($r('app.color.primary'))
+        .switchStyle({ pointRadius: checked() ? 8 : 6, unselectedColor: KomeliaColors.surfaceContainerHigh() })
+        .switchPointColor(checked() ? KomeliaColors.surfaceHigh() : $r('app.color.on_surface_variant'))
+        .border({ width: checked() ? 0 : 0.7, color: $r('app.color.on_surface_variant') }).borderRadius(14)
+        .scale({ x: 1.4, y: 1.55 }).margin({ left: 6, right: 8 }).accessibilityText(label).onChange((value: boolean) => { toggle(value); this.save(); })
+    }.width('100%').constraintSize({ minHeight: 54 })
   }
 
   build() {
-    Column() {
-      this.option($r('app.string.keep_screen_on_while_reading'), this.displayState.keepOn,
-        (value: boolean) => { this.displayState.keepOn = value; })
-      if (this.displayState.imageMode()) {
-        this.option($r('app.string.reader_mode_tip'), this.displayState.hints,
-          (value: boolean) => { this.displayState.hints = value; })
-      }
-      this.option($r('app.string.reader_status_line'), this.displayState.status,
-        (value: boolean) => { this.displayState.status = value; })
-      this.option($r('app.string.reader_volume_turn'), this.displayState.volume,
-        (value: boolean) => { this.displayState.volume = value; })
-      this.option($r('app.string.reader_auto_light'), this.displayState.brightness < 0,
-        (value: boolean) => { this.displayState.brightness = value ? -1 : 0.5; })
-      if (this.displayState.brightness >= 0) {
-        Slider({ min: 1, max: 100, value: Math.round(this.displayState.brightness * 100), step: 1 })
+    Column({ space: this.displayState.imageMode() ? 9 : 0 }) {
+      Column() {
+        if (this.displayState.imageMode()) {
+          this.option($r('app.string.prefs_mode'), () => this.displayState.hints,
+            (value: boolean) => { this.displayState.hints = value; }, $r('app.string.prefs_mode_desc'))
+          this.option($r('app.string.prefs_preview'), () => this.displayState.previews,
+            (value: boolean) => { this.displayState.previews = value; }, $r('app.string.prefs_scrub_desc'))
+        }
+        this.option($r('app.string.reader_volume_turn'), () => this.displayState.volume,
+          (value: boolean) => { this.displayState.volume = value; })
+        if (!this.displayState.imageMode()) {
+          this.option($r('app.string.prefs_motion'), () => this.displayState.smooth,
+            (value: boolean) => { this.displayState.smooth = value; })
+        }
+        if (this.displayState.imageMode()) {
+          Button($r('app.string.prefs_clear_images')).height(44).fontSize(14)
+            .fontColor($r('app.color.on_surface')).backgroundColor(KomeliaColors.surfaceContainerHigh())
+            .onClick(() => {
+              readerPageByteCache.clearUnused();
+              readerPageImageCache.clearUnused();
+              panelDetectionCache.clearUnused();
+              this.getUIContext().getPromptAction().showToast({ message: $r('app.string.prefs_freed') });
+            })
+        }
+      }.padding({ left: 12, right: 12, top: this.displayState.imageMode() ? 7 : 0, bottom: this.displayState.imageMode() ? 21 : 0 }).width('100%').alignItems(HorizontalAlign.Start)
+        .borderRadius(16).border({ width: 1, color: $r('app.color.outline') })
+      Column({ space: 8 }) {
+        Text($r('app.string.prefs_screen')).fontSize(14).fontWeight(FontWeight.Medium)
+          .fontColor($r('app.color.on_surface_variant'))
+        Row() {
+          Image($r('app.media.settings_appearance')).width(17).height(17)
+            .fillColor($r('app.color.on_surface_variant')).margin({ right: 6 })
+          Text($r('app.string.prefs_brightness')).layoutWeight(1).fontSize(14).fontColor($r('app.color.on_surface'))
+          Button(this.displayState.brightness < 0 ? $r('app.string.prefs_system') :
+            Math.round(this.displayState.brightness * 100) + '%').height(40).fontSize(13)
+            .backgroundColor(KomeliaColors.surfaceContainerHigh()).fontColor($r('app.color.on_surface'))
+            .accessibilityText($r('app.string.reader_auto_light'))
+            .onClick(() => { this.displayState.brightness = -1; this.save(); })
+        }.width('100%')
+        Slider({ min: 1, max: 100, value: this.displayState.brightness < 0 ? 50 :
+          Math.round(this.displayState.brightness * 100), step: 1 }).width('100%')
+          .selectedColor($r('app.color.primary')).blockColor($r('app.color.on_surface'))
           .onChange((value: number, mode: SliderChangeMode) => {
             this.displayState.brightness = readerBrightness(value / 100);
             if (mode === SliderChangeMode.End || mode === SliderChangeMode.Click) this.save();
           })
-      }
+        this.option($r('app.string.keep_screen_on_while_reading'), () => this.displayState.keepOn,
+          (value: boolean) => { this.displayState.keepOn = value; })
+        this.option($r('app.string.prefs_status'), () => this.displayState.status,
+          (value: boolean) => { this.displayState.status = value; }, $r('app.string.prefs_status_desc'))
+      }.padding(14).width('100%').alignItems(HorizontalAlign.Start)
+        .borderRadius(16).border({ width: 1, color: $r('app.color.outline') })
     }.width('100%')
   }
 }
@@ -155,13 +205,13 @@ export struct ReaderStatus {
 
   build() {
     Row({ space: 10 }) {
-      Text(this.title).fontSize(12).fontColor(Color.White).maxLines(1)
+      Text(this.title).fontSize(12).fontColor($r('app.color.on_surface_variant')).maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
-      TextClock().format('HH:mm').fontSize(12).fontColor(Color.White)
+      TextClock().format('HH:mm').fontSize(12).fontColor($r('app.color.on_surface_variant'))
       if (this.battery >= 0 && this.battery <= 100) {
-        Text(this.battery + '%').fontSize(12).fontColor(Color.White)
+        Text(this.battery + '%').fontSize(12).fontColor($r('app.color.on_surface_variant'))
       }
-    }.padding({ left: 12, right: 12 }).height(22).width('100%').backgroundColor('#88121217')
+    }.padding({ left: 16, right: 16 }).height(22).width('100%').backgroundColor(KomeliaColors.surfaceHigh())
       .hitTestBehavior(HitTestMode.None)
   }
 }
@@ -187,6 +237,6 @@ export struct ReaderOverlay {
         ReaderStatus({ title: this.title })
       }
     }.width('100%').height('100%').justifyContent(FlexAlign.End)
-      .padding({ bottom: this.chrome ? 92 : 12 }).hitTestBehavior(HitTestMode.Transparent)
+      .padding({ bottom: this.chrome ? 92 : 16 }).hitTestBehavior(HitTestMode.Transparent)
   }
 }

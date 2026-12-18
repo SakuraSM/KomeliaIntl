@@ -79,6 +79,7 @@ struct EpubReader {
   @State footnotes: string[] = [];
   @State chapterText: string = '';
   @State notesVisible: boolean = false;
+  @State turnOpacity: number = 1;
   @State pageInfo: string = '';
 
   onPageShow(): void {
@@ -301,6 +302,12 @@ struct EpubReader {
       if (data.state === readerCore.PageState.PAGE_ON_SHOW) {
         this.isLoading = false;
         this.currentChapter = this.chapterTitleForResource(data.resourceIndex, data.pageHeaderContent);
+        if (this.currentData && this.paginated && this.displayState.smooth && !AppState.getInstance().reducedMotion &&
+          !this.notesVisible && !this.settingsVisible && !this.catalogVisible &&
+          (this.currentData.resourceIndex !== data.resourceIndex || this.currentData.startDomPos !== data.startDomPos)) {
+          this.turnOpacity = 0.84;
+          this.getUIContext().animateTo({ duration: 150, curve: Curve.EaseOut }, () => { this.turnOpacity = 1; });
+        }
         this.currentData = data;
         this.hasPage = true;
         this.pageInfo = data.pageFooterContent || '';
@@ -616,6 +623,7 @@ struct EpubReader {
         }
       })
       .width('100%').height('100%')
+      .opacity(this.turnOpacity)
       .padding({ left: this.horizontalMargin, right: this.horizontalMargin, top: this.topSpacing })
       .enabled(!this.notesVisible && !this.catalogVisible && !this.settingsVisible)
       .onClick(() => this.toggleChrome())

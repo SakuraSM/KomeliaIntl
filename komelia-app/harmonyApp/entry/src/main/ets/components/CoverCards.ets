@@ -10,6 +10,7 @@ import { AuthenticatedImage } from './AuthenticatedImage';
 export struct SeriesCard {
   @Prop series: KomgaSeries;
   @Prop listMode: boolean = false;
+  @StorageProp('glassNavigation') glass: boolean = false;
   @Prop compact: boolean = true;
   onOpen: (id: string) => void = () => {};
 
@@ -17,7 +18,7 @@ export struct SeriesCard {
   private listRow() {
     Row({ space: 12 }) {
       AuthenticatedImage({ endpoint: `/api/v1/series/${this.series.id}/thumbnail` })
-        .width(66).height(94).borderRadius(9).clip(true)
+        .width(64).height(92).borderRadius(6).clip(true)
       Column({ space: 6 }) {
         Text(this.series.metadata?.title || this.series.name).fontWeight(FontWeight.Medium)
           .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -26,7 +27,7 @@ export struct SeriesCard {
         Text(this.series.metadata?.summary || '').maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
           .fontSize(13).fontColor($r('app.color.on_surface_variant'))
       }.layoutWeight(1).alignItems(HorizontalAlign.Start)
-    }.width('100%').padding(10).borderRadius(14).backgroundColor(KomeliaColors.surfaceHigh())
+    }.width('100%').padding(10).borderRadius(14).backgroundColor(this.glass ? Color.Transparent : KomeliaColors.surfaceHigh())
       .onClick(() => this.onOpen(this.series.id))
   }
 
@@ -60,17 +61,21 @@ export struct SeriesCard {
             .maxLines(2)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .width('100%')
+          if (this.glass) {
+            Text(localizedString($r('app.string.browse_readcount'), this.series.booksReadCount, this.series.booksCount))
+              .fontSize(12).fontColor($r('app.color.on_surface_variant')).margin({ top: 18 }).width('100%')
+          }
         }
         .width('100%')
-        .height(KomeliaCoverCaption.height(CoverCaptionVariant.TITLE_ONLY, this.compact))
-        .padding({ left: 10, right: 10, top: 6, bottom: 6 })
+        .height(this.glass ? 84 : KomeliaCoverCaption.height(CoverCaptionVariant.TITLE_ONLY, this.compact))
+        .padding({ left: this.glass ? 0 : 10, right: this.glass ? 0 : 10, top: 6, bottom: 6 })
         .justifyContent(FlexAlign.Center)
         .alignItems(HorizontalAlign.Start)
       }
       .width('100%')
-      .backgroundColor(KomeliaColors.surfaceHigh())
-      .border({ width: 1, color: $r('app.color.outline') })
-      .borderRadius(16)
+      .backgroundColor(this.glass ? Color.Transparent : KomeliaColors.surfaceHigh())
+      .border({ width: this.glass ? 0 : 1, color: $r('app.color.outline') })
+      .borderRadius(this.glass ? 6 : 16)
       .clip(true)
       .onClick(() => this.onOpen(this.series.id))
     }
@@ -81,6 +86,7 @@ export struct SeriesCard {
 export struct BookCard {
   @Prop book: KomgaBook;
   @Prop listMode: boolean = false;
+  @StorageProp('glassNavigation') glass: boolean = false;
   @Prop supporting: boolean = false;
   @Prop compact: boolean = true;
   onOpen: (id: string) => void = () => {};
@@ -89,17 +95,21 @@ export struct BookCard {
   private listRow() {
     Row({ space: 12 }) {
       AuthenticatedImage({ endpoint: `/api/v1/books/${this.book.id}/thumbnail` })
-        .width(66).height(94).borderRadius(9).clip(true)
+        .width(64).height(92).borderRadius(6).clip(true)
       Column({ space: 6 }) {
         Text(this.book.metadata?.title || this.book.name).fontWeight(FontWeight.Medium)
           .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
-        Text(this.book.seriesTitle).fontSize(13).maxLines(1).fontColor($r('app.color.on_surface_variant'))
+        if (!this.book.readProgress && this.book.seriesTitle.length > 0) {
+          Text(this.book.seriesTitle).fontSize(12).maxLines(1).fontColor($r('app.color.on_surface_variant'))
+        }
+        Text(this.book.readProgress ? this.book.seriesTitle : localizedString($r('app.string.unread')))
+          .fontSize(13).maxLines(1).fontColor($r('app.color.on_surface_variant'))
         if (this.book.readProgress) {
           Progress({ value: isBookCompleted(this.book) ? 100 : bookReadingSummary(this.book)?.percentage ?? 0,
             total: 100 }).width('100%').color($r('app.color.primary'))
         }
       }.layoutWeight(1).alignItems(HorizontalAlign.Start)
-    }.width('100%').padding(10).borderRadius(14).backgroundColor(KomeliaColors.surfaceHigh())
+    }.width('100%').padding(10).borderRadius(14).backgroundColor(this.glass ? Color.Transparent : KomeliaColors.surfaceHigh())
       .onClick(() => this.onOpen(this.book.id))
   }
 
@@ -132,6 +142,11 @@ export struct BookCard {
             .maxLines(2)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .width('100%')
+          if (this.glass && !this.supporting) {
+            Text(this.book.readProgress ? (isBookCompleted(this.book) ? '100%' :
+              String(bookReadingSummary(this.book)?.percentage || 0) + '%') : localizedString($r('app.string.unread')))
+              .fontSize(12).fontColor($r('app.color.on_surface_variant')).margin({ top: 7 })
+          }
           if (this.supporting) {
             Text(this.book.seriesTitle)
               .fontSize(12)
@@ -142,16 +157,16 @@ export struct BookCard {
               .width('100%')
           }
         }
-        .height(KomeliaCoverCaption.height(this.supporting ? CoverCaptionVariant.TITLE_WITH_SUPPORTING :
+        .height(this.glass && !this.supporting ? 76 : KomeliaCoverCaption.height(this.supporting ? CoverCaptionVariant.TITLE_WITH_SUPPORTING :
           CoverCaptionVariant.TITLE_ONLY, this.compact))
         .width('100%')
         .justifyContent(FlexAlign.Center)
-        .padding({ left: 10, right: 10, top: 6, bottom: 6 })
+        .padding({ left: this.glass ? 0 : 10, right: this.glass ? 0 : 10, top: 6, bottom: 6 })
       }
       .width('100%')
-      .backgroundColor(KomeliaColors.surfaceHigh())
-      .border({ width: 1, color: $r('app.color.outline') })
-      .borderRadius(16)
+      .backgroundColor(this.glass ? Color.Transparent : KomeliaColors.surfaceHigh())
+      .border({ width: this.glass ? 0 : 1, color: $r('app.color.outline') })
+      .borderRadius(this.glass ? 6 : 16)
       .clip(true)
       .onClick(() => this.onOpen(this.book.id))
     }

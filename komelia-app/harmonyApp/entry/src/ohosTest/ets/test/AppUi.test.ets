@@ -342,6 +342,9 @@ export default function appUiTest(): void {
 
       let navigated = false;
       if (detailPage === 'series_detail_page') {
+        const detailScroll = await driver.findComponent(ON.id('series_detail_scroll'));
+        const extra = await detailScroll.scrollSearch(ON.id('series_information_toggle'));
+        if (extra) await extra.click();
         navigated = await clickFirstAvailableInScroll(driver, 'series_detail_scroll', [
           'series_filter_status', 'series_filter_age', 'series_filter_language',
           'series_filter_publisher_0', 'series_filter_genre_0', 'series_filter_tag_0',
@@ -401,6 +404,9 @@ export default function appUiTest(): void {
       expect(await componentExists(driver, ON.id('book_detail_download'))).assertTrue();
       expect(await componentExists(driver, ON.id('book_detail_more'))).assertTrue();
       const scroll = await driver.findComponent(ON.id('book_detail_scroll'));
+      if (await componentExists(driver, ON.id('book_information_toggle'))) {
+        await (await scroll.scrollSearch(ON.id('book_information_toggle'))).click();
+      }
       expect(await scroll.scrollSearch(ON.id('book_file_information')) !== undefined).assertTrue();
 
       await (await driver.findComponent(ON.id('book_detail_more'))).click();
@@ -408,7 +414,13 @@ export default function appUiTest(): void {
       expect(progressAction.length > 0).assertTrue();
       await driver.pressBack();
       expect(await componentExists(driver, ON.id('book_detail_page'))).assertTrue();
-      await (await driver.findComponent(ON.id('nav_library'))).click();
+      if (await componentExists(driver, ON.id('nav_library'))) {
+        await (await driver.findComponent(ON.id('nav_library'))).click();
+      } else {
+        await driver.pressBack();
+        expect(await waitForComponent(driver, ON.id('series_detail_page'))).assertTrue();
+        await driver.pressBack();
+      }
       expect(await waitForComponent(driver, ON.id('library_page'))).assertTrue();
     });
 
@@ -460,7 +472,11 @@ export default function appUiTest(): void {
       }
       await driver.pressBack();
       expect(await componentExists(driver, ON.id('series_detail_page'))).assertTrue();
-      await (await driver.findComponent(ON.id('nav_library'))).click();
+      if (await componentExists(driver, ON.id('nav_library'))) {
+        await (await driver.findComponent(ON.id('nav_library'))).click();
+      } else {
+        await driver.pressBack();
+      }
       expect(await waitForComponent(driver, ON.id('library_page'))).assertTrue();
     });
 
@@ -516,6 +532,8 @@ export default function appUiTest(): void {
       await navigation.click();
       expect(await waitForComponent(driver, ON.id('settings_page'))).assertTrue();
       const settings = await driver.findComponent(ON.id('settings_page'));
+      await (await settings.scrollSearch(ON.id('settings_connections'))).click();
+      expect(await waitForComponent(driver, ON.id('settings_logout'))).assertTrue();
       const logout = await settings.scrollSearch(ON.id('settings_logout'));
       await logout.click();
       await driver.delayMs(250);

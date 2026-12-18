@@ -8,6 +8,7 @@ export struct AppPrimaryNavigation {
   beforeNavigate: (leave: () => void) => void = (leave: () => void) => { leave(); };
   @ObjectLink state: AppState;
   @StorageLink('appDestination') selectedDestination: number = AppDestination.HOME;
+  @StorageProp('oledMode') oled: boolean = false;
   @StorageProp('glassNavigation') glass: boolean = false;
   @StorageProp('reduceTransparency') opaque: boolean = false;
   @Prop isWide: boolean = false;
@@ -24,19 +25,19 @@ export struct AppPrimaryNavigation {
 
   @Builder
   private navItem(destination: AppDestination, icon: Resource, label: Resource, componentId: string) {
-    Column({ space: 2 }) {
+    Column({ space: 4 }) {
       Stack({ alignContent: Alignment.Center }) {
         Image(icon).width(24).height(24)
           .fillColor(this.selectedDestination === destination ? $r('app.color.primary') :
             $r('app.color.on_surface_variant'))
       }
-      .width(this.isWide ? 56 : 64).height(32).borderRadius(18)
+      .width(this.isWide ? 56 : this.glass ? 30 : 56).height(30).borderRadius(15)
       .backgroundColor(this.selectedDestination === destination ? $r('app.color.primary_container') : Color.Transparent)
-      Text(label).fontSize(12)
+      Text(label).fontSize(12).fontWeight(FontWeight.Medium).maxLines(1).minFontSize(11).maxFontSize(12).textOverflow({ overflow: TextOverflow.Ellipsis })
         .fontColor(this.selectedDestination === destination ? $r('app.color.primary') :
           $r('app.color.on_surface_variant'))
     }
-    .height(this.isWide ? 58 : 60).width(this.isWide ? 80 : this.state.isLocalMode ? '25%' : '20%').id(componentId)
+    .height(this.isWide ? 58 : 56).width(this.isWide ? 80 : this.state.isLocalMode ? '25%' : '20%').id(componentId)
     .justifyContent(FlexAlign.Center)
     .animation({
       duration: KomeliaMotion.duration(KomeliaMotion.selection, this.state.reducedMotion), curve: Curve.EaseOut
@@ -54,7 +55,8 @@ export struct AppPrimaryNavigation {
         this.navItem(AppDestination.SETTINGS, $r('app.media.nav_settings'), $r('app.string.settings'), 'nav_settings')
       }
       .id('primary_navigation_rail')
-      .width(80).height('100%').padding({ top: 4, bottom: 4 }).backgroundColor(KomeliaColors.surface())
+      .width(80).height('100%').padding({ top: 4, bottom: 4 })
+      .backgroundColor(this.glass ? KomeliaColors.surfaceHigh(this.oled) : KomeliaColors.surface(this.oled))
     } else {
       Row() {
         if (!this.state.isLocalMode) this.navItem(AppDestination.LIBRARY, $r('app.media.nav_library'), $r('app.string.library'), 'nav_library')
@@ -64,13 +66,14 @@ export struct AppPrimaryNavigation {
         this.navItem(AppDestination.SETTINGS, $r('app.media.nav_settings'), $r('app.string.settings'), 'nav_settings')
       }
       .id('primary_navigation_bar')
-      .width(this.glass ? 'calc(100% - 24vp)' : '100%').height(this.glass ? 64 : 72)
-      .margin({ left: this.glass ? 12 : 0, right: this.glass ? 12 : 0, bottom: this.glass ? 8 : 0 })
+      .width(this.glass ? 'calc(100% - 20vp)' : '100%').height(this.glass ? 60 : 72)
+      .margin({ left: this.glass ? 10 : 0, right: this.glass ? 10 : 0, bottom: this.glass ? 3 : 0 })
       .padding({ left: 8, right: 8, top: this.glass ? 2 : 6, bottom: this.glass ? 2 : 6 })
       .borderRadius(this.glass ? 32 : 0)
-      .backgroundColor(!this.glass ? KomeliaColors.surface() : this.opaque ? KomeliaColors.surfaceHigh() : Color.Transparent)
-      .backgroundBlurStyle(this.glass && !this.opaque ? BlurStyle.COMPONENT_THICK : BlurStyle.NONE)
-      .shadow({ radius: this.glass ? 12 : 0, color: '#22000000', offsetY: 2 })
+      .backgroundColor(!this.glass ? KomeliaColors.surface(this.oled) : this.opaque || this.oled ? KomeliaColors.surfaceHigh(this.oled) : Color.Transparent)
+      .backgroundBlurStyle(this.glass && !this.opaque && !this.oled ? BlurStyle.COMPONENT_THICK : BlurStyle.NONE)
+      .border({ width: this.glass && this.opaque ? 0.5 : 0, color: $r('app.color.outline') })
+      .shadow({ radius: this.glass && !this.oled ? 5 : 0, color: '#22000000', offsetY: 2 })
     }
   }
 }

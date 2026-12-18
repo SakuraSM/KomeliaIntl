@@ -24,6 +24,7 @@ enum LibrarySection { SERIES = 0, COLLECTIONS = 1, READ_LISTS = 2 }
 @Component
 export struct LibraryPage {
   @ObjectLink state: AppState;
+  @StorageProp('glassNavigation') glass: boolean = false;
   @StorageLink('browseListMode') listMode: boolean = false;
   private loadGeneration: number = 0;
   @State series: KomgaSeries[] = [];
@@ -319,7 +320,7 @@ export struct LibraryPage {
       }
     }
     .height(48)
-    .constraintSize({ maxWidth: this.compact ? 180 : 280 })
+    .constraintSize({ maxWidth: this.compact ? 136 : 280 })
     .padding({ left: 24, right: 14 })
     .backgroundColor(Color.Transparent)
     .border({ width: 1, color: $r('app.color.outline') })
@@ -693,7 +694,8 @@ export struct LibraryPage {
             .border({ width: 1, color: $r('app.color.outline') })
             .borderRadius(14)
             .onChange((value: string) => this.draftQuery = value)
-          this.labeledFilterSelect($r('app.string.sort_order'), this.seriesSortOptions(),
+          if (this.glass && this.areaWidth <= 500) this.pageLimit()
+        this.labeledFilterSelect($r('app.string.sort_order'), this.seriesSortOptions(),
             safeSeriesSortIndex(this.draftSeriesSort),
             (index: number) => this.draftSeriesSort = SERIES_SORT_VALUES[index])
           this.readStatusFilterGroup()
@@ -799,40 +801,7 @@ export struct LibraryPage {
   }
 
   @Builder
-  private libraryHeader() {
-    Column() {
-      this.libraryToolbar()
-      if (this.selectedSection === LibrarySection.SERIES && !this.supportingPane) {
-        Row() {
-          this.libraryScopeButton()
-          Blank()
-          this.viewToggle()
-        }.width('100%')
-      }
-      if (this.selectedSection === LibrarySection.SERIES && this.selectedSeriesIds.length === 0) {
-        this.seriesToolbar()
-      }
-    }.id('library_header').width('100%').alignItems(HorizontalAlign.Start)
-  }
-
-  @Builder
-  private viewToggle() {
-    Button(this.listMode ? $r('app.string.browse_grid') : $r('app.string.browse_list'))
-      .height(48).id('library_view_toggle').backgroundColor(KomeliaColors.surfaceHigh())
-      .fontColor($r('app.color.primary')).onClick(() => { this.listMode = !this.listMode; })
-  }
-
-  @Builder
-  private seriesToolbar() {
-    Row({ space: this.layout().controlSpacing }) {
-      Button(localizedString($r('app.string.series_count'), this.seriesTotalCount))
-        .id('library_series_count')
-        .height(48).padding({ left: 15, right: 15 }).fontSize(14)
-        .fontColor($r('app.color.on_surface_variant'))
-        .backgroundColor(Color.Transparent)
-        .border({ width: 1, color: $r('app.color.outline') })
-        .borderRadius(14)
-      Blank()
+  private filterButton() {
       Button() {
         Image($r('app.media.library_filter')).width(24).height(24)
           .fillColor(this.query.length > 0 || this.seriesSort !== SERIES_SORT_VALUES[0] ||
@@ -848,7 +817,10 @@ export struct LibraryPage {
         dragBar: true,
         showClose: false
       })
-      if (this.supportingPane) this.viewToggle()
+  }
+
+  @Builder
+  private pageLimit() {
       Select(this.pageSizeOptions())
         .id('library_page_size')
         .selected(safeLibraryPageSizeIndex(this.pageSize))
@@ -860,6 +832,89 @@ export struct LibraryPage {
           this.seriesPage = 0;
           this.load();
         })
+  }
+
+  @Builder
+  private compactToolbar() {
+    Row({ space: 4 }) {
+      Button(localizedString($r('app.string.library')) + ' ⌄').fontSize(20).fontWeight(FontWeight.Bold).fontColor($r('app.color.on_surface'))
+        .height(48).padding(0).backgroundColor(Color.Transparent)
+        .bindMenu([
+          { value: localizedString($r('app.string.collections')), action: () => {
+            this.selectedSection = LibrarySection.COLLECTIONS; this.seriesPage = 0; this.load();
+          } },
+          { value: localizedString($r('app.string.read_lists')), action: () => {
+            this.selectedSection = LibrarySection.READ_LISTS; this.seriesPage = 0; this.load();
+          } }
+        ])
+      Blank()
+      if (!this.supportingPane) this.libraryScopeButton()
+      Button() {
+        Image($r('app.media.nav_search')).width(20).height(20).fillColor($r('app.color.on_surface'))
+      }.width(44).height(48).backgroundColor(Color.Transparent)
+        .accessibilityText($r('app.string.search')).onClick(() => this.openFilters())
+      this.filterButton()
+    }.height(64).width('100%')
+    Row({ space: 4 }) {
+      Button(librarySeriesFilterCount(this.seriesFilter) > 0 ? $r('app.string.filters') : $r('app.string.browse_all_status'))
+        .height(48).fontSize(13).padding(0).backgroundColor(Color.Transparent)
+        .fontColor($r('app.color.on_surface')).onClick(() => this.openFilters())
+      Select(this.seriesSortOptions()).selected(safeSeriesSortIndex(this.seriesSort))
+        .value(this.seriesSortOptions()[safeSeriesSortIndex(this.seriesSort)].value)
+        .font({ size: 13 }).layoutWeight(1).backgroundColor(Color.Transparent)
+        .onSelect((index: number) => {
+          this.seriesSort = SERIES_SORT_VALUES[index]; this.seriesPage = 0; this.load();
+        })
+      Button(localizedString($r('app.string.series_count'), this.seriesTotalCount))
+        .height(48).id('library_series_count').padding(0).fontSize(12).fontColor($r('app.color.on_surface_variant'))
+        .backgroundColor(Color.Transparent).onClick(() => this.openFilters())
+      this.viewToggle()
+      if (this.areaWidth > 500) this.pageLimit()
+    }.height(62).width('100%')
+  }
+
+  @Builder
+  private libraryHeader() {
+    Column() {
+      if (this.glass && this.selectedSection === LibrarySection.SERIES && this.selectedSeriesIds.length === 0) {
+        this.compactToolbar()
+      } else {
+      this.libraryToolbar()
+      if (this.selectedSection === LibrarySection.SERIES && !this.supportingPane) {
+        Row() {
+          this.libraryScopeButton()
+          Blank()
+          this.viewToggle()
+        }.width('100%')
+      }
+      if (this.selectedSection === LibrarySection.SERIES && this.selectedSeriesIds.length === 0) {
+        this.seriesToolbar()
+      }
+      }
+    }.id('library_header').width('100%').alignItems(HorizontalAlign.Start)
+  }
+
+  @Builder
+  private viewToggle() {
+    Button(this.listMode ? $r('app.string.browse_grid') : $r('app.string.browse_list'))
+      .height(48).padding({ left: 8, right: 8 }).id('library_view_toggle').backgroundColor(KomeliaColors.surfaceHigh())
+      .fontColor($r('app.color.primary')).onClick(() => { this.listMode = !this.listMode; })
+  }
+
+  @Builder
+  private seriesToolbar() {
+    Row({ space: this.layout().controlSpacing }) {
+      Button(localizedString($r('app.string.series_count'), this.seriesTotalCount))
+        .id('library_series_count')
+        .height(48).padding({ left: 15, right: 15 }).fontSize(14)
+        .fontColor($r('app.color.on_surface_variant'))
+        .backgroundColor(Color.Transparent)
+        .border({ width: 1, color: $r('app.color.outline') })
+        .borderRadius(14)
+      Blank()
+      this.filterButton()
+      if (this.supportingPane) this.viewToggle()
+      this.pageLimit()
     }.height(48).width('100%').alignItems(VerticalAlign.Center)
   }
 

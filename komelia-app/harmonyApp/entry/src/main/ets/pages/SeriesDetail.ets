@@ -1,3 +1,4 @@
+import { openReaderPage } from '../core/navigation/ReaderNavigation';
 import { KomeliaColors, KomeliaDetailCover, KomeliaDetailMetadata, KomeliaGrid, KomeliaLayout,
   WindowClass } from '../core/design/KomeliaDesign';
 import { AppNavigationFrame } from '../components/AppNavigationFrame';
@@ -28,6 +29,8 @@ interface SeriesParams {
 @Entry
 @Component
 struct SeriesDetail {
+  @StorageProp('glassNavigation') glass: boolean = false;
+  @State expandedInfo: boolean = false;
   @State series: KomgaSeries | undefined = undefined;
   @State books: KomgaBook[] = [];
   @State isLoading: boolean = true;
@@ -46,10 +49,12 @@ struct SeriesDetail {
   private seriesId: string = '';
 
   private coverWidth(): number {
+    if (this.glass && this.windowClass === WindowClass.COMPACT) return 148;
     return KomeliaDetailCover.width(this.windowClass);
   }
 
   private coverHeight(): number {
+    if (this.glass && this.windowClass === WindowClass.COMPACT) return 210;
     return KomeliaDetailCover.height(this.windowClass);
   }
 
@@ -497,6 +502,62 @@ struct SeriesDetail {
   }
 
   @Builder
+  private extraMetadata() {
+    Column({ space: KomeliaLayout.spec(this.windowClass).itemSpacing }) {
+      this.metadataChipGroup($r('app.string.series_publisher'),
+        (this.series?.metadata?.publisher || '').length > 0 ? [this.series?.metadata?.publisher || ''] : [],
+        'publisher', (value: string) =>
+        this.openMetadataFilter(LibraryMetadataFilterKind.PUBLISHER, value))
+      this.metadataChipGroup($r('app.string.genres'), this.series?.metadata?.genres || [], 'genre',
+        (value: string) => this.openMetadataFilter(LibraryMetadataFilterKind.GENRE, value))
+      this.metadataChipGroup($r('app.string.tags'), this.combinedTags(), 'tag',
+        (value: string) => this.openMetadataFilter(LibraryMetadataFilterKind.TAG, value))
+      this.metadataChipGroup($r('app.string.writer'), this.authorNames('writer'), 'writer',
+        (value: string) => this.openMetadataFilter(LibraryMetadataFilterKind.AUTHOR, value, 'writer'))
+      this.metadataChipGroup($r('app.string.penciller'), this.authorNames('penciller'), 'penciller',
+        (value: string) => this.openMetadataFilter(LibraryMetadataFilterKind.AUTHOR, value, 'penciller'))
+    }.width('100%')  }
+
+  private startBook(): KomgaBook | undefined {
+    return this.books.find(item => item.readProgress && !item.readProgress.completed && !item.deleted) ??
+      this.books.find(item => !item.readProgress?.completed && !item.deleted) ?? this.books[0];
+  }
+
+  private readSeries(): void {
+    const target = this.startBook();
+    if (!target || target.deleted || target.remoteFileUnavailable) return;
+    openReaderPage(this.getUIContext(), target.media.mediaType.includes('epub'), {
+      bookId: target.id, initialPage: Math.max(0, (target.readProgress?.page || 1) - 1),
+      bookTitle: target.metadata.title || target.name, seriesTitle: target.seriesTitle
+    });
+  }
+
+  @Builder
+  private compactHero() {
+    Column({ space: 8 }) {
+      Text(this.series?.metadata.title || this.series?.name || '').fontSize(22).fontWeight(FontWeight.Bold)
+        .fontColor($r('app.color.on_surface')).maxLines(2)
+      if (this.authorNames('writer').length) {
+        Text(this.authorNames('writer').join('、')).fontSize(14).fontColor($r('app.color.on_surface_variant'))
+          .maxLines(2).onClick(() => this.openMetadataFilter(LibraryMetadataFilterKind.AUTHOR,
+            this.authorNames('writer')[0], 'writer'))
+      }
+      Text(localizedString($r('app.string.books_count'), this.books.length)).fontSize(14)
+        .fontColor($r('app.color.on_surface_variant'))
+      if (this.summary()) {
+        Text(this.summary()).fontSize(13).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
+          .fontColor($r('app.color.on_surface_variant'))
+      }
+      Blank()
+      Button(this.startBook()?.readProgress && !this.startBook()?.readProgress?.completed ?
+        $r('app.string.browse_resume') : $r('app.string.browse_start'))
+        .enabled(!!this.startBook() && !this.startBook()?.deleted && !this.startBook()?.remoteFileUnavailable)
+        .width('100%').height(48).borderRadius(10).backgroundColor($r('app.color.primary'))
+        .fontColor(KomeliaColors.surface()).onClick(() => this.readSeries())
+    }.height(this.coverHeight()).alignItems(HorizontalAlign.Start).layoutWeight(1)
+  }
+
+  @Builder
   private pageContent() {
     Column() {
       Row() {
@@ -507,7 +568,7 @@ struct SeriesDetail {
         .width(48).height(48).backgroundColor(Color.Transparent).onClick(() => { if (!this.onBackPress()) router.back(); })
         .id('series_detail_back')
         .accessibilityText($r('app.string.back'))
-        Text(this.series?.metadata?.title || this.series?.name || localizedString($r('app.string.series_detail')))
+        Text(this.glass ? localizedString($r('app.string.series')) : this.series?.metadata?.title || this.series?.name || localizedString($r('app.string.series_detail')))
           .fontSize(20).fontWeight(FontWeight.Bold).maxLines(2)
           .textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
           .id('series_detail_title')
@@ -532,7 +593,7 @@ struct SeriesDetail {
           }
         }
       }
-      .height(56).width('100%').padding({
+      .height(this.glass ? 64 : 56).width('100%').padding({
         left: KomeliaLayout.spec(this.windowClass).pageHorizontalPadding,
         right: KomeliaLayout.spec(this.windowClass).pageHorizontalPadding
       })
@@ -551,31 +612,17 @@ struct SeriesDetail {
                   AuthenticatedImage({ endpoint: `/api/v1/series/${this.seriesId}/thumbnail` })
                 }
                 .id('series_detail_cover')
-                .width(this.coverWidth()).height(this.coverHeight()).borderRadius(16).clip(true)
+                .width(this.coverWidth()).height(this.coverHeight()).borderRadius(this.glass ? 6 : 16).clip(true)
                 .border({ width: 1, color: $r('app.color.outline') })
 
-                this.heroDescription()
+                if (this.glass) this.compactHero()
+                else this.heroDescription()
               }
               .width('100%').alignItems(VerticalAlign.Top)
 
-              this.expandableSummary()
+              if (!this.glass) this.expandableSummary()
             }.width('100%')
-
-            Column({ space: KomeliaLayout.spec(this.windowClass).itemSpacing }) {
-              this.metadataChipGroup($r('app.string.series_publisher'),
-                (this.series?.metadata?.publisher || '').length > 0 ? [this.series?.metadata?.publisher || ''] : [],
-                'publisher', (value: string) =>
-                this.openMetadataFilter(LibraryMetadataFilterKind.PUBLISHER, value))
-              this.metadataChipGroup($r('app.string.genres'), this.series?.metadata?.genres || [], 'genre',
-                (value: string) => this.openMetadataFilter(LibraryMetadataFilterKind.GENRE, value))
-              this.metadataChipGroup($r('app.string.tags'), this.combinedTags(), 'tag',
-                (value: string) => this.openMetadataFilter(LibraryMetadataFilterKind.TAG, value))
-              this.metadataChipGroup($r('app.string.writer'), this.authorNames('writer'), 'writer',
-                (value: string) => this.openMetadataFilter(LibraryMetadataFilterKind.AUTHOR, value, 'writer'))
-              this.metadataChipGroup($r('app.string.penciller'), this.authorNames('penciller'), 'penciller',
-                (value: string) => this.openMetadataFilter(LibraryMetadataFilterKind.AUTHOR, value, 'penciller'))
-            }.width('100%')
-
+            if (!this.glass) this.extraMetadata()
             Row() {
               Column() { SectionTitle($r('app.string.books'), this.books.length) }.layoutWeight(1)
               Button(this.listMode ? $r('app.string.browse_grid') : $r('app.string.browse_list'))
@@ -587,7 +634,7 @@ struct SeriesDetail {
                   this.selecting = !this.selecting;
                   if (!this.selecting) this.selectedBookIds = [];
                 })
-            }.width('100%')
+            }.width('100%').margin({ top: this.glass ? 24 : 0, bottom: this.glass ? 12 : 0 })
             if (this.selecting) {
               Flex({ wrap: FlexWrap.Wrap }) {
                 Text(localizedString($r('app.string.selected_books_count'), this.selectedBookIds.length))
@@ -642,6 +689,17 @@ struct SeriesDetail {
               }, (book: KomgaBook) => book.id)
             }
             .columnsTemplate(this.listMode ? '1fr' : this.gridTemplate()).columnsGap(12).rowsGap(12).width('100%')
+            if (this.glass) {
+              Button(this.expandedInfo ? $r('app.string.collapse') : $r('app.string.browse_details'))
+                .id('series_information_toggle').margin({ top: 12 })
+                .width('100%').height(48).backgroundColor(Color.Transparent).fontColor($r('app.color.primary'))
+                .onClick(() => { this.expandedInfo = !this.expandedInfo; })
+              if (this.expandedInfo) {
+                Row() { this.heroDescription() }.width('100%')
+                this.expandableSummary()
+                this.extraMetadata()
+              }
+            }
             if (this.message.length > 0) {
               Text(this.message).fontSize(13).fontColor($r('app.color.on_surface_variant')).width('100%')
             }
@@ -677,7 +735,7 @@ struct SeriesDetail {
 
   build() {
     Stack({ alignContent: Alignment.TopStart }) {
-      AppNavigationFrame({ content: () => { this.pageContent(); } })
+      AppNavigationFrame({ detail: true, content: () => { this.pageContent(); } })
     }
     .width('100%')
     .height('100%')

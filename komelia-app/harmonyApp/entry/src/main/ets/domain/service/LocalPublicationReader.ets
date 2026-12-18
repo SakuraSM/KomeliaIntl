@@ -15,12 +15,12 @@ export class LocalPublicationReader {
     if (book === undefined) throw new Error('LOCAL_BOOK_MISSING');
     return this.thumbnail(book.id, width, height);
   }
-  async page(bookId: string, page: number, token?: ReaderRequestToken, editable: boolean = false): Promise<PixelMap> {
+  async page(bookId: string, page: number, token?: ReaderRequestToken, editable: boolean = false, maxSide: number = 2048): Promise<PixelMap> {
     const book = await localLibraryService.readableBook(bookId);
     token?.throwIfCancelled();
     if (!Number.isInteger(page) || page < 0 || page >= book.pageCount) throw new Error('LOCAL_PAGE_OUT_OF_RANGE');
     if (book.mediaType === 'application/pdf') return pdfPageRenderer.renderFile(localSourcePath(book.sourceUri), token, page);
-    return this.image(book, book.pageEntries[page] || '', editable, token);
+    return this.image(book, book.pageEntries[page] || '', editable, token, maxSide, maxSide);
   }
 
   async thumbnail(bookId: string, width: number, height: number): Promise<PixelMap> {
@@ -43,7 +43,7 @@ export class LocalPublicationReader {
       token?.throwIfCancelled();
       const info = await source.getImageInfo();
       const scale = Math.min(1, Math.max(targetWidth / Math.max(1, info.size.width),
-        targetHeight / Math.max(1, info.size.height)), 2048 / Math.max(info.size.width, info.size.height));
+        targetHeight / Math.max(1, info.size.height)), Math.min(2048, Math.max(targetWidth, targetHeight)) / Math.max(info.size.width, info.size.height));
       const pixels = await source.createPixelMap({ editable: editable, desiredPixelFormat: image.PixelMapFormat.RGBA_8888,
         desiredSize: { width: Math.max(1, Math.round(info.size.width * scale)),
           height: Math.max(1, Math.round(info.size.height * scale)) } });

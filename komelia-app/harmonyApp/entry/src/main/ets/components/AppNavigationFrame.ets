@@ -6,6 +6,8 @@ import { AppPrimaryNavigation } from './AppPrimaryNavigation';
 export struct AppNavigationFrame {
   beforeNavigate: (leave: () => void) => void = (leave: () => void) => { leave(); };
   @State state: AppState = AppState.getInstance();
+  @Prop detail: boolean = false;
+  @StorageProp('glassNavigation') glass: boolean = false;
   @State isWide: boolean = false;
   @BuilderParam content: () => void = this.emptyContent;
 
@@ -22,7 +24,9 @@ export struct AppNavigationFrame {
       } else {
         Column() {
           Column() { this.content() }.layoutWeight(1).width('100%')
-          AppPrimaryNavigation({ state: this.state, isWide: false, nested: true, beforeNavigate: this.beforeNavigate })
+          if (!this.detail || !this.glass) {
+            AppPrimaryNavigation({ state: this.state, isWide: false, nested: true, beforeNavigate: this.beforeNavigate })
+          }
         }.width('100%').height('100%').alignItems(HorizontalAlign.Start)
       }
     }

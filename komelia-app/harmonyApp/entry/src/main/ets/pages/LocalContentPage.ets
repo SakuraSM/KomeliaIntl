@@ -1,3 +1,6 @@
+import { TaskPhase } from '../core/model/UiState';
+import { downloadScheduler } from '../data/repository/DefaultRepositories';
+import { downloadRuntimeEvents, DownloadRuntimeEvent } from '../domain/service/DownloadRuntimeEvents';
 import { openReaderPage } from '../core/navigation/ReaderNavigation';
 import { router } from '@kit.ArkUI';
 import { AppState } from '../state/AppState';
@@ -19,6 +22,8 @@ export struct LocalContentPage {
   @State state: AppState = AppState.getInstance();
   @Prop @Watch('onContentChanged') seriesId: string = '';
   @State values: AvailableBook[] = [];
+  @StorageProp('glassNavigation') glass: boolean = false;
+  @State tools: boolean = false;
   @State query: string = '';
   @State source: AvailableBookSource = AvailableBookSource.ALL;
   @State sort: LocalBookSort = LocalBookSort.RECENTLY_ADDED;
@@ -30,8 +35,28 @@ export struct LocalContentPage {
   @StorageProp('localContentRevision') @Watch('onContentChanged') revision: number = 0;
   private generation: number = 0;
 
-  aboutToAppear(): void { this.restore().catch(() => { this.loading = false; }); }
-  aboutToDisappear(): void { this.generation++; }
+  @State taskCount: number = -1;
+  private readonly taskListener = (event: DownloadRuntimeEvent): void => {
+    if (event.removed || event.phase === TaskPhase.QUEUED) this.loadTaskCount();
+  };
+
+  private async loadTaskCount(): Promise<void> {
+    const key = AppState.getInstance().namespace;
+    if (!key) return;
+    try {
+      this.taskCount = (await downloadScheduler.jobs(namespaceOf(key))).length;
+    } catch (_) { this.taskCount = -1; }
+  }
+
+  aboutToAppear(): void {
+    downloadRuntimeEvents.subscribe(this.taskListener);
+    this.loadTaskCount();
+    this.restore().catch(() => { this.loading = false; });
+  }
+  aboutToDisappear(): void {
+    downloadRuntimeEvents.unsubscribe(this.taskListener);
+    this.generation++;
+  }
   private onContentChanged(): void { this.reload().catch(() => {}); }
 
   private async restore(): Promise<void> {
@@ -105,9 +130,36 @@ export struct LocalContentPage {
             .backgroundColor(Color.Transparent).accessibilityText($r('app.string.back')).onClick(() => router.back())
         }
         Text($r('app.string.local_content')).fontSize(22).fontWeight(FontWeight.Bold).layoutWeight(1)
+        if (this.glass) {
+          Button() {
+            Image($r('app.media.nav_search')).width(22).height(22).fillColor($r('app.color.on_surface'))
+          }.width(48).height(48).backgroundColor(Color.Transparent).accessibilityText($r('app.string.search'))
+            .onClick(() => {
+              this.tools = true;
+              setTimeout(() => this.getUIContext().getFocusController().requestFocus('local_search'), 60);
+            })
+          Button() {
+            Image($r('app.media.library_filter')).width(22).height(22).fillColor($r('app.color.on_surface'))
+          }.width(48).height(48).backgroundColor(Color.Transparent).accessibilityText($r('app.string.filters'))
+            .onClick(() => { this.tools = !this.tools; })
+        } else {
         Button($r('app.string.local_manage')).height(48).id('local_manage_libraries')
           .onClick(() => router.pushUrl({ url: 'pages/LocalLibraries' }))
-      }.width('100%').height(56)
+        }
+      }.width('100%').height(64)
+      if (this.glass && this.seriesId.length === 0) {
+        Row({ space: 14 }) {
+          Image($r('app.media.nav_library')).width(24).height(24).fillColor($r('app.color.primary'))
+          Column() {
+            Text($r('app.string.prefs_local')).fontWeight(FontWeight.Bold).fontSize(16)
+            Text($r('app.string.prefs_local_desc')).fontSize(12).fontColor($r('app.color.on_surface_variant'))
+          }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+          Image($r('app.media.settings_chevron')).width(18).height(18).fillColor($r('app.color.on_surface'))
+        }.width('100%').height(66).padding({ left: 12, right: 12 }).id('local_manage_libraries')
+          .border({ width: { bottom: 1 }, color: $r('app.color.outline') })
+          .onClick(() => router.pushUrl({ url: 'pages/LocalLibraries' }))
+      }
+      if (!this.glass || this.tools) {
       if (this.seriesId.length === 0) {
         Row({ space: 8 }) {
           Button($r('app.string.local_add_folder')).height(48).layoutWeight(1).id('local_add_folder')
@@ -151,19 +203,44 @@ export struct LocalContentPage {
         }
         Button($r('app.string.refresh')).height(48).enabled(!this.busy).id('local_refresh').onClick(() => this.refresh())
       }.width('100%')
+      } else {
+        Text($r('app.string.browse_offline')).fontWeight(FontWeight.Bold).fontSize(20).width('100%')
+          .fontColor($r('app.color.on_surface')).padding({ left: 8 })
+      }
       if (this.message.length > 0) Text(this.message).fontSize(13).fontColor($r('app.color.error')).width('100%')
       if (this.loading && this.values.length === 0) {
         LoadingState()
       } else if (this.result().content.length === 0) {
-        EmptyState($r('app.string.local_empty'))
+        if (this.glass && !this.tools && !this.seriesId) {
+          Column({ space: 10 }) {
+            Image($r('app.media.detail_download')).width(28).height(28).fillColor($r('app.color.primary'))
+            Text(this.query || this.source !== AvailableBookSource.ALL ? $r('app.string.no_match_results') :
+              $r('app.string.prefs_no_books')).fontSize(20).fontWeight(FontWeight.Bold)
+            Text($r('app.string.prefs_import')).fontSize(15).fontColor($r('app.color.on_surface_variant'))
+          }.width('100%').height(106).justifyContent(FlexAlign.Center)
+        } else {
+          EmptyState($r('app.string.local_empty'))
+        }
       } else {
         Grid() {
           ForEach(this.result().content, (value: AvailableBook) => {
-            GridItem() { BookCard({ book: value.book, supporting: true, onOpen: () => this.open(value) }) }
+            GridItem() { BookCard({ book: value.book, listMode: this.glass, supporting: true, onOpen: () => this.open(value) }) }
           }, (value: AvailableBook) => availableBookKey(value))
-        }.columnsTemplate(KomeliaGrid.template(KomeliaGrid.columnCount(this.areaWidth,
+        }.columnsTemplate(this.glass ? '1fr' : KomeliaGrid.template(KomeliaGrid.columnCount(this.areaWidth,
           KomeliaLayout.windowClass(this.areaWidth), KomeliaGrid.defaultCardWidth)))
           .columnsGap(12).rowsGap(12).layoutWeight(1).width('100%').id('local_book_grid')
+      }
+      if (this.glass && !this.tools && this.seriesId.length === 0 && !AppState.getInstance().isLocalMode) {
+        Row() {
+          Text($r('app.string.browse_tasks')).fontSize(17).fontWeight(FontWeight.Bold).layoutWeight(1)
+          Button($r('app.string.more')).height(48).backgroundColor(Color.Transparent).fontColor($r('app.color.primary'))
+            .onClick(() => router.pushUrl({ url: 'pages/OfflineDownloads', params: { downloads: true } }))
+        }.width('100%').padding({ left: 8 })
+      }
+      if (this.glass && !this.tools && this.seriesId.length === 0 && !AppState.getInstance().isLocalMode &&
+        this.taskCount === 0) {
+        Text($r('app.string.prefs_await')).fontSize(13).width('100%').padding({ left: 8 })
+          .fontColor($r('app.color.on_surface_variant'))
       }
       if (this.result().totalPages > 1) {
         Row({ space: 8 }) {

@@ -239,3 +239,9 @@ Download completion and file removal notify the active account through DownloadR
 Home opens the leading in-progress item through the same guarded reader route as detail pages. The group action expands the current feed, which retains the existing server result limit. Series and book searches keep separate paging and source coverage. The combined tab adds their category counts. The availability filter skips remote requests and keeps device imports and the active account's completed downloads.
 
 Library and collection series share a view preference during the app session. Online book details request the previous and next book independently. Missing neighbors do not block reading. Local and offline adjacency stays within the available library and series. Moving to another volume replaces the detail route. Read-list drag and arrow controls update the same draft order and retain the existing explicit save and conflict check.
+
+### HarmonyOS settings and reading
+
+Settings groups link to reader preferences, local folders, offline storage, accounts and management. Appearance changes update the window policy and the native navigation surface. Compact glass detail pages use Back to return to browsing. Offline storage separates downloaded books from decoded images. Clearing unused memory must retain images held by active readers. Admin changes fetch current roles and change only the administrator flag after confirmation.
+
+ImageReader uses PagePreview for cancellable slider previews. A preview must not advance reading progress. EPUB still requires Reader Kit. Android archive libraries (Commons Compress, XZ and junrar) use the JVM. Recognizing RAR or 7z names on HarmonyOS does not provide decoding. A native decoder would need license review, bounded output and memory, cancellation and safe entry paths before integration.

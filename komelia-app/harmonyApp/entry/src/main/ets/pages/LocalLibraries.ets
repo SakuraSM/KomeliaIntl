@@ -1,3 +1,4 @@
+import { localFilePlatform } from '../domain/service/LocalFilePlatform';
 import { router } from '@kit.ArkUI';
 import { AppNavigationFrame } from '../components/AppNavigationFrame';
 import { KomeliaColors } from '../core/design/KomeliaDesign';
@@ -23,6 +24,13 @@ struct LocalLibraries {
     finally { this.busy = false; }
   }
 
+  private importSource(folder: boolean): void {
+    this.perform(async () => {
+      const result = await localLibraryService.addSelected(folder);
+      if (result.failed > 0) this.message = localizedString($r('app.string.local_scan_partial'));
+    });
+  }
+
   private remove(library: LocalLibraryRecord): void {
     this.getUIContext().showAlertDialog({ title: $r('app.string.local_remove_library'),
       message: $r('app.string.local_remove_warning'), buttons: [
@@ -37,9 +45,22 @@ struct LocalLibraries {
       Row({ space: 8 }) {
         Button() { Image($r('app.media.navigation_back')).width(24).height(24) }.width(48).height(48)
           .backgroundColor(Color.Transparent).accessibilityText($r('app.string.back')).onClick(() => router.back())
-        Text($r('app.string.local_libraries')).fontSize(22).fontWeight(FontWeight.Bold).layoutWeight(1)
-      }.height(64).width('100%')
-      Text($r('app.string.local_sources_notice')).fontSize(13).width('100%')
+        Text($r('app.string.prefs_local')).fontSize(20).fontWeight(FontWeight.Bold).layoutWeight(1)
+      }.height(72).width('100%')
+      Text($r('app.string.prefs_folder')).fontSize(20).fontWeight(FontWeight.Bold).width('100%')
+        .fontColor($r('app.color.on_surface_variant'))
+      Flex({ wrap: FlexWrap.Wrap }) {
+        if (localFilePlatform.supportsFolders()) {
+          Button($r('app.string.prefs_new_folder')).width(128).height(42).fontSize(15).enabled(!this.busy)
+            .backgroundColor($r('app.color.primary')).fontColor(KomeliaColors.surface())
+            .onClick(() => this.importSource(true))
+        }
+        if (!localFilePlatform.supportsFolders()) {
+          Button($r('app.string.local_import_files')).height(44).enabled(!this.busy)
+            .backgroundColor($r('app.color.primary')).fontColor(KomeliaColors.surface()).onClick(() => this.importSource(false))
+        }
+      }.width('100%').padding(12).borderRadius(16).border({ width: 1, color: $r('app.color.outline') })
+      if (this.libraries.length > 0) Text($r('app.string.local_sources_notice')).fontSize(13).width('100%')
       if (this.message.length > 0) Text(this.message).fontColor($r('app.color.error')).width('100%')
       List({ space: 12 }) {
         ForEach(this.libraries, (library: LocalLibraryRecord) => {
@@ -73,7 +94,7 @@ struct LocalLibraries {
           }
         }, (library: LocalLibraryRecord) => library.id)
       }.layoutWeight(1).width('100%')
-    }.padding({ left: 12, right: 12, bottom: 12 }).width('100%').height('100%').align(Alignment.Top)
+    }.padding({ left: 20, right: 20, bottom: 12 }).width('100%').height('100%').align(Alignment.Top)
   }
 
   build() {

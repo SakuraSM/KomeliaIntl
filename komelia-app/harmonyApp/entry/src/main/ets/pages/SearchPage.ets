@@ -1,3 +1,4 @@
+import { openReaderPage } from '../core/navigation/ReaderNavigation';
 import { router } from '@kit.ArkUI';
 import { AuthenticatedImage } from '../components/AuthenticatedImage';
 import { EmptyState, ErrorState, LoadingState } from '../components/CommonUi';
@@ -19,6 +20,8 @@ const SEARCH_DEBOUNCE_MILLIS: number = 500;
 
 @Component
 export struct SearchPage {
+  @StorageProp('glassNavigation') glass: boolean = false;
+  @State expandedSearch: boolean = false;
   @State query: string = '';
   @State selectedType: number = 2;
   @State seriesCount: number = 0;
@@ -168,7 +171,11 @@ export struct SearchPage {
   @Builder
   private searchField() {
     Row() {
-      TextInput({ placeholder: $r('app.string.search_hint'), text: this.query })
+      if (this.glass && !this.expandedSearch && !this.query) {
+        Text($r('app.string.search')).fontWeight(FontWeight.Bold).fontSize(20).fontColor($r('app.color.on_surface'))
+          .padding({ left: 16 }).layoutWeight(1)
+      } else {
+      TextInput({ placeholder: $r('app.string.search_hint'), text: this.query }).id('search_input')
         .height(48)
         .layoutWeight(1)
         .fontSize(16)
@@ -177,6 +184,16 @@ export struct SearchPage {
         .enterKeyType(EnterKeyType.Search)
         .onChange((value: string) => this.scheduleSearch(value))
         .onSubmit(() => this.search())
+      }
+      Button() {
+        Image($r('app.media.nav_search')).width(22).height(22).fillColor($r('app.color.on_surface'))
+      }.width(48).height(48).backgroundColor(Color.Transparent).accessibilityText($r('app.string.search'))
+        .onClick(() => {
+          if (!this.expandedSearch && this.glass) {
+            this.expandedSearch = true;
+            setTimeout(() => this.getUIContext().getFocusController().requestFocus('search_input'), 50);
+          } else this.search();
+        })
       if (!AppState.getInstance().isLocalMode && AppState.getInstance().isOnline) {
         Button() {
           Image($r('app.media.library_filter')).width(22).height(22)
@@ -188,33 +205,21 @@ export struct SearchPage {
               action: () => { this.availableOnly = true; this.search(); } }
           ])
       }
-      Image($r('app.media.nav_search'))
-        .width(24)
-        .height(24)
-        .fillColor($r('app.color.on_surface_variant'))
-        .margin({ right: 16 })
-        .accessibilityText($r('app.string.search'))
-        .onClick(() => this.search())
-    }
-    .height(48)
-    .width('100%')
-    .backgroundColor(KomeliaColors.surfaceHigh())
-    .border({ width: 1, color: $r('app.color.outline') })
-    .borderRadius(22)
-    .margin({ top: 4 })
+    }.height(this.glass ? 64 : 48).width('100%')
+      .backgroundColor(this.glass ? Color.Transparent : KomeliaColors.surfaceHigh()).borderRadius(16)
   }
 
   @Builder
   private searchTypeSegment(text: Resource, index: number) {
     Button(localizedString(text) + ' ' + (index === 0 ? this.seriesCount :
       index === 1 ? this.bookCount : this.seriesCount + this.bookCount)).padding({ left: 2, right: 2 })
-      .height(48)
+      .height(34)
       .layoutWeight(1)
       .fontSize(14)
       .fontWeight(FontWeight.Medium)
-      .fontColor(this.selectedType === index ? $r('app.color.on_surface') :
+      .fontColor(this.selectedType === index ? Color.White :
         $r('app.color.on_surface_variant'))
-      .backgroundColor(this.selectedType === index ? $r('app.color.primary_container') :
+      .backgroundColor(this.selectedType === index ? $r('app.color.primary') :
         KomeliaColors.surfaceContainer())
       .borderRadius(12)
       .onClick(() => this.selectType(index))
@@ -228,10 +233,10 @@ export struct SearchPage {
         if (this.hasSeries()) this.searchTypeSegment($r('app.string.series'), 0)
         if (this.hasBooks()) this.searchTypeSegment($r('app.string.books'), 1)
       }
-      .height(54)
+      .height(48)
       .width(`calc(100% - ${searchTypeBarHorizontalInset(this.windowClass)}vp)`)
       .constraintSize({ maxWidth: this.layout().contentMaxWidth })
-      .padding(3)
+      .padding(5)
       .backgroundColor(KomeliaColors.surfaceContainer())
       .border({ width: 1, color: $r('app.color.outline') })
       .borderRadius(16)
@@ -294,6 +299,28 @@ export struct SearchPage {
 
   @Builder
   private seriesResult(item: KomgaSeries) {
+    if (this.glass) {
+      Row({ space: 18 }) {
+        AuthenticatedImage({ endpoint: `/api/v1/series/${item.id}/thumbnail` })
+          .width(78).height(110).borderRadius(4).clip(true)
+        Column({ space: 5 }) {
+          Text($r('app.string.card_series')).fontSize(13).fontColor($r('app.color.on_surface_variant'))
+          Text(item.metadata.title || item.name).fontSize(18).fontWeight(FontWeight.Bold)
+            .fontColor($r('app.color.on_surface')).maxLines(2)
+          Text((item.booksMetadata?.authors?.[0]?.name || item.metadata.publisher || item.name) + ' · ' + localizedString($r('app.string.card_books'), item.booksCount)).fontSize(13).fontColor($r('app.color.on_surface_variant')).maxLines(2)
+        }.layoutWeight(1).alignItems(HorizontalAlign.Start).alignSelf(ItemAlign.Start).padding({ top: 4 })
+        Button({ type: ButtonType.Circle }) {
+          Image($r('app.media.detail_more_vertical')).width(22).height(22).fillColor($r('app.color.on_surface'))
+        }.width(48).height(48).backgroundColor(Color.Transparent).accessibilityText($r('app.string.more'))
+          .bindMenu([
+            { value: localizedString($r('app.string.series_detail')), action: () =>
+              router.pushUrl({ url: seriesDetailPage(item.oneshot, item.id), params: { seriesId: item.id } }) },
+            { value: localizedString($r('app.string.search')), action: () => this.scheduleSearch(item.metadata.title || item.name) }
+          ])
+      }.width('100%').padding({ left: 10, right: 8, top: 8, bottom: 15 })
+        .border({ width: { bottom: 0.5 }, color: $r('app.color.outline') })
+        .onClick(() => router.pushUrl({ url: seriesDetailPage(item.oneshot, item.id), params: { seriesId: item.id } }))
+    } else {
     Row({ space: this.layout().itemSpacing }) {
       this.resultCover(`/api/v1/series/${item.id}/thumbnail`, item.booksUnreadCount, 200)
       Column({ space: 4 }) {
@@ -327,10 +354,42 @@ export struct SearchPage {
     .border({ width: 1, color: $r('app.color.outline') })
     .borderRadius(16)
     .onClick(() => router.pushUrl({ url: seriesDetailPage(item.oneshot, item.id), params: { seriesId: item.id } }))
+    }
   }
 
   @Builder
   private bookResult(item: KomgaBook) {
+    if (this.glass) {
+      Row({ space: 18 }) {
+        AuthenticatedImage({ endpoint: `/api/v1/books/${item.id}/thumbnail` })
+          .width(78).height(110).borderRadius(4).clip(true)
+        Column({ space: 6 }) {
+          Text($r('app.string.books')).fontSize(13).fontColor($r('app.color.on_surface_variant'))
+          Text(item.metadata.title || item.name).fontSize(18).fontWeight(FontWeight.Bold)
+            .fontColor($r('app.color.on_surface')).maxLines(2)
+          Text((item.metadata.authors?.[0]?.name || item.seriesTitle) + ' · ' +
+            (item.media.mediaType.includes('epub') ? 'EPUB' : item.media.mediaType.includes('pdf') ? 'PDF' :
+              localizedString($r('app.string.card_comics'))) + ' · ' +
+            localizedString($r('app.string.search_result_pages'), item.media.pagesCount)).fontSize(13).fontColor($r('app.color.on_surface_variant')).maxLines(2)
+          Text(item.readProgress ? (item.readProgress.completed ? $r('app.string.filter_read') :
+            $r('app.string.filter_in_progress')) : $r('app.string.unread')).fontSize(13).fontColor($r('app.color.on_surface_variant'))
+        }.layoutWeight(1).alignItems(HorizontalAlign.Start).alignSelf(ItemAlign.Start).padding({ top: 4 })
+        Button({ type: ButtonType.Circle }) {
+          Image($r('app.media.detail_more_vertical')).width(22).height(22).fillColor($r('app.color.on_surface'))
+        }.width(48).height(48).backgroundColor(Color.Transparent).accessibilityText($r('app.string.more'))
+          .bindMenu([
+            { value: localizedString($r('app.string.book_detail')), action: () =>
+              router.pushUrl({ url: bookDetailPage(item.oneshot, item.id), params: { bookId: item.id } }) },
+            { value: localizedString($r('app.string.read')), enabled: !item.deleted && !item.remoteFileUnavailable,
+              action: () => openReaderPage(this.getUIContext(), item.media.mediaType.toLowerCase().includes('epub'), {
+                bookId: item.id, bookTitle: item.metadata.title || item.name, seriesTitle: item.seriesTitle,
+                initialPage: Math.max(0, (item.readProgress?.page || 1) - 1)
+              }) }
+          ])
+      }.width('100%').padding({ left: 10, right: 8, top: 8, bottom: 15 })
+        .border({ width: { bottom: 0.5 }, color: $r('app.color.outline') })
+        .onClick(() => router.pushUrl({ url: bookDetailPage(item.oneshot, item.id), params: { bookId: item.id } }))
+    } else {
     Row({ space: this.layout().itemSpacing }) {
       this.resultCover(`/api/v1/books/${item.id}/thumbnail`, 0, 220)
       Column({ space: 4 }) {
@@ -368,6 +427,7 @@ export struct SearchPage {
     .border({ width: 1, color: $r('app.color.outline') })
     .borderRadius(16)
     .onClick(() => router.pushUrl({ url: bookDetailPage(item.oneshot, item.id), params: { bookId: item.id } }))
+    }
   }
 
   @Builder
@@ -386,7 +446,7 @@ export struct SearchPage {
 
   @Builder
   private resultsList() {
-    List({ space: this.layout().itemSpacing }) {
+    List({ space: this.glass ? 0 : this.layout().itemSpacing }) {
       if (this.selectedType !== 1 && this.hasSeries()) {
         ForEach(this.series, (item: KomgaSeries) => {
           ListItem() {

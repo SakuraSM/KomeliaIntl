@@ -110,6 +110,12 @@ export class RetainedAsyncLruCache<T> {
     return Math.max(0, Math.round(this.weighValue(value)));
   }
 
+  clearUnused(): void {
+    this.entries.forEach((entry: RetainedCacheEntry<T>, key: string) => {
+      if (entry.retainCount === 0) this.evict(key, entry);
+    });
+  }
+
   private evict(key: string, entry: RetainedCacheEntry<T>): void {
     this.entries.delete(key);
     this.retainedWeight = Math.max(0, this.retainedWeight - entry.weight);

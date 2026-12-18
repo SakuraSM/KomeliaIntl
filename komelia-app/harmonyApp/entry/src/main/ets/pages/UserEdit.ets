@@ -1,3 +1,4 @@
+import { withAdministrator } from '../model/UserPresentation';
 import { KomeliaColors } from '../core/design/KomeliaDesign';
 import { AppNavigationFrame } from '../components/AppNavigationFrame';
 import { router } from '@kit.ArkUI';
@@ -14,6 +15,7 @@ interface UserEditParams { userId: string; }
 struct UserEdit {
   @State user: KomgaUser | undefined = undefined;
   @State administrator: boolean = false;
+  @State saving: boolean = false;
   @State password: string = '';
   @State message: string = '';
   private userId: string = '';
@@ -31,20 +33,41 @@ struct UserEdit {
     } catch (error) { this.message = (error as Error).message; }
   }
 
+  private confirmRoles(): void {
+    this.getUIContext().showAlertDialog({
+      title: this.user?.email || '',
+      message: $r('app.string.prefs_role_confirm'),
+      buttons: [
+        { value: $r('app.string.cancel'), action: () => {} },
+        { value: $r('app.string.confirm'), action: () => { this.saveRoles(); } }
+      ]
+    });
+  }
+
   private async saveRoles(): Promise<void> {
+    if (this.saving || !this.user || this.user.roles.includes('ADMIN') === this.administrator) return;
+    this.saving = true;
     try {
-      await adminRepository.updateUserRoles(this.userId, this.administrator ? ['USER', 'ADMIN'] : ['USER']);
+      const latest = (await komgaClient.getUsers()).find(user => user.id === this.userId);
+      if (!latest) throw new Error(localizedString($r('app.string.load_failed_retry')));
+      const roles = withAdministrator(latest.roles, this.administrator);
+      await adminRepository.updateUserRoles(this.userId, roles);
+      this.user.roles = roles;
       this.message = localizedString($r('app.string.permissions_saved'));
     } catch (error) { this.message = (error as Error).message; }
+    finally { this.saving = false; }
   }
 
   private async savePassword(): Promise<void> {
+    if (!this.user || this.saving) return;
     if (this.password.length < 8) { this.message = localizedString($r('app.string.password_minimum')); return; }
+    this.saving = true;
     try {
       await adminRepository.updateUserPassword(this.userId, this.password);
       this.password = '';
       this.message = localizedString($r('app.string.password_updated'));
     } catch (error) { this.message = (error as Error).message; }
+    finally { this.saving = false; }
   }
 
   @Builder
@@ -67,14 +90,16 @@ struct UserEdit {
               .fontColor($r('app.color.on_surface_variant')).width('100%')
           }.layoutWeight(1)
           Toggle({ type: ToggleType.Switch, isOn: this.administrator })
-            .onChange((value: boolean) => this.administrator = value)
+            .enabled(!!this.user && !this.saving).selectedColor($r('app.color.primary')).onChange((value: boolean) => this.administrator = value)
         }.padding(16).width('100%').backgroundColor(KomeliaColors.surfaceHigh()).borderRadius(16)
-        Button($r('app.string.save_permissions')).height(44).width('100%').onClick(() => this.saveRoles())
+        Button($r('app.string.save_permissions')).height(44).width('100%')
+          .enabled(!!this.user && !this.saving && this.user?.roles.includes('ADMIN') !== this.administrator)
+          .onClick(() => this.confirmRoles())
         Text($r('app.string.reset_password')).fontSize(17).fontWeight(FontWeight.Bold)
           .fontColor($r('app.color.on_surface_variant')).width('100%')
         TextInput({ text: this.password, placeholder: $r('app.string.password_minimum') }).type(InputType.Password)
           .height(48).width('100%').onChange((value: string) => this.password = value)
-        Button($r('app.string.update_password')).height(44).width('100%').onClick(() => this.savePassword())
+        Button($r('app.string.update_password')).height(44).width('100%').enabled(!!this.user && !this.saving).onClick(() => this.savePassword())
         if (this.message.length > 0) {
           Text(this.message).fontSize(13).fontColor($r('app.color.on_surface_variant')).width('100%')
         }

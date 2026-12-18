@@ -372,7 +372,17 @@ struct KomfConfiguration {
                 if (this.scopeIndex > 0) {
                   Button($r('app.string.library_override_remove')).height(40)
                     .fontColor($r('app.color.error')).backgroundColor(KomeliaColors.surfaceContainer())
-                    .enabled(!this.saving).onClick(() => this.removeLibraryOverride())
+                    .enabled(!this.saving).onClick(() => {
+                      this.getUIContext().showAlertDialog({
+                        title: $r('app.string.library_override_remove'),
+                        message: $r('app.string.prefs_override'),
+                        buttons: [
+                          { value: $r('app.string.cancel'), action: () => {} },
+                          { value: $r('app.string.confirm'), fontColor: $r('app.color.error'),
+                            action: () => { if (!this.saving) this.removeLibraryOverride(); } }
+                        ]
+                      });
+                    })
                 }
               }.padding(16).width('100%').backgroundColor(KomeliaColors.surfaceHigh()).borderRadius(16)
                 .border({ width: 1, color: $r('app.color.outline') })

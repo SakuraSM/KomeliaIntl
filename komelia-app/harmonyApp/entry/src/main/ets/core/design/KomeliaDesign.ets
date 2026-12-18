@@ -72,9 +72,9 @@ export class KomeliaDetailMetadata {
 
 /** Compact settings controls measured against the Android Compose reference. */
 export class KomeliaSettingsField {
-  static readonly width: number = 250;
-  static readonly height: number = 62;
-  static readonly selectHeight: number = 32;
+  static readonly width: string = '54%';
+  static readonly height: number = 48;
+  static readonly selectHeight: number = 42;
 }
 
 /** Compact About-page geometry measured against the Android Compose reference. */
@@ -85,9 +85,9 @@ export class KomeliaAboutLayout {
 }
 
 export class KomeliaColors {
-  static readonly oledSurface: string = '#08080C';
-  static readonly oledSurfaceContainer: string = '#12111A';
-  static readonly oledSurfaceContainerHigh: string = '#191824';
+  static readonly oledSurface: string = '#000000';
+  static readonly oledSurfaceContainer: string = '#101D2B';
+  static readonly oledSurfaceContainerHigh: string = '#172638';
   static readonly oledSurfaceHigh: string = '#000000';
 
   private static isOled(oledMode?: boolean): boolean {

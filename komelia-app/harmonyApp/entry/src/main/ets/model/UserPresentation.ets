@@ -19,3 +19,8 @@ export function formatDateTime(value: string): string {
   return `${date.getFullYear()}-${twoDigits(date.getMonth() + 1)}-${twoDigits(date.getDate())} ` +
     `${twoDigits(date.getHours())}:${twoDigits(date.getMinutes())}`;
 }
+
+export function withAdministrator(roles: string[], enabled: boolean): string[] {
+  if (roles.includes('ADMIN') === enabled) return roles.slice();
+  return enabled ? roles.concat(['ADMIN']) : roles.filter(role => role !== 'ADMIN');
+}

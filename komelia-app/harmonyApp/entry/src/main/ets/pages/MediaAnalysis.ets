@@ -29,7 +29,7 @@ struct MediaAnalysisPage {
     this.errorMessage = '';
     try {
       const result = await komgaClient.getBooksByMediaStatus(['ERROR', 'UNSUPPORTED'], page, 20);
-      this.books = result.content;
+      this.books = result.content.filter(book => book.media.status === 'ERROR' || book.media.status === 'UNSUPPORTED');
       this.page = result.number;
       this.totalPages = result.totalPages;
     } catch (error) {
@@ -55,7 +55,7 @@ struct MediaAnalysisPage {
     if (comment === 'ERR_1006') return $r('app.string.media_error_1006');
     if (comment === 'ERR_1007') return $r('app.string.media_error_1007');
     if (comment === 'ERR_1008') return $r('app.string.media_error_1008');
-    return comment.length > 0 ? comment : $r('app.string.unknown_error');
+    return comment.trim().length > 0 ? comment : $r('app.string.prefs_no_reason');
   }
 
   @Builder
@@ -115,7 +115,7 @@ struct MediaAnalysisPage {
         LoadingState()
       } else if (this.errorMessage.length > 0) {
         ErrorState(this.errorMessage, () => this.load(this.page))
-      } else if (this.books.length === 0) {
+      } else if (this.books.length === 0 && this.totalPages <= 1) {
         EmptyState($r('app.string.media_analysis_empty'))
       } else {
         List({ space: 10 }) {

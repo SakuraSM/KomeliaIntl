@@ -64,6 +64,30 @@ class ReadingSessionTracker(
         incognito: Boolean = false,
         foreground: Boolean = true,
     ) = mutex.withLock {
+        if (
+            this.currentBookId == bookId &&
+            this.currentReaderKind == readerKind &&
+            this.incognito == incognito &&
+            _state.value != ReadingTrackerState.CLOSED
+        ) {
+            if (bookTitle.isNotBlank()) {
+                this.currentBookTitle = bookTitle
+            }
+            if (this.isForeground != foreground) {
+                this.isForeground = foreground
+                if (!this.incognito) {
+                    if (foreground && _state.value == ReadingTrackerState.PAUSED) {
+                        beginSegmentLocked(monotonicMs())
+                        _state.value = ReadingTrackerState.ACTIVE
+                    } else if (!foreground && _state.value == ReadingTrackerState.ACTIVE) {
+                        flushCurrentSegmentLocked(END_REASON_PAUSED, monotonicMs())
+                        _state.value = ReadingTrackerState.PAUSED
+                    }
+                }
+            }
+            return@withLock
+        }
+
         if (!this.incognito) {
             flushCurrentSegmentLocked(END_REASON_BOOK_SWITCH, monotonicMs())
         } else {
@@ -91,10 +115,19 @@ class ReadingSessionTracker(
     }
 
     suspend fun onUserActivity() = mutex.withLock {
-        if (_state.value == ReadingTrackerState.CLOSED || incognito || currentBookId == null) return@withLock
+        if (_state.value == ReadingTrackerState.CLOSED || incognito || currentBookId == null) {
+            return@withLock
+        }
         val nowMono = monotonicMs()
+        if (!isForeground) {
+            return@withLock
+        }
+        if (nowMono - lastActivityMonoMs >= idleTimeoutMs && segmentId != null) {
+            flushCurrentSegmentLocked(END_REASON_IDLE, nowMono)
+            _state.value = ReadingTrackerState.IDLE
+        }
         lastActivityMonoMs = nowMono
-        if (_state.value == ReadingTrackerState.IDLE && isForeground) {
+        if (_state.value == ReadingTrackerState.IDLE) {
             beginSegmentLocked(nowMono)
             _state.value = ReadingTrackerState.ACTIVE
         }
@@ -132,8 +165,7 @@ class ReadingSessionTracker(
         val nowMono = monotonicMs()
         val idleElapsed = nowMono - lastActivityMonoMs
         if (idleElapsed >= idleTimeoutMs) {
-            val cappedEndMono = minOf(nowMono, lastActivityMonoMs + idleTimeoutMs)
-            flushCurrentSegmentLocked(END_REASON_IDLE, cappedEndMono)
+            flushCurrentSegmentLocked(END_REASON_IDLE, nowMono)
             retryPendingLocked()
             _state.value = ReadingTrackerState.IDLE
             return@withLock
@@ -240,7 +272,10 @@ class ReadingSessionTracker(
             return
         }
 
-        val elapsedMs = (endMono - segmentStartMonoMs).coerceAtLeast(0L)
+        // Lifecycle callbacks may arrive before a delayed timer tick.
+        val idle = endMono - lastActivityMonoMs >= idleTimeoutMs
+        val effectiveEnd = if (idle) lastActivityMonoMs + idleTimeoutMs else endMono
+        val elapsedMs = (effectiveEnd - segmentStartMonoMs).coerceAtLeast(0L)
         if (elapsedMs >= minPersistElapsedMs || segmentPersisted) {
             val nowWall = wallClockMs()
             val record = ReadingSessionRecord(
@@ -254,7 +289,7 @@ class ReadingSessionTracker(
                 localDate = segmentLocalDate,
                 timezoneId = segmentTimezoneId,
                 offsetMinutes = segmentOffsetMinutes,
-                endReason = endReason,
+                endReason = if (idle) END_REASON_IDLE else endReason,
                 createdAt = segmentCreatedAt,
                 updatedAt = nowWall,
                 deletedAt = null,

@@ -7,6 +7,42 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ReadingSessionTrackerTest {
+    @Test
+    fun delayedTickCannotCountSuspendedTime() = runTest {
+        val repo = InMemoryReadingStatsRepository()
+        var mono = 0L
+        val tracker = ReadingSessionTracker(statsRepository = repo, monotonicMs = { mono })
+        tracker.startBook("a", "A")
+        mono = 900_000L
+        tracker.onUserActivity()
+        mono += 20_000L
+        tracker.onForegroundChanged(false)
+        tracker.onForegroundChanged(true)
+        mono += 900_000L
+        tracker.close()
+        assertEquals(listOf(20_000L, 300_000L, 300_000L), repo.getAllSessions().map { it.elapsedMs }.sorted())
+    }
+
+    @Test
+    fun startBookWithUpdatedTitleUpdatesSameSegmentWithoutSplitting() = runTest {
+        val repo = InMemoryReadingStatsRepository()
+        var mono = 0L
+        val tracker = ReadingSessionTracker(
+            statsRepository = repo,
+            monotonicMs = { mono },
+        )
+        tracker.startBook(bookId = "b1", bookTitle = "")
+        mono = 15_000L
+        tracker.startBook(bookId = "b1", bookTitle = "三体")
+        mono = 30_000L
+        tracker.close()
+
+        val sessions = repo.getAllSessions()
+        assertEquals(1, sessions.size)
+        assertEquals("三体", sessions.single().bookTitle)
+        assertEquals(30_000L, sessions.single().elapsedMs)
+    }
+
 
     @Test
     fun checkpointReusesSegmentIdIdleCapsAtFiveMinutesAndSwitchFlushes() = runTest {

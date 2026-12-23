@@ -1,6 +1,10 @@
 package snd.komelia.ui.settings.backup
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -79,6 +83,7 @@ class PersonalDataBackupScreenTest {
             ) {
                 KomeliaTheme(AppTheme.DARK) {
                     PersonalDataBackupContent(
+                        modifier = Modifier.verticalScroll(rememberScrollState()),
                         annotationRepository = annRepo,
                         bookmarkRepository = bmRepo,
                         statsRepository = statsRepo,
@@ -87,29 +92,36 @@ class PersonalDataBackupScreenTest {
                             true
                         },
                         onPickJson = { nextPick },
+                        onLegacyPreview = {
+                            ReaderDataBackupEnvelope(exportedAtUtcMs = 1, annotations = listOf(localNote.copy(id = "old")))
+                        },
                     )
                 }
             }
         }
 
+        compose.onNodeWithTag("backup-legacy-preview").performScrollTo().performClick()
+        compose.waitForIdle()
+        assertEquals(1, runBlocking { annRepo.getAll().size })
+
         // 1. Export writes valid JSON
-        compose.onNodeWithTag("backup-export-btn").performClick()
+        compose.onNodeWithTag("backup-export-btn").performScrollTo().performClick()
         compose.waitForIdle()
         assertTrue(savedJson?.contains("komelia-reading-data") == true)
         assertTrue(savedJson?.contains("本地批注") == true)
 
         // 2. Invalid JSON displays error banner and changes nothing
-        compose.onNodeWithTag("backup-select-import-btn").performClick()
+        compose.onNodeWithTag("backup-select-import-btn").performScrollTo().performClick()
         compose.waitForIdle()
-        compose.onNodeWithTag("backup-error-banner").assertIsDisplayed()
+        compose.onNodeWithTag("backup-error-banner").performScrollTo().assertIsDisplayed()
 
         // 3. Valid backup previews conflict (defaults to KEEP_LOCAL)
         nextPick = validConflictJson
-        compose.onNodeWithTag("backup-select-import-btn").performClick()
+        compose.onNodeWithTag("backup-select-import-btn").performScrollTo().performClick()
         compose.waitForIdle()
-        compose.onNodeWithTag("backup-conflict-ann-1").assertIsDisplayed()
+        compose.onNodeWithTag("backup-conflict-ann-1").performScrollTo().assertIsDisplayed()
 
-        compose.onNodeWithTag("backup-apply-import-btn").performClick()
+        compose.onNodeWithTag("backup-apply-import-btn").performScrollTo().performClick()
         compose.waitForIdle()
 
         val afterApply = runBlocking { annRepo.getAll() }

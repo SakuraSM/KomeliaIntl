@@ -203,7 +203,10 @@ abstract class AppModule {
             userApi = komgaApi.map { it.userApi }.stateIn(initScope),
             libraryApi = komgaApi.map { it.libraryApi }.stateIn(initScope),
             currentUserFlow = currentUserFlow,
-            serverUrl = currentServerUrl
+            serverUrl = currentServerUrl,
+            primaryServerUrl = primaryServerUrl,
+            offlineServer = { user -> offlineRepositories?.mediaServerRepository?.findByUserId(user.id)?.url.orEmpty() },
+            isOffline = { isOffline.value },
         )
 
 

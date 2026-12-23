@@ -1602,6 +1602,7 @@
     <string name="personal_data_export_success">个人阅读数据已导出</string>
     <string name="personal_data_export_failed">导出阅读数据失败</string>
     <string name="personal_data_import_section">从 JSON 备份恢复</string>
+    <string name="personal_data_legacy_preview">预览本机未归属的旧数据，确认后导入当前账号</string>
     <string name="personal_data_select_file">选择备份文件 (.json)</string>
     <string name="personal_data_import_invalid">备份文件无效：%1$s</string>
     <string name="personal_data_preview_title">导入预览</string>

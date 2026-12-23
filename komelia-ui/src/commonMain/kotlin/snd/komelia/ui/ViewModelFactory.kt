@@ -1,5 +1,14 @@
 package snd.komelia.ui
 
+import snd.komelia.reader.AccountReaderAnnotationRepository
+import snd.komelia.reader.AccountReaderBookmarkRepository
+import snd.komelia.reader.AccountReadingStatsRepository
+import snd.komelia.reader.InMemoryReaderAnnotationRepository
+import snd.komelia.reader.InMemoryReaderBookmarkRepository
+import snd.komelia.reader.InMemoryReadingStatsRepository
+import snd.komelia.reader.convertLegacyTtsuAnnotations
+import snd.komelia.reader.exportReaderDataBackup
+import snd.komelia.reader.unassignedRecords
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import cafe.adriel.voyager.navigator.Navigator
@@ -709,11 +718,41 @@ class ViewModelFactory(
     fun getBookReadingNavigationState(book: KomeliaBook, scope: kotlinx.coroutines.CoroutineScope) =
         snd.komelia.ui.book.BookReadingNavigationState(komgaApiFor(book).bookApi, book, scope)
 
-    fun getReaderAnnotationRepository() = appRepositories.readerAnnotationRepository
+    private var accountCache: Pair<String?, snd.komelia.AppRepositories>? = null
 
-    fun getReaderBookmarkRepository() = appRepositories.readerBookmarkRepository
+    private fun readerRepositories(): snd.komelia.AppRepositories {
+        val account = dependencies.komgaSharedState.readerAccount
+        accountCache?.let { if (it.first == account) return it.second }
+        val scoped = with(appRepositories) {
+            copy(
+                readerAnnotationRepository = account?.let { AccountReaderAnnotationRepository(readerAnnotationRepository, it) }
+                    ?: InMemoryReaderAnnotationRepository(),
+                readerBookmarkRepository = account?.let { AccountReaderBookmarkRepository(readerBookmarkRepository, it) }
+                    ?: InMemoryReaderBookmarkRepository(),
+                readingStatsRepository = account?.let { AccountReadingStatsRepository(readingStatsRepository, it) }
+                    ?: InMemoryReadingStatsRepository(),
+            )
+        }
+        accountCache = account to scoped
+        return scoped
+    }
 
-    fun getReadingStatsRepository() = appRepositories.readingStatsRepository
+    internal suspend fun unassignedReadingData() = with(appRepositories) {
+        val legacy = exportReaderDataBackup(
+            readerAnnotationRepository, readerBookmarkRepository, readingStatsRepository
+        ).unassignedRecords()
+        val existing = legacy.annotations.mapTo(mutableSetOf()) { it.id }
+        val ttu = epubReaderSettingsRepository.getTtsuReaderSettings().annotationsByBook.flatMap { (book, notes) ->
+            convertLegacyTtsuAnnotations(book, notes, existing)
+        }
+        legacy.copy(annotations = legacy.annotations + ttu.distinctBy { it.id })
+    }
+
+    fun getReaderAnnotationRepository() = readerRepositories().readerAnnotationRepository
+
+    fun getReaderBookmarkRepository() = readerRepositories().readerBookmarkRepository
+
+    fun getReadingStatsRepository() = readerRepositories().readingStatsRepository
 
     fun getBookApi(bookId: KomgaBookId) = komgaApiFor(bookId = bookId).bookApi
 
@@ -744,9 +783,9 @@ class ViewModelFactory(
             windowState = dependencies.windowState,
             platformType = platformType,
             bookSiblingsContext = bookSiblingsContext,
-            readerAnnotationRepository = appRepositories.readerAnnotationRepository,
-            readerBookmarkRepository = appRepositories.readerBookmarkRepository,
-            readingStatsRepository = appRepositories.readingStatsRepository,
+            readerAnnotationRepository = readerRepositories().readerAnnotationRepository,
+            readerBookmarkRepository = readerRepositories().readerBookmarkRepository,
+            readingStatsRepository = readerRepositories().readingStatsRepository,
             pageShareService = dependencies.pageShareService,
         )
     }

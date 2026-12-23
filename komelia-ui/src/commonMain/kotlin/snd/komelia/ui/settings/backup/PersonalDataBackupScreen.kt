@@ -87,6 +87,9 @@ import snd.komelia.reader.applyReaderDataBackup
 import snd.komelia.reader.encodeReaderDataBackup
 import snd.komelia.reader.exportReaderDataBackup
 import snd.komelia.reader.parseReaderDataBackup
+import snd.komelia.reader.ReaderDataBackupEnvelope
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.personal_data_legacy_preview
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.stats_edit_goal_title
 import snd.komelia.reader.previewReaderDataBackup
 import snd.komelia.ui.LocalViewModelFactory
 import snd.komelia.ui.settings.SettingsScreenContainer
@@ -105,6 +108,7 @@ class PersonalDataBackupScreen : Screen {
                 onSaveJson = { suggestedName, json ->
                     saveReaderBackupJsonFile(suggestedName, json)
                 },
+                onLegacyPreview = factory::unassignedReadingData,
                 onPickJson = {
                     readReaderBackupJsonFile()
                 },
@@ -126,6 +130,7 @@ internal fun PersonalDataBackupContent(
     statsRepository: ReadingStatsRepository,
     onSaveJson: suspend (suggestedFileName: String, jsonContent: String) -> Boolean,
     onPickJson: suspend () -> String?,
+    onLegacyPreview: (suspend () -> ReaderDataBackupEnvelope)? = null,
     onNotifySuccess: (String) -> Unit = {},
     onNotifyError: (String) -> Unit = {},
     modifier: Modifier = Modifier,
@@ -280,43 +285,49 @@ internal fun PersonalDataBackupContent(
                     text = stringResource(Res.string.personal_data_import_section),
                     style = MaterialTheme.typography.titleMedium,
                 )
+                fun previewImport(load: suspend () -> ReaderDataBackupEnvelope?) {
+                    scope.launch {
+                        busy = true
+                        errorMessage = null
+                        statusMessage = null
+                        try {
+                            preview = null
+                            choices.clear()
+                            val envelope = load() ?: return@launch
+                            val nextPreview = previewReaderDataBackup(
+                                envelope = envelope,
+                                annotationRepository = annotationRepository,
+                                bookmarkRepository = bookmarkRepository,
+                                statsRepository = statsRepository,
+                            )
+                            nextPreview.conflicts.forEach { item ->
+                                choices[item.key] = BackupConflictChoice.KEEP_LOCAL
+                            }
+                            preview = nextPreview
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            val msg = getString(Res.string.personal_data_import_invalid, e.message ?: "error")
+                            errorMessage = msg
+                            onNotifyError(msg)
+                        } finally {
+                            busy = false
+                        }
+                    }
+                }
+                if (onLegacyPreview != null) {
+                    OutlinedButton(
+                        enabled = !busy,
+                        modifier = Modifier.testTag("backup-legacy-preview"),
+                        onClick = { previewImport(onLegacyPreview) },
+                    ) {
+                        Text(stringResource(Res.string.personal_data_legacy_preview))
+                    }
+                }
                 OutlinedButton(
                     enabled = !busy,
                     onClick = {
-                        scope.launch {
-                            busy = true
-                            errorMessage = null
-                            statusMessage = null
-                            try {
-                                val raw = onPickJson() ?: return@launch
-                                val parsed = parseReaderDataBackup(raw)
-                                val envelope = parsed.getOrElse { err ->
-                                    val msg = getString(Res.string.personal_data_import_invalid, err.message ?: "error")
-                                    errorMessage = msg
-                                    onNotifyError(msg)
-                                    return@launch
-                                }
-                                val nextPreview = previewReaderDataBackup(
-                                    envelope = envelope,
-                                    annotationRepository = annotationRepository,
-                                    bookmarkRepository = bookmarkRepository,
-                                    statsRepository = statsRepository,
-                                )
-                                choices.clear()
-                                nextPreview.conflicts.forEach { item ->
-                                    choices[item.key] = BackupConflictChoice.KEEP_LOCAL
-                                }
-                                preview = nextPreview
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (e: Exception) {
-                                val msg = getString(Res.string.personal_data_import_invalid, e.message ?: "error")
-                                errorMessage = msg
-                                onNotifyError(msg)
-                            } finally {
-                                busy = false
-                            }
-                        }
+                        previewImport { onPickJson()?.let { parseReaderDataBackup(it).getOrThrow() } }
                     },
                     modifier = Modifier.testTag("backup-select-import-btn"),
                 ) {
@@ -468,8 +479,13 @@ private fun BackupConflictCard(
         modifier = Modifier.fillMaxWidth().testTag("backup-conflict-${conflict.key.id}"),
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            val title = if (conflict.key.type == BackupItemType.GOAL) {
+                stringResource(Res.string.stats_edit_goal_title)
+            } else {
+                conflict.bookTitle
+            }
             Text(
-                text = if (conflict.bookTitle.isNotBlank()) "${conflict.bookTitle} · ${conflict.summary}" else conflict.summary,
+                text = if (title.isNotBlank()) "$title · ${conflict.summary}" else conflict.summary,
                 style = MaterialTheme.typography.titleSmall,
             )
             if (conflict.isTombstoneConflict) {

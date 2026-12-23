@@ -160,6 +160,7 @@ Komga EPUB's `TocListItem` owns separate chapter and expansion buttons. Expansio
 ## Personal reading data, stats, and EPUB study features
 
 - Domain contracts and pure logic live under `komelia-domain/core/src/commonMain/kotlin/snd/komelia/reader/` (`ReaderAnnotation`, `ReaderAnnotationExport`, `ReaderBookmark`, `ReadingStats`, `ReadingStatsAggregator`, `ReadingSessionTracker`, and `ReaderDataBackup`).
+- `ReaderAccount.kt` scopes personal repositories by primary server and user. `ReaderAccountTest` checks portable backups and account collisions. The UI Wasm suite runs `ReaderStorageTest` against browser localStorage.
 - SQLite adds migrations V23 (`book_title`, `book_author`, `deleted_at`, `sync_version`), V24 (`READER_BOOKMARK`), and V25 (`READING_SESSION`, `READING_COMPLETION`, `READING_GOAL`), with matching browser storage repositories in `komelia-infra/database/wasm`.
 - `NotesHubScreen` (`komelia-ui/.../study/`) provides cross-book highlight/note search, filters, Markdown/Obsidian export, editing/deletion, and direct book jump from the Home shortcut card.
 - `PersonalDataBackupScreen` (`komelia-ui/.../settings/backup/`) handles JSON export and validated preview/conflict/tombstone-safe import from Settings without exporting credentials or local paths.

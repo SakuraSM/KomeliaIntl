@@ -42,6 +42,7 @@ import snd.komelia.reader.InMemoryReaderAnnotationRepository
 import snd.komelia.reader.InMemoryReaderBookmarkRepository
 import snd.komelia.reader.ReaderAnnotationRepository
 import snd.komelia.reader.ReaderBookmarkRepository
+import snd.komelia.reader.AccountReaderAnnotationRepository
 import snd.komelia.reader.convertLegacyTtsuAnnotations
 import snd.komelia.resolve
 import snd.komelia.settings.EpubReaderSettingsRepository
@@ -408,7 +409,7 @@ class TtsuReaderState(
         }
         val settings = epubSettingsRepository.getTtsuReaderSettings()
         backgroundColor.value = ttsuReaderBackground(settings)
-        return settings
+        return if (accountScoped || !markReadProgress) settings.copy(annotationsByBook = emptyMap()) else settings
     }
 
     internal suspend fun putReaderSettings(settings: TtsuReaderSettings) {
@@ -416,7 +417,7 @@ class TtsuReaderState(
             val stored = epubSettingsRepository.getTtsuReaderSettings()
             val currentBookId = bookId.value.value
             val sanitized = settings.copy(
-                annotationsByBook = if (markReadProgress && currentBookId.isNotBlank()) {
+                annotationsByBook = if (!accountScoped && markReadProgress && currentBookId.isNotBlank()) {
                     stored.annotationsByBook - currentBookId
                 } else {
                     stored.annotationsByBook
@@ -427,8 +428,10 @@ class TtsuReaderState(
         }
     }
 
+    private val accountScoped get() = annotationRepository is AccountReaderAnnotationRepository
+
     internal suspend fun migrateLegacyTtsuBookAnnotations(targetBookId: String) {
-        if (!markReadProgress || targetBookId.isBlank()) return
+        if (accountScoped || !markReadProgress || targetBookId.isBlank()) return
         legacySettingsMutex.withLock {
             val currentSettings = epubSettingsRepository.getTtsuReaderSettings()
             val hasEntry = targetBookId in currentSettings.annotationsByBook
@@ -452,10 +455,8 @@ class TtsuReaderState(
         val data = epubLoadTask.await()
         val initialChapter = consumeInitialChapter()
         val initialAnnotationId = consumeInitialAnnotationId()
-        val targetAnnotation = initialAnnotationId?.let { id ->
-            if (markReadProgress) {
-                migrateLegacyTtsuBookAnnotations(bookId.value.value)
-            }
+        val targetAnnotation = initialAnnotationId?.takeIf { markReadProgress }?.let { id ->
+            migrateLegacyTtsuBookAnnotations(bookId.value.value)
             annotationRepository.getByBook(bookId.value.value).firstOrNull { it.id == id }
         }
         val targetHref = targetAnnotation?.chapterHref?.ifBlank { null } ?: initialChapter

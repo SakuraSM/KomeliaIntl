@@ -103,7 +103,7 @@ class TtsuLegacyAnnotationMigrationTest {
         )
         val annotationRepo = InMemoryReaderAnnotationRepository()
 
-        fun newState(scope: CoroutineScope): TtsuReaderState = TtsuReaderState(
+        fun newState(scope: CoroutineScope, scoped: Boolean = false): TtsuReaderState = TtsuReaderState(
             bookId = KomgaBookId("book-1"),
             book = null,
             bookApi = proxy { name, _ -> error("Unexpected book operation $name") },
@@ -117,8 +117,17 @@ class TtsuLegacyAnnotationMigrationTest {
             platformType = PlatformType.MOBILE,
             coroutineScope = scope,
             bookSiblingsContext = BookSiblingsContext.Series,
-            annotationRepository = annotationRepo,
+            annotationRepository = if (scoped) snd.komelia.reader.AccountReaderAnnotationRepository(
+                annotationRepo, snd.komelia.reader.readerAccountPrefix("https://one.invalid", "u"),
+            ) else annotationRepo,
         )
+
+        val scoped = newState(backgroundScope, scoped = true)
+        val safeSettings = scoped.getReaderSettings()
+        assertEquals(emptyMap(), safeSettings.annotationsByBook)
+        scoped.putReaderSettings(safeSettings)
+        assertEquals(2, settingsRepo.getTtsuReaderSettings().annotationsByBook.size)
+        assertEquals(emptyList(), annotationRepo.getAll())
 
         fun newController(state: TtsuReaderState): EpubStudyController = EpubStudyController(
             bookIdProvider = { "book-1" },

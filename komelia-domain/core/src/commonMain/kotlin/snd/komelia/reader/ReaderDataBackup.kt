@@ -1,5 +1,6 @@
 package snd.komelia.reader
 
+import kotlinx.serialization.Required
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlin.time.Clock
@@ -17,8 +18,8 @@ private val backupJson = Json {
 
 @Serializable
 data class ReaderDataBackupEnvelope(
-    val format: String = BACKUP_FORMAT,
-    val schemaVersion: Int = BACKUP_SCHEMA_VERSION,
+    @Required val format: String = BACKUP_FORMAT,
+    @Required val schemaVersion: Int = BACKUP_SCHEMA_VERSION,
     val exportedAtUtcMs: Long,
     val deviceId: String = "",
     val annotations: List<ReaderAnnotation> = emptyList(),
@@ -131,7 +132,11 @@ suspend fun exportReaderDataBackup(
         statsRepository.getAllCompletions()
     }
 
-    val goal = if (includeStats) statsRepository.getGoal() else null
+    val goal = if (includeStats) {
+        statsRepository.getGoal().takeIf { it.updatedAt > 0L }
+    } else {
+        null
+    }
 
     return ReaderDataBackupEnvelope(
         format = BACKUP_FORMAT,
@@ -241,6 +246,7 @@ suspend fun previewReaderDataBackup(
     val localCompletions = statsRepository.getAllCompletionsIncludingDeleted().associateBy { it.id }
     val localGoal = statsRepository.getGoal()
 
+    val annotationsByCreation by lazy { localAnnotations.values.groupBy { it.createdAt } }
     val newAnnotations = mutableListOf<ReaderAnnotation>()
     var unchangedAnnotations = 0
     val conflicts = mutableListOf<BackupConflictItem>()
@@ -253,7 +259,12 @@ suspend fun previewReaderDataBackup(
         val local = localAnnotations[imported.id]
         if (local == null) {
             newAnnotations += imported
-        } else if (annotationsContentMatch(local, imported)) {
+        } else if (
+            annotationsContentMatch(local, imported) ||
+            // KEEP_BOTH changes the id but preserves the creation time and content.
+            (local.deletedAt == null && imported.deletedAt == null &&
+                annotationsByCreation[imported.createdAt].orEmpty().any { annotationsContentMatch(it, imported) })
+        ) {
             unchangedAnnotations += 1
         } else {
             val tombstoneConflict = (local.deletedAt != null) != (imported.deletedAt != null)
@@ -271,6 +282,7 @@ suspend fun previewReaderDataBackup(
         }
     }
 
+    val bookmarksByCreation by lazy { localBookmarks.values.groupBy { it.createdAt } }
     val newBookmarks = mutableListOf<ReaderBookmark>()
     var unchangedBookmarks = 0
     for (rawImported in envelope.bookmarks) {
@@ -280,7 +292,12 @@ suspend fun previewReaderDataBackup(
         val local = localBookmarks[imported.id]
         if (local == null) {
             newBookmarks += imported
-        } else if (bookmarksContentMatch(local, imported)) {
+        } else if (
+            bookmarksContentMatch(local, imported) ||
+            // KEEP_BOTH changes the id but preserves the creation time and content.
+            (local.deletedAt == null && imported.deletedAt == null &&
+                bookmarksByCreation[imported.createdAt].orEmpty().any { bookmarksContentMatch(it, imported) })
+        ) {
             unchangedBookmarks += 1
         } else {
             val tombstoneConflict = (local.deletedAt != null) != (imported.deletedAt != null)

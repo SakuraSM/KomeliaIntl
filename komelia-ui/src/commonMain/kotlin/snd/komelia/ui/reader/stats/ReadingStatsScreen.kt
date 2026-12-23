@@ -133,7 +133,7 @@ class ReadingStatsScreen : Screen {
     override fun Content() {
         val navigator = LocalNavigator.currentOrThrow
         val factory = LocalViewModelFactory.current
-        val statsRepo = remember(factory) { factory.getReadingStatsRepository() }
+        val statsRepo = factory.getReadingStatsRepository()
         val scope = rememberCoroutineScope()
 
         val sessions by remember(statsRepo) { statsRepo.observeSessions() }

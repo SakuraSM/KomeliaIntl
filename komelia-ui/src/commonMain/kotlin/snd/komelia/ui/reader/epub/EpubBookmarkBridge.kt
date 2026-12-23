@@ -56,6 +56,9 @@ internal class EpubBookmarkController(
         }
 
         val normalizedHref = normalizeAnnotationChapterHref(request.chapterHref)
+        if (normalizedHref.isBlank()) {
+            return EpubBookmarkToggleResponse("noop", bookmarks = effectiveRepository.getByBook(currentBookId))
+        }
         val clampedProgression = request.progression?.takeIf { it.isFinite() }?.coerceIn(0.0, 1.0)
         val sanitizedOffset = request.characterOffset.coerceAtLeast(0L)
         val currentBookmarks = effectiveRepository.getByBook(currentBookId)

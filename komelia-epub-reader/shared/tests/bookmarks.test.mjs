@@ -7,6 +7,7 @@ import {
   extractReadableExcerpt,
   findMatchingBookmark,
   matchesBookmarkLocation,
+  resolveBookmarkTargetCharacter,
 } from '../bookmarks.mjs';
 
 test('matchesBookmarkLocation supports normalized hrefs and multiple bookmarks per chapter', () => {
@@ -114,4 +115,12 @@ test('pull-down recognizer enforces safe zone, thresholds, axis lock, single fir
   recognizer.onMove({ x: 180, y: 120 });
   assert.equal(recognizer.onMove({ x: 180, y: 130, blocked: true }).active, false);
   assert.deepEqual(recognizer.onEnd(), { triggered: false });
+});
+
+test('missing Komga chapter never uses the default zero offset as a TTU position', () => {
+  const sections = [{reference: 'ch2.xhtml', startCharacter: 200, characters: 80}];
+  const bm = {engine: 'komga', chapterHref: 'ch1.xhtml', progression: 0.5, characterOffset: 0};
+  assert.equal(resolveBookmarkTargetCharacter(bm, sections, 280), null);
+  assert.equal(resolveBookmarkTargetCharacter({...bm, chapterHref: 'ch2.xhtml#anchor'}, sections, 280), 240);
+  assert.equal(resolveBookmarkTargetCharacter({...bm, engine: 'ttsu'}, sections, 280), 0);
 });

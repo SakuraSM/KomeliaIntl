@@ -49,15 +49,15 @@ class HomeScreen(private val libraryId: KomgaLibraryId? = null) : ReloadableScre
             }
         }
         val vm = rememberScreenModel(vmKey) { viewModelFactory.getHomeViewModel() }
-        val annotationRepo = remember(viewModelFactory) { viewModelFactory.getReaderAnnotationRepository() }
+        val annotationRepo = viewModelFactory.getReaderAnnotationRepository()
         val allAnnotations = remember(annotationRepo) { annotationRepo.observeAll() }
             .collectAsState(initial = emptyList()).value
-        val statsRepo = remember(viewModelFactory) { viewModelFactory.getReadingStatsRepository() }
+        val statsRepo = viewModelFactory.getReadingStatsRepository()
         val allSessions = remember(statsRepo) { statsRepo.observeSessions() }
             .collectAsState(initial = emptyList()).value
         val readingGoal = remember(statsRepo) { statsRepo.observeGoal() }
             .collectAsState(initial = ReadingGoalSettings()).value
-        val today = remember { Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date }
+        val today = remember(allSessions) { Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date }
         val todayReadingMinutes = remember(allSessions, today) {
             val todayMs = allSessions.sumOf { session ->
                 splitSessionByLocalDate(session).filter { it.first == today }.sumOf { it.second }

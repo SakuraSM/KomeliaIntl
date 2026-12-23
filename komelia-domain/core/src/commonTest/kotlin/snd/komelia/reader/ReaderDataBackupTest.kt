@@ -10,6 +10,8 @@ class ReaderDataBackupTest {
 
     @Test
     fun parseRejectsInvalidFormatSchemaGoalAndDuplicates() {
+        assertTrue(parseReaderDataBackup("""{"exportedAtUtcMs":1,"schemaVersion":1}""").isFailure)
+        assertTrue(parseReaderDataBackup("""{"exportedAtUtcMs":1,"format":"komelia-reading-data"}""").isFailure)
         assertTrue(parseReaderDataBackup("{not json").isFailure)
 
         val badFormat = encodeReaderDataBackup(
@@ -146,6 +148,11 @@ class ReaderDataBackupTest {
         assertEquals("旧设备笔记", activeAnnotations.first { it.id == "copy-1" }.noteText)
         assertEquals(45, statsRepo.getGoal().minutesPerDay)
 
+        // Re-import the original archive, including the conflict resolved with KEEP_BOTH.
+        val repeated = previewReaderDataBackup(parsed, annRepo, bmRepo, statsRepo)
+        assertEquals(listOf("ann-deleted"), repeated.conflicts.map { it.key.id })
+        assertEquals(0, repeated.totalNewCount)
+
         // Second import of identical clean state (using exported clean archive) must be strictly idempotent
         val cleanExport = exportReaderDataBackup(annRepo, bmRepo, statsRepo, deviceId = "self")
         val secondPreview = previewReaderDataBackup(cleanExport, annRepo, bmRepo, statsRepo)
@@ -161,6 +168,22 @@ class ReaderDataBackupTest {
         assertEquals(0, apply2.updated)
         assertEquals(0, apply2.keptBoth)
         assertFalse(apply2.goalUpdated)
+    }
+
+    @Test
+    fun exportOmitsUncustomizedDefaultGoalAndDoesNotConflictWithCustomizedTarget() = runTest {
+        val emptyAnn = InMemoryReaderAnnotationRepository()
+        val emptyBm = InMemoryReaderBookmarkRepository()
+        val freshStats = InMemoryReadingStatsRepository()
+        val exported = exportReaderDataBackup(emptyAnn, emptyBm, freshStats)
+        assertEquals(null, exported.goal)
+
+        val targetStats = InMemoryReadingStatsRepository(
+            initialGoals = listOf(ReadingGoalSettings(minutesPerDay = 60, updatedAt = 10L))
+        )
+        val preview = previewReaderDataBackup(exported, emptyAnn, emptyBm, targetStats)
+        assertTrue(preview.conflicts.isEmpty())
+        assertEquals(null, preview.goalAutoApply)
     }
 
     @Test

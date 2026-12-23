@@ -136,3 +136,26 @@ export function createPullDownBookmarkRecognizer(options = {}) {
     getState,
   };
 }
+
+export function resolveBookmarkTargetCharacter(bm, sections, bookCharCount) {
+  if (!sections?.length) return null;
+  if (bm.engine !== 'komga' && typeof bm.characterOffset === 'number' && bm.characterOffset > 0) {
+    return Math.min(Math.max(0, Math.round(bm.characterOffset)), bookCharCount || bm.characterOffset);
+  }
+  const targetHref = normalizeChapterHref(bm.chapterHref || '');
+  if (targetHref) {
+    const section = sections.find((entry) => normalizeChapterHref(entry.reference) === targetHref);
+    if (section) {
+      const prog = typeof bm.progression === 'number' && Number.isFinite(bm.progression)
+        ? Math.min(1, Math.max(0, bm.progression))
+        : 0;
+      const secStart = section.startCharacter ?? 0;
+      const secChars = section.characters ?? 0;
+      return Math.round(secStart + secChars * prog);
+    }
+  }
+  if (bm.engine !== 'komga' && bm.characterOffset === 0) {
+    return 0;
+  }
+  return null;
+}

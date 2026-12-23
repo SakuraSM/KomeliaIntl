@@ -19,6 +19,10 @@ class EpubBookmarkBridgeTest {
             bookmarkRepository = repo,
         )
 
+        val invalid = controller.toggleBookBookmark(EpubBookmarkToggleRequest(chapterHref = "#fragment"))
+        assertEquals("noop", invalid.action)
+        assertTrue(repo.getAllIncludingDeleted().isEmpty())
+
         val first = controller.toggleBookBookmark(
             EpubBookmarkToggleRequest(
                 chapterHref = "http://127.0.0.1:25600/api/v1/books/book-1/resource/OEBPS/ch1.xhtml#p1",

@@ -1600,6 +1600,7 @@
     <string name="personal_data_export_success">Personal reading data exported</string>
     <string name="personal_data_export_failed">Failed to export reading data</string>
     <string name="personal_data_import_section">Restore from JSON backup</string>
+    <string name="personal_data_legacy_preview">Preview unassigned data on this device for import into this account</string>
     <string name="personal_data_select_file">Select backup file (.json)</string>
     <string name="personal_data_import_invalid">Invalid backup file: %1$s</string>
     <string name="personal_data_preview_title">Import preview</string>

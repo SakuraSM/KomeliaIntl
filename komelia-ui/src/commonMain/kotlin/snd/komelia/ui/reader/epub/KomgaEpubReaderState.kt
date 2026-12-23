@@ -277,7 +277,7 @@ class KomgaEpubReaderState(
             val saved = bookApi.getReadiumProgression(bookId)
             val chapter = consumeInitialChapter()
             val annotationId = consumeInitialAnnotationId()
-            val targetAnnotation = annotationId?.let { id ->
+            val targetAnnotation = annotationId?.takeIf { markReadProgress }?.let { id ->
                 annotationRepository.getByBook(bookId.value).firstOrNull { it.id == id }
             }
             when {

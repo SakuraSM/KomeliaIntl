@@ -55,3 +55,9 @@ export function createPullDownBookmarkRecognizer(options?: {
   thresholdPx?: number;
   axisRatio?: number;
 }): PullDownBookmarkRecognizer;
+
+export function resolveBookmarkTargetCharacter(
+  bm: BookmarkLocationLike & {engine?: string},
+  sections: readonly {reference: string; startCharacter?: number; characters?: number}[] | null | undefined,
+  bookCharCount: number,
+): number | null;

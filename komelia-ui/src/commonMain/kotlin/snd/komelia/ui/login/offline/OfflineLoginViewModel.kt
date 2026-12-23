@@ -56,7 +56,7 @@ class OfflineLoginViewModel(
             val user = if (userId == OfflineUser.ROOT) OfflineUser.ROOT_USER else userRepository.get(userId)
             offlineSettingsRepository.putUserId(user.id)
             offlineSettingsRepository.putOfflineMode(true)
-            komgaAuthState.setStateValues(user.toKomgaUser(), offlineLibraryApi.getLibraries())
+            komgaAuthState.setOfflineState(user.toKomgaUser(), offlineLibraryApi.getLibraries())
             navigator.value?.replaceAll(MainScreen())
         }
     }

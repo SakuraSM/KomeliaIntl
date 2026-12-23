@@ -203,6 +203,8 @@ First-party dialogs, menus, sheets and tooltips use the same `HazeInput.Sources`
 
 ## Personal reading data, stats timer, and EPUB bookmarks
 
+Online login uses the resolved primary URL and user ID. Offline login looks up the saved media server for that user, with a local scope for serverless users. A reader keeps the same account for delayed writes. Storage prefixes stay internal to the repositories. The backup screen previews unassigned device records, including older TTU notes, and copies them only after confirmation. Originals remain on the device and may be previewed by other local users. Older builds lack this filtering, so avoid downgrading a shared installation.
+
 1. **Incognito isolation**: When `markReadProgress` is false, both Image and EPUB readers disable session timing, explicit completion writes, Readium/TTU progress writes, legacy annotation migrations, and persistent annotation/bookmark mutations (falling back to session-only in-memory repositories in `EpubStudyBridge` and `EpubBookmarkBridge`).
 2. **Reading session lifecycle**: `ReadingSessionTracker` counts foreground active intervals using a monotonic clock, pauses immediately on background/blur transitions, caps continuous idle intervals at 5 minutes, checkpoints every 30 seconds, flushes non-cancellably on dispose, and marks stale `active_checkpoint` segments `interrupted` at startup. Reaching the last page does not synthesize a completion; only explicit completion actions record `ReadingCompletionRecord`.
 3. **Personal JSON backup**: Import validates schema and size limits before previewing new, unchanged, tombstone, and concurrent conflicts without silently overwriting or resurrecting deleted items, keeping re-imports idempotent.

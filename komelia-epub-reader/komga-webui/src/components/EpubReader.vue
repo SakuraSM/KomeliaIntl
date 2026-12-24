@@ -37,6 +37,10 @@
           style="position: fixed; bottom: 0;z-index: 14"
           horizontal
           v-if="showToolbars"
+          @pointerdown.stop
+          @touchstart.stop
+          @touchend.stop
+          @click.stop
       >
         <v-btn data-komelia-reader-progress-detail icon :disabled="readerLoading || siblings?.previous.status === SiblingStatus.Loading"
                :aria-label="t('epubreader.previous_book')" @click="previousBook">
@@ -47,9 +51,10 @@
 
         <v-btn
             icon
-            :disabled="!historyCanGoBack"
-            :aria-label="t('epubreader.shortcuts.previous')"
-            @click="historyBack"
+            :disabled="bottomNavState.leftDisabled"
+            :aria-label="t(BOTTOM_NAV_ARIA_KEYS[bottomNavState.leftAction])"
+            :title="t(BOTTOM_NAV_ARIA_KEYS[bottomNavState.leftAction])"
+            @click="executeBottomNavAction(bottomNavState.leftAction)"
         >
           <v-icon :icon="mdiChevronLeft"/>
         </v-btn>
@@ -57,15 +62,24 @@
         <span v-if="verticalScroll" data-komelia-reader-progress-detail class="mx-2" style="font-size: 0.85em">
           {{ progressionTotalPercentage }}
         </span>
-        <span data-komelia-reader-progress-summary>
-          {{ progressionTitle || t('epubreader.current_chapter') }} · {{ progressionTotalPercentage }}
-        </span>
+        <button
+            type="button"
+            class="komelia-bottom-progress-btn"
+            :aria-label="t('epubreader.open_toc')"
+            :title="progressionTitle || t('epubreader.current_chapter')"
+            @click="openTocFromBottomBar"
+        >
+          <span data-komelia-reader-progress-summary>
+            {{ progressionTitle || t('epubreader.current_chapter') }} · {{ progressionTotalPercentage }}
+          </span>
+        </button>
 
         <v-btn
             icon
-            :disabled="!historyCanGoForward"
-            :aria-label="t('epubreader.shortcuts.next')"
-            @click="historyForward"
+            :disabled="bottomNavState.rightDisabled"
+            :aria-label="t(BOTTOM_NAV_ARIA_KEYS[bottomNavState.rightAction])"
+            :title="t(BOTTOM_NAV_ARIA_KEYS[bottomNavState.rightAction])"
+            @click="executeBottomNavAction(bottomNavState.rightAction)"
         >
           <v-icon :icon="mdiChevronRight"/>
         </v-btn>
@@ -592,16 +606,19 @@
         @update-typography="applyTypographyPatch"
     />
 
-    <v-snackbar
-        v-model="notification.enabled"
-        location="top"
-        :z-index="2600"
-        :timeout="notification.timeout"
-    >
-      <p class="text-body-1 text-center ma-0">
-        {{ notification.message }}
-      </p>
-    </v-snackbar>
+    <Teleport to="body">
+      <Transition name="komelia-komga-toast-fade">
+        <div
+            v-if="notification.enabled"
+            class="komelia-komga-toast"
+            :class="[`is-${noteCardTheme}`, {'has-toolbar': showToolbars}]"
+            role="status"
+            aria-live="polite"
+        >
+          {{ notification.message }}
+        </div>
+      </Transition>
+    </Teleport>
 
     <shortcut-help-dialog
         v-model="showHelp"
@@ -659,9 +676,14 @@ import {
   listenForIframeStudyEvents,
   renderIframeAnnotations,
   resolveIframeChapterHref,
+  scrollMarkIntoView,
   type IframeMarkClickInfo,
   type IframeSelectionInfo,
 } from '@/functions/iframeStudy'
+import {
+  resolveBottomNavigationState,
+  type BottomNavAction,
+} from '@/functions/bottomNavigation'
 import {
   extractPlainTextFromXhtml,
   searchChapterSources,
@@ -932,6 +954,78 @@ const noteCardTheme = computed<'light' | 'sepia' | 'dark'>(() =>
   appearance.value.includes('night') ? 'dark' : appearance.value.includes('sepia') ? 'sepia' : 'light',
 )
 
+interface D2ReaderNavigatorInternals {
+  updatePositionInfo?: (save?: boolean) => Promise<void> | void
+  checkResourcePosition?: () => void
+}
+
+const DEFAULT_NOTIFICATION_TIMEOUT_MS = 2200
+const BOTTOM_NAV_ARIA_KEYS: Record<BottomNavAction, string> = {
+  previous_chapter: 'epubreader.previous_chapter',
+  next_chapter: 'epubreader.next_chapter',
+  previous_page: 'epubreader.shortcuts.previous',
+  next_page: 'epubreader.shortcuts.next',
+}
+
+let notificationTimer: number | undefined
+let pendingFocusResnapRafId: number | undefined
+
+function cancelPendingFocusResnap(): void {
+  if (pendingFocusResnapRafId !== undefined) {
+    cancelAnimationFrame(pendingFocusResnapRafId)
+    pendingFocusResnapRafId = undefined
+  }
+}
+
+function syncD2ReaderPosition(): void {
+  const reader = d2Reader.value as unknown as {navigator?: D2ReaderNavigatorInternals} | undefined
+  const navigatorInternals = reader?.navigator
+  navigatorInternals?.checkResourcePosition?.()
+  void navigatorInternals?.updatePositionInfo?.(false)
+}
+
+function findFocusMarkElement(
+  doc: Document,
+  target: {annotationId?: string; isSearch?: boolean},
+): HTMLElement | null {
+  if (target.annotationId) {
+    const marks = doc.querySelectorAll<HTMLElement>('[data-reader-mark-id]')
+    for (const mark of Array.from(marks)) {
+      if (mark.dataset.readerMarkId === target.annotationId) {
+        return mark
+      }
+    }
+    return null
+  }
+  if (target.isSearch) {
+    return doc.querySelector<HTMLElement>('[data-komelia-search-mark]')
+  }
+  return null
+}
+
+function schedulePaginatedFocusResnap(target: {annotationId?: string; isSearch?: boolean}): void {
+  cancelPendingFocusResnap()
+  if (verticalScroll.value) {
+    return
+  }
+  pendingFocusResnapRafId = requestAnimationFrame(() => {
+    pendingFocusResnapRafId = undefined
+    if (verticalScroll.value) {
+      return
+    }
+    const doc = getReaderContentDocument()
+    if (!doc) {
+      return
+    }
+    const mark = findFocusMarkElement(doc, target)
+    if (!mark) {
+      return
+    }
+    scrollMarkIntoView(doc, mark, {isPaginated: true, isRtl: effectiveRtl.value})
+    syncD2ReaderPosition()
+  })
+}
+
 function applyIframeStudyState(): void {
   const doc = getReaderContentDocument()
   if (!doc) return
@@ -942,11 +1036,32 @@ function applyIframeStudyState(): void {
     currentLocationHref: currentLocation.value?.href,
     requestedChapterHref,
   })
-  const focused = renderIframeAnnotations(doc, bookAnnotations.value, href, activeSearchHighlight.value, pendingFocusAnnotationId)
+  const focusId = pendingFocusAnnotationId
+  const searchText = activeSearchHighlight.value
+  const focused = renderIframeAnnotations(
+    doc,
+    bookAnnotations.value,
+    href,
+    searchText,
+    focusId,
+    {
+      isPaginated: !verticalScroll.value,
+      isRtl: effectiveRtl.value,
+    },
+  )
   lastRenderedStudyDoc = doc
   lastRenderedStudyHref = href
   if (focused) {
     pendingFocusAnnotationId = undefined
+    syncD2ReaderPosition()
+    if (!verticalScroll.value && focusId) {
+      schedulePaginatedFocusResnap({annotationId: focusId})
+    }
+  } else if (searchText?.trim()) {
+    syncD2ReaderPosition()
+    if (!verticalScroll.value) {
+      schedulePaginatedFocusResnap({isSearch: true})
+    }
   }
 }
 
@@ -1389,13 +1504,29 @@ function attachIframePullListeners(): void {
   }
 }
 
+function resolveAnnotationProgression(locatorJson: string | null | undefined): number {
+  if (!locatorJson) {
+    return 0
+  }
+  try {
+    const parsed = JSON.parse(locatorJson) as {locations?: {progression?: unknown}}
+    const progression = parsed?.locations?.progression
+    if (typeof progression === 'number' && Number.isFinite(progression)) {
+      return Math.min(1, Math.max(0, progression))
+    }
+  } catch {
+    return 0
+  }
+  return 0
+}
+
 function goToAnnotation(annotation: KomgaReaderAnnotationDto): void {
   cancelPendingClick()
   setStudyNavigationCooldown()
   showToc.value = false
   showToolbars.value = false
   activeMarkPopover.value = null
-  activeSearchHighlight.value = annotation.quoteText
+  activeSearchHighlight.value = undefined
   pendingFocusAnnotationId = annotation.id
   const targetHref = resolveReaderResourceHref(annotation.chapterHref)
   if (!targetHref) return
@@ -1403,10 +1534,12 @@ function goToAnnotation(annotation: KomgaReaderAnnotationDto): void {
   requestedChapterHref = targetHref
   if (normalizeChapterHref(currentLocation.value?.href || '') === normalizeChapterHref(targetHref)) {
     applyIframeStudyState()
+    return
   }
+  const progression = resolveAnnotationProgression(annotation.locatorJson)
   void Promise.resolve(d2Reader.value.goTo({
     href: targetHref,
-    locations: {progression: 0} as Locations,
+    locations: {progression} as Locations,
   } as Locator)).catch(error => reportContentFailure(error, readerLoadGeneration))
 }
 
@@ -1694,13 +1827,12 @@ const tocs = reactive({
   pageList: undefined as unknown as TocEntry[],
 })
 const currentLocation: Ref<undefined | Locator> = ref(undefined)
-const historyCanGoBack = ref(false)
-
-const historyCanGoForward = ref(false)
+const currentResourceIndex = ref(0)
+const totalResourceCount = ref(0)
 const notification = reactive({
   enabled: false,
   message: '',
-  timeout: 4000,
+  timeout: DEFAULT_NOTIFICATION_TIMEOUT_MS,
 })
 const clickTimer: Ref<number | undefined> = ref(undefined)
 const swipeStart = reactive({
@@ -1723,6 +1855,81 @@ const CHAPTER_NAVIGATION_SETTLE_MS = 80
 const effectiveRtl = computed(() => {
   return effectiveDirection.value === 'rtl'
 })
+
+const bottomNavState = computed(() =>
+  resolveBottomNavigationState({
+    currentResource: currentResourceIndex.value,
+    totalResources: totalResourceCount.value,
+    isRtl: effectiveRtl.value,
+    isLoading: readerLoading.value,
+  }),
+)
+
+function syncResourceNavigationState(): void {
+  const idx = d2Reader.value?.currentResource
+  if (typeof idx === 'number' && Number.isFinite(idx)) {
+    currentResourceIndex.value = idx
+  }
+  const total = d2Reader.value?.totalResources
+  if (typeof total === 'number' && Number.isFinite(total)) {
+    totalResourceCount.value = total
+  }
+}
+
+function navigateChapterByDelta(delta: -1 | 1): void {
+  cancelPendingClick()
+  cancelPendingFocusResnap()
+  setStudyNavigationCooldown()
+  const targetIndex = currentResourceIndex.value + delta
+  if (targetIndex < 0 || targetIndex >= totalResourceCount.value) {
+    return
+  }
+  const readingOrder = Array.isArray(d2Reader.value?.readingOrder)
+    ? (d2Reader.value.readingOrder as Array<{Href?: string; href?: string}>)
+    : []
+  const targetItem = readingOrder[targetIndex]
+  const rawHref = targetItem?.Href || targetItem?.href
+  if (rawHref) {
+    const targetHref = resolveReaderResourceHref(rawHref)
+    if (targetHref) {
+      requestedChapterHref = targetHref
+      void Promise.resolve(
+        d2Reader.value.goTo({
+          href: targetHref,
+          locations: {progression: 0} as Locations,
+        } as Locator),
+      ).catch(error => reportContentFailure(error, readerLoadGeneration))
+      return
+    }
+  }
+  if (delta < 0) {
+    d2Reader.value.previousResource()
+  } else {
+    d2Reader.value.nextResource()
+  }
+}
+
+function executeBottomNavAction(action: BottomNavAction): void {
+  if (action === 'previous_chapter') {
+    navigateChapterByDelta(-1)
+    return
+  }
+  if (action === 'next_chapter') {
+    navigateChapterByDelta(1)
+    return
+  }
+  if (action === 'previous_page') {
+    void navigateBackward()
+    return
+  }
+  void navigateForward()
+}
+
+function openTocFromBottomBar(): void {
+  cancelPendingClick()
+  setStudyNavigationCooldown()
+  showToc.value = !showToc.value
+}
 
 const shortcutsD2Reader = {
   'CTRL+Space': {
@@ -2031,6 +2238,11 @@ onBeforeUnmount(() => {
   window.removeEventListener('resize', handleViewportResize)
   setStudyInteractionActive(false)
   cancelPendingClick()
+  cancelPendingFocusResnap()
+  if (notificationTimer !== undefined) {
+    window.clearTimeout(notificationTimer)
+    notificationTimer = undefined
+  }
   applyImeBottomInset(0)
   disposeReaderNavigation()
   d2Reader.value.stop?.()
@@ -2039,6 +2251,7 @@ onBeforeUnmount(() => {
 function disposeReaderNavigation(): void {
   commandLoopStopped = true
   cancelPendingClick()
+  cancelPendingFocusResnap()
   setStudyInteractionActive(false)
   if (deviceStatusTimer !== undefined) {
     window.clearInterval(deviceStatusTimer)
@@ -2386,6 +2599,7 @@ function singleClick(x: number, y: number) {
 }
 
 async function navigateForward(): Promise<void> {
+  cancelPendingFocusResnap()
   if (verticalScroll.value && d2Reader.value.atEnd) {
     d2Reader.value.nextResource()
     return
@@ -2398,6 +2612,7 @@ async function navigateForward(): Promise<void> {
 }
 
 async function navigateBackward(): Promise<void> {
+  cancelPendingFocusResnap()
   if (verticalScroll.value && d2Reader.value.atStart) {
     d2Reader.value.previousResource()
     return
@@ -2458,6 +2673,7 @@ async function setupState(currentBookId: string): Promise<void> {
   selectionToolbar.value = undefined
   activeMarkPopover.value = null
   cancelPendingClick()
+  cancelPendingFocusResnap()
   const loadGeneration = ++readerLoadGeneration
   readerLoading.value = true
   requestedChapterHref = undefined
@@ -2597,12 +2813,14 @@ async function loadPublication(currentBookId: string, loadGeneration: number) {
   tocs.toc = d2Reader.value.tableOfContents
   tocs.landmarks = d2Reader.value.landmarks
   tocs.pageList = d2Reader.value.pageList
+  syncResourceNavigationState()
   applyIframeStudyState()
 
 }
 
 function handleResourceReady(loadGeneration: number): void {
   if (loadGeneration !== readerLoadGeneration || failedLoadGeneration === loadGeneration) return
+  syncResourceNavigationState()
   attachIframeStudyListeners()
   attachIframePullListeners()
   attachFootnoteListeners()
@@ -2688,18 +2906,8 @@ function nextAnimationFrame(frameWindow: Window = window): Promise<void> {
   return new Promise(resolve => frameWindow.requestAnimationFrame(() => resolve()))
 }
 
-function historyBack() {
-  d2Reader.value.historyBack()
-}
-
-function historyForward() {
-  d2Reader.value.historyForward()
-}
-
 function updateCurrentLocation(location: Locator): Promise<Locator> {
-  // handle history
-  historyCanGoBack.value = (d2Reader.value.historyCurrentIndex ?? 0) > 0
-  historyCanGoForward.value = (d2Reader.value.historyCurrentIndex ?? 0) < (d2Reader.value.history?.length ?? 0) - 1
+  syncResourceNavigationState()
 
   markProgress(location)
   currentLocation.value = location
@@ -2894,10 +3102,18 @@ function changeFontSize(increase: boolean) {
   fontSize.value += increase ? 10 : -10
 }
 
-function sendNotification(message: string, timeout: number = 4000) {
+function sendNotification(message: string, timeout: number = DEFAULT_NOTIFICATION_TIMEOUT_MS) {
+  if (notificationTimer !== undefined) {
+    window.clearTimeout(notificationTimer)
+    notificationTimer = undefined
+  }
   notification.timeout = timeout
   notification.message = message
   notification.enabled = true
+  notificationTimer = window.setTimeout(() => {
+    notification.enabled = false
+    notificationTimer = undefined
+  }, timeout)
 }
 
 async function markProgress(location: Locator) {
@@ -3241,5 +3457,83 @@ async function markProgress(location: Locator) {
 }
 .komelia-pull-bookmark-pill.is-reduced-motion {
   transition: none;
+}
+.komelia-bottom-progress-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 40px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.komelia-bottom-progress-btn:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+</style>
+<style>
+.komelia-komga-toast {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  top: calc(var(--komelia-safe-top, env(safe-area-inset-top, 0px)) + 16px);
+  z-index: 2600;
+  max-width: min(320px, calc(100vw - 32px));
+  padding: 9px 18px;
+  border-radius: 999px;
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.35;
+  text-align: center;
+  pointer-events: none;
+  writing-mode: horizontal-tb;
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+.komelia-komga-toast.has-toolbar {
+  top: calc(var(--komelia-safe-top, env(safe-area-inset-top, 0px)) + 72px);
+}
+.komelia-komga-toast.is-light {
+  background: rgba(15, 23, 42, 0.88);
+  color: #f8fafc;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.22);
+}
+.komelia-komga-toast.is-sepia {
+  background: rgba(59, 47, 35, 0.90);
+  color: #fdf8ee;
+  border: 1px solid rgba(253, 248, 238, 0.16);
+  box-shadow: 0 10px 28px rgba(59, 47, 35, 0.22);
+}
+.komelia-komga-toast.is-dark {
+  background: rgba(30, 41, 59, 0.92);
+  color: #f1f5f9;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42);
+}
+.komelia-komga-toast-fade-enter-active,
+.komelia-komga-toast-fade-leave-active {
+  transition: opacity 180ms ease, transform 180ms ease;
+}
+.komelia-komga-toast-fade-enter-from,
+.komelia-komga-toast-fade-leave-to {
+  opacity: 0;
+  transform: translate(-50%, -6px);
+}
+@media (prefers-reduced-motion: reduce) {
+  .komelia-komga-toast-fade-enter-active,
+  .komelia-komga-toast-fade-leave-active {
+    transition: none;
+  }
+  .komelia-komga-toast-fade-enter-from,
+  .komelia-komga-toast-fade-leave-to {
+    transform: translateX(-50%);
+  }
 }
 </style>

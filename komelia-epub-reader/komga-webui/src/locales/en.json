@@ -739,6 +739,9 @@
     "sibling_error_previous": "Unable to load the previous book. Tap Previous book to retry.",
     "sibling_error_next": "Unable to load the next book. Tap Next book to retry.",
     "current_chapter": "Current chapter",
+    "previous_chapter": "Previous chapter",
+    "next_chapter": "Next chapter",
+    "open_toc": "Open table of contents",
     "loading_book": "Preparing your book…",
     "page_of": "Page {page} of {count}",
     "settings": {

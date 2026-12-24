@@ -25,6 +25,8 @@ type ModalTab = 'note' | 'card'
 
 const TAB_NOTE: ModalTab = 'note'
 const TAB_CARD: ModalTab = 'card'
+const DEFAULT_ANNOTATION_COLOR = '#facc15'
+const DEFAULT_CARD_ASPECT_HEIGHT = 460
 
 const CARD_THEME_KEYS: Record<QuoteCardTheme, string> = {
   light: 'epubreader.study.card_light',
@@ -70,10 +72,10 @@ const {t} = useI18n()
 
 const activeTab = ref<ModalTab>(TAB_NOTE)
 const draftNoteText = ref('')
-const draftColor = ref('#facc15')
+const draftColor = ref(DEFAULT_ANNOTATION_COLOR)
 const draftStyle = ref<AnnotationStyle>('highlight')
 const selectedCardTheme = ref<QuoteCardTheme>('light')
-const cardAspectHeight = ref(460)
+const cardAspectHeight = ref(DEFAULT_CARD_ASPECT_HEIGHT)
 
 const dialogRef = ref<HTMLElement | null>(null)
 const textareaRef = ref<HTMLTextAreaElement | null>(null)
@@ -110,7 +112,7 @@ watch(
     if (open && annotation) {
       previouslyFocusedElement = document.activeElement instanceof HTMLElement ? document.activeElement : null
       draftNoteText.value = annotation.noteText || ''
-      draftColor.value = annotation.color || '#facc15'
+      draftColor.value = annotation.color || DEFAULT_ANNOTATION_COLOR
       draftStyle.value = annotation.style || 'highlight'
       activeTab.value = initialShowCard ? TAB_CARD : TAB_NOTE
       selectedCardTheme.value = cardTheme
@@ -422,24 +424,26 @@ function handleDialogKeydown(event: KeyboardEvent): void {
             <button
               v-if="!isNew"
               type="button"
-              class="komelia-note-btn-danger"
+              class="komelia-note-icon-btn is-danger"
+              :aria-label="t('epubreader.study.delete')"
+              :title="t('epubreader.study.delete')"
               @click="handleDelete"
             >
               <svg viewBox="0 0 24 24" class="komelia-note-icon-svg-sm" aria-hidden="true">
                 <path :d="mdiDelete" fill="currentColor"/>
               </svg>
-              <span>{{ t('epubreader.study.delete') }}</span>
             </button>
             <button
               v-if="activeTab === TAB_NOTE"
               type="button"
-              class="komelia-note-btn-ghost"
+              class="komelia-note-icon-btn"
+              :aria-label="t('epubreader.study.share_image')"
+              :title="t('epubreader.study.share_image')"
               @click="handleShareClick"
             >
               <svg viewBox="0 0 24 24" class="komelia-note-icon-svg-sm" aria-hidden="true">
                 <path :d="mdiShareVariant" fill="currentColor"/>
               </svg>
-              <span>{{ t('epubreader.study.share_image') }}</span>
             </button>
           </div>
 

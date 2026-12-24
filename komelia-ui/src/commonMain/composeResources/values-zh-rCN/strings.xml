@@ -1569,6 +1569,8 @@
     <string name="home_notes_hub_title">笔记与书摘</string>
     <string name="home_notes_hub_summary_count">%1$d 条划线 · %2$d 条笔记</string>
     <string name="home_notes_hub_summary_empty">划线、批注与导出</string>
+    <string name="home_notes_hub_highlights_unit">条划线</string>
+    <string name="home_notes_hub_notes_count">%1$d 条笔记</string>
     <string name="notes_hub_title">笔记与书摘</string>
     <string name="notes_hub_search_hint">搜索划线原文、笔记或书名…</string>
     <string name="notes_hub_clear_search">清除搜索</string>
@@ -1624,6 +1626,12 @@
     <string name="home_reading_stats_summary_goal">今日 %1$d/%2$d 分钟</string>
     <string name="home_reading_stats_summary_plain">今日 %1$d 分钟</string>
     <string name="home_reading_stats_summary_empty">记录每日阅读时长</string>
+    <string name="home_reading_stats_minutes_unit">分钟</string>
+    <string name="home_reading_stats_hours_minutes">%1$d小时%2$d分</string>
+    <string name="home_reading_stats_goal_target">目标 %1$d 分钟</string>
+    <string name="home_reading_stats_goal_met">今日已达标</string>
+    <string name="home_reading_stats_goal_met_streak">已达标 · 连续 %1$d 天</string>
+    <string name="home_reading_stats_streak_days">连续阅读 %1$d 天</string>
     <string name="stats_screen_title">阅读统计</string>
     <string name="stats_today_heading">今日阅读</string>
     <string name="stats_goal_label">每日目标：%1$d 分钟</string>

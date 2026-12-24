@@ -1567,6 +1567,8 @@
     <string name="home_notes_hub_title">Notes &amp; Highlights</string>
     <string name="home_notes_hub_summary_count">%1$d highlights · %2$d notes</string>
     <string name="home_notes_hub_summary_empty">Highlights, notes &amp; exports</string>
+    <string name="home_notes_hub_highlights_unit">highlights</string>
+    <string name="home_notes_hub_notes_count">%1$d notes</string>
     <string name="notes_hub_title">Notes &amp; Highlights</string>
     <string name="notes_hub_search_hint">Search quotes, notes, books…</string>
     <string name="notes_hub_clear_search">Clear search</string>
@@ -1622,6 +1624,12 @@
     <string name="home_reading_stats_summary_goal">%1$d/%2$d min today</string>
     <string name="home_reading_stats_summary_plain">%1$d min today</string>
     <string name="home_reading_stats_summary_empty">Track daily reading</string>
+    <string name="home_reading_stats_minutes_unit">min</string>
+    <string name="home_reading_stats_hours_minutes">%1$dh %2$dm</string>
+    <string name="home_reading_stats_goal_target">Goal %1$d min</string>
+    <string name="home_reading_stats_goal_met">Daily goal met</string>
+    <string name="home_reading_stats_goal_met_streak">Goal met · %1$dd streak</string>
+    <string name="home_reading_stats_streak_days">%1$d-day streak</string>
     <string name="stats_screen_title">Reading stats</string>
     <string name="stats_today_heading">Today&apos;s reading</string>
     <string name="stats_goal_label">Daily goal: %1$d min</string>

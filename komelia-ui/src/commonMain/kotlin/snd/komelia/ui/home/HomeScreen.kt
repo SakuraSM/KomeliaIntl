@@ -11,7 +11,7 @@ import cafe.adriel.voyager.navigator.currentOrThrow
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import snd.komelia.reader.ReadingGoalSettings
-import snd.komelia.reader.splitSessionByLocalDate
+import snd.komelia.reader.aggregateReadingStats
 import snd.komelia.ui.LoadState
 import snd.komelia.ui.LocalAppNavigationController
 import snd.komelia.ui.library.LibraryScreen
@@ -58,12 +58,17 @@ class HomeScreen(private val libraryId: KomgaLibraryId? = null) : ReloadableScre
         val readingGoal = remember(statsRepo) { statsRepo.observeGoal() }
             .collectAsState(initial = ReadingGoalSettings()).value
         val today = remember(allSessions) { Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date }
-        val todayReadingMinutes = remember(allSessions, today) {
-            val todayMs = allSessions.sumOf { session ->
-                splitSessionByLocalDate(session).filter { it.first == today }.sumOf { it.second }
-            }
-            (todayMs / 60_000L).toInt()
+        val statsSummary = remember(allSessions, readingGoal, today) {
+            aggregateReadingStats(
+                sessions = allSessions,
+                completions = emptyList(),
+                goal = readingGoal,
+                today = today,
+            )
         }
+        val todayReadingMinutes = (statsSummary.todayElapsedMs / 60_000L).toInt()
+        val readingStreakDays = statsSummary.currentStreakDays
+        val latestAnnotation = remember(allAnnotations) { allAnnotations.maxByOrNull { it.updatedAt } }
         val navigator = LocalNavigator.currentOrThrow
         val reloadEvents = LocalReloadEvents.current
         val navigation = LocalAppNavigationController.current
@@ -110,9 +115,12 @@ class HomeScreen(private val libraryId: KomgaLibraryId? = null) : ReloadableScre
                         },
                         notesCount = allAnnotations.size,
                         annotatedNotesCount = allAnnotations.count { it.noteText.isNotBlank() },
+                        latestHighlightText = latestAnnotation?.quoteText,
+                        latestHighlightColor = latestAnnotation?.color,
                         onOpenNotesHub = { navigator push NotesHubScreen() },
                         todayReadingMinutes = todayReadingMinutes,
                         dailyGoalMinutes = readingGoal.minutesPerDay,
+                        readingStreakDays = readingStreakDays,
                         onOpenReadingStats = { navigator push ReadingStatsScreen() },
                     )
 

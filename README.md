@@ -13,9 +13,21 @@ Komga-backed features need a reachable Komga server and account. Android and des
 
 ### Reading interface
 
-Home puts the cover, reading progress, and Continue reading action together. Library and local pages provide persistent search and filters, and book details keep one primary reading action. Wide windows show a book list or grid beside the selected book and retain that selection when resized.
+Home puts the cover, reading progress, and Continue reading action together, with an equal-height Bento shortcut strip directly below Continue reading and Recently read for quick access to **Notes & highlights** (quote preview and counts) and **Reading stats** (daily goal ring and streak). Library and local pages provide persistent search and filters, and book details keep one primary reading action. Wide windows show a book list or grid beside the selected book and retain that selection when resized.
 
 The app supports Classic and Liquid Glass appearances, Light, Dark, and OLED themes, reduced transparency, reduced motion, and keyboard focus. Image, PDF, and EPUB reader controls share the app's appearance. TTU and Komga EPUB keep independent publication themes.
+
+### EPUB immersive reading, highlights & quote cards
+
+TTU and Komga EPUB share a redesigned editorial annotation modal with highlight color swatches, three mark styles (highlight, underline, and wavy), IME-safe sizing that avoids reader reflow, and a live quote-card preview (Light, Sepia, and Dark card themes) for saving or sharing images.
+
+Komga EPUB adds theme-aware frosted toast notifications, real bottom-bar chapter navigation arrows (with RTL direction awareness and single-chapter page fallback), a clickable progress pill to open the table of contents, and pagination-aligned highlight jumps.
+
+### Notes hub, reading stats & personal data backup
+
+- **Notes & highlights hub**: Browse annotations across books with search, book/color/style/notes-only filters, in-book jump back, inline editing, quote-card sharing, and Markdown or Obsidian export.
+- **Reading statistics**: Track active reading sessions with daily goals, streak status, day/week/month/year trend charts, an annual reading heatmap, top books, and finished books.
+- **Personal data backup**: Export and restore annotations, bookmarks, reading sessions, and goals as portable JSON with conflict-resolution preview. Backups exclude credentials, server tokens, and local file paths.
 
 ### Automatic remote and LAN switching
 
@@ -76,11 +88,17 @@ The [upstream Releases](https://github.com/Snd-R/Komelia/releases), [Google Play
 
 ## Interface preview
 
-These captures show the Simplified Chinese UI in the Android `v0.34.0` build, using synthetic books with original illustrated covers.
+These showcase captures render the current Simplified Chinese UI (`v0.35.0+` reading-experience update) with original illustrated covers and synthetic mock reading data (no private server or personal data).
 
-<img src="screenshots/app-overview-20261202.png" alt="Android v0.34.0 Home, Library, book details, and local downloads" width="100%">
+Home (with Notes & highlights and Reading stats shortcut cards below Continue reading / Recently read), Notes & highlights hub, Reading stats, and Personal data backup:
 
-Reader settings for TTU EPUB, comics/PDF, and Komga EPUB:
+<img src="screenshots/app-overview-20261225.png" alt="Komelia Intl Home, Notes & highlights hub, Reading stats, and Personal data backup with synthetic covers and mock data" width="100%">
+
+EPUB immersive reading with theme-aware toast and active bottom navigation, redesigned editorial note editor modal, and live quote-card export:
+
+<img src="screenshots/reader-study-20261225.png" alt="Komelia Intl EPUB immersive reading, redesigned highlights and notes modal, and quote card preview" width="100%">
+
+Earlier `v0.34.0` baseline captures — reader settings for TTU EPUB, comics/PDF, and Komga EPUB:
 
 <img src="screenshots/reader-overview-20261202.png" alt="TTU EPUB, comics and PDF, and Komga EPUB reader settings in Android v0.34.0" width="100%">
 

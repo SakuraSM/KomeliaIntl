@@ -13,16 +13,27 @@ class KomgaAuthenticationState(
     private val userApi: StateFlow<KomgaUserApi>,
     private val libraryApi: StateFlow<KomgaLibraryApi>,
     private val currentUserFlow: MutableStateFlow<KomgaUser?>,
-    val serverUrl: StateFlow<String>
+    val serverUrl: StateFlow<String>,
+    private val primaryServerUrl: StateFlow<String> = serverUrl,
+    private val offlineServer: suspend (KomgaUser) -> String = { "" },
+    private val isOffline: () -> Boolean = { false },
 ) {
     private val _libraries = MutableStateFlow<List<KomgaLibrary>>(emptyList())
     private val _authenticationState = MutableStateFlow<DataState>(DataState.AuthenticationRequired)
+
+    var readerAccount: String? = null
+        private set
 
     val authenticatedUser = currentUserFlow.asStateFlow()
     val authenticationState = _authenticationState.asStateFlow()
     val libraries = _libraries.asStateFlow()
 
-    fun setStateValues(user: KomgaUser, libraries: List<KomgaLibrary>) {
+    suspend fun setOfflineState(user: KomgaUser, libraries: List<KomgaLibrary>) {
+        setStateValues(user, libraries, offlineServer(user))
+    }
+
+    fun setStateValues(user: KomgaUser, libraries: List<KomgaLibrary>, primaryUrl: String) {
+        readerAccount = snd.komelia.reader.readerAccountPrefix(primaryUrl, user.id.value)
         currentUserFlow.value = user
         _libraries.value = libraries
         _authenticationState.value = DataState.Loaded
@@ -33,6 +44,7 @@ class KomgaAuthenticationState(
     }
 
     fun reset() {
+        readerAccount = null
         currentUserFlow.value = null
         _libraries.value = emptyList()
         _authenticationState.value = DataState.AuthenticationRequired
@@ -43,7 +55,8 @@ class KomgaAuthenticationState(
             withTimeout(3000) {
                 val user = userApi.value.getMe()
                 val libraries = libraryApi.value.getLibraries()
-                setStateValues(user, libraries)
+                if (isOffline()) setOfflineState(user, libraries)
+                else setStateValues(user, libraries, primaryServerUrl.value)
             }
         }
     }

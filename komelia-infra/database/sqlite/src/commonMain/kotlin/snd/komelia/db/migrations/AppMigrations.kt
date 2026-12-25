@@ -29,6 +29,9 @@ class AppMigrations : MigrationResourcesProvider() {
         "V20__reader_mode_hints.sql",
         "V21__reader_immersion_settings.sql",
         "V22__reader_annotations.sql",
+        "V23__reader_annotations_hub_metadata.sql",
+        "V24__reader_bookmarks.sql",
+        "V25__reading_stats.sql",
     )
 
     override suspend fun getMigration(name: String): ByteArray? {

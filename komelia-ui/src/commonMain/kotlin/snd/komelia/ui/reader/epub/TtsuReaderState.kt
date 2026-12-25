@@ -39,7 +39,10 @@ import snd.komelia.fonts.getSystemFontNames
 import snd.komelia.komga.api.KomgaBookApi
 import snd.komelia.komga.api.model.KomeliaBook
 import snd.komelia.reader.InMemoryReaderAnnotationRepository
+import snd.komelia.reader.InMemoryReaderBookmarkRepository
 import snd.komelia.reader.ReaderAnnotationRepository
+import snd.komelia.reader.ReaderBookmarkRepository
+import snd.komelia.reader.AccountReaderAnnotationRepository
 import snd.komelia.reader.convertLegacyTtsuAnnotations
 import snd.komelia.resolve
 import snd.komelia.settings.EpubReaderSettingsRepository
@@ -102,6 +105,7 @@ class TtsuReaderState(
     },
     private val applyImmersionPatch: suspend (EpubImmersionPatch) -> EpubImmersionState = { readImmersionState() },
     private val annotationRepository: ReaderAnnotationRepository = InMemoryReaderAnnotationRepository(),
+    private val bookmarkRepository: ReaderBookmarkRepository = InMemoryReaderBookmarkRepository(),
     private val readTypographyState: () -> EpubTypographyState = {
         EpubTypographyState(
             paragraphSpacingEm = displaySettings.value.clampedParagraphSpacingEm,
@@ -113,6 +117,8 @@ class TtsuReaderState(
     },
     private val applyTypographyPatch: suspend (EpubTypographyPatch) -> EpubTypographyState = { readTypographyState() },
     private val pageShareService: PageShareService? = null,
+    private val onUserActivity: () -> Unit = {},
+    private val onBookCompleted: suspend (bookId: String, bookTitle: String) -> Unit = { _, _ -> },
 ) : EpubReaderState {
     override val state = MutableStateFlow<LoadState<Unit>>(LoadState.Uninitialized)
     override val book = MutableStateFlow(book)
@@ -241,6 +247,7 @@ class TtsuReaderState(
     internal suspend fun markBookCompleted() {
         if (markReadProgress) {
             bookApi.markReadProgress(bookId.value, KomgaBookReadProgressUpdateRequest(completed = true))
+            onBookCompleted(bookId.value.value, book.value?.metadata?.title.orEmpty())
         }
     }
 
@@ -254,6 +261,7 @@ class TtsuReaderState(
             platformType = platformType,
             readState = readImmersionState,
             applyPatch = applyImmersionPatch,
+            onUserActivity = onUserActivity,
         )
         bindEpubStudyBridge(
             webview = webview,
@@ -266,6 +274,14 @@ class TtsuReaderState(
             migrateLegacyAnnotations = ::migrateLegacyTtsuBookAnnotations,
             pageShareService = pageShareService,
             consumeInitialAnnotationId = consumeFocusAnnotationId,
+            incognito = !markReadProgress,
+        )
+        bindEpubBookmarkBridge(
+            webview = webview,
+            bookIdProvider = { bookId.value.value },
+            bookTitleProvider = { book.value?.metadata?.title.orEmpty() },
+            bookmarkRepository = bookmarkRepository,
+            incognito = !markReadProgress,
         )
         webview.bind<Unit, String>("getCurrentBookId") { bookId.value.value }
         webview.bind<Unit, String?>("getLocale") { localeTag }
@@ -388,12 +404,12 @@ class TtsuReaderState(
 
     internal suspend fun getReaderSettings(): TtsuReaderSettings {
         val currentBookId = bookId.value.value
-        if (currentBookId.isNotBlank()) {
+        if (markReadProgress && currentBookId.isNotBlank()) {
             migrateLegacyTtsuBookAnnotations(currentBookId)
         }
         val settings = epubSettingsRepository.getTtsuReaderSettings()
         backgroundColor.value = ttsuReaderBackground(settings)
-        return settings
+        return if (accountScoped || !markReadProgress) settings.copy(annotationsByBook = emptyMap()) else settings
     }
 
     internal suspend fun putReaderSettings(settings: TtsuReaderSettings) {
@@ -401,7 +417,7 @@ class TtsuReaderState(
             val stored = epubSettingsRepository.getTtsuReaderSettings()
             val currentBookId = bookId.value.value
             val sanitized = settings.copy(
-                annotationsByBook = if (currentBookId.isNotBlank()) {
+                annotationsByBook = if (!accountScoped && markReadProgress && currentBookId.isNotBlank()) {
                     stored.annotationsByBook - currentBookId
                 } else {
                     stored.annotationsByBook
@@ -412,8 +428,10 @@ class TtsuReaderState(
         }
     }
 
+    private val accountScoped get() = annotationRepository is AccountReaderAnnotationRepository
+
     internal suspend fun migrateLegacyTtsuBookAnnotations(targetBookId: String) {
-        if (targetBookId.isBlank()) return
+        if (accountScoped || !markReadProgress || targetBookId.isBlank()) return
         legacySettingsMutex.withLock {
             val currentSettings = epubSettingsRepository.getTtsuReaderSettings()
             val hasEntry = targetBookId in currentSettings.annotationsByBook
@@ -437,7 +455,7 @@ class TtsuReaderState(
         val data = epubLoadTask.await()
         val initialChapter = consumeInitialChapter()
         val initialAnnotationId = consumeInitialAnnotationId()
-        val targetAnnotation = initialAnnotationId?.let { id ->
+        val targetAnnotation = initialAnnotationId?.takeIf { markReadProgress }?.let { id ->
             migrateLegacyTtsuBookAnnotations(bookId.value.value)
             annotationRepository.getByBook(bookId.value.value).firstOrNull { it.id == id }
         }

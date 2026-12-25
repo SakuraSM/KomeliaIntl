@@ -250,4 +250,54 @@ class EpubStudyBridgeTest {
         assertEquals("note-42", controller.consumeInitialAnnotationId())
         assertNull(controller.consumeInitialAnnotationId())
     }
+
+    @Test
+    fun incognitoStudyControllerNeverMutatesPersistentRepositoryOrRunsMigration() = runTest {
+        val persistentRepo = InMemoryReaderAnnotationRepository(
+            listOf(
+                ReaderAnnotation(
+                    id = "existing-1",
+                    bookId = "book-1",
+                    chapterHref = "ch1.xhtml",
+                    quoteText = "持久化划线",
+                    createdAt = 10L,
+                    updatedAt = 10L,
+                )
+            )
+        )
+        var migrationCalls = 0
+        val controller = EpubStudyController(
+            bookIdProvider = { "book-1" },
+            bookTitleProvider = { "雾港诗选" },
+            annotationRepository = persistentRepo,
+            windowState = RecordingClipboardWindowState(),
+            readTypographyState = {
+                EpubTypographyState(0.6f, false, 0f, EpubTextAlign.START, ChineseConversionMode.NONE)
+            },
+            applyTypographyPatch = {
+                EpubTypographyState(0.6f, false, 0f, EpubTextAlign.START, ChineseConversionMode.NONE)
+            },
+            migrateLegacyAnnotations = { migrationCalls += 1 },
+            incognito = true,
+        )
+
+        assertTrue(controller.getBookAnnotations().isEmpty())
+        assertEquals(0, migrationCalls)
+
+        val localAfterUpsert = controller.upsertBookAnnotation(
+            EpubAnnotationUpsertRequest(
+                id = "incognito-note",
+                chapterHref = "ch1.xhtml",
+                quoteText = "无痕临时划线",
+                noteText = "仅本次阅读",
+            )
+        )
+        assertEquals(listOf("incognito-note"), localAfterUpsert.map { it.id })
+        assertEquals(listOf("existing-1"), persistentRepo.getByBook("book-1").map { it.id })
+
+        val localAfterDelete = controller.deleteBookAnnotation(EpubAnnotationDeleteRequest(id = "incognito-note"))
+        assertTrue(localAfterDelete.isEmpty())
+        assertEquals(listOf("existing-1"), persistentRepo.getByBook("book-1").map { it.id })
+        assertEquals(0, migrationCalls)
+    }
 }

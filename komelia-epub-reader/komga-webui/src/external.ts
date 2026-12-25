@@ -50,6 +50,39 @@ export interface KomgaAnnotationsMarkdownExport {
     copiedToClipboard: boolean
 }
 
+export interface KomgaReaderBookmarkDto {
+    id: string
+    bookId: string
+    bookTitle?: string
+    chapterHref: string
+    chapterTitle: string
+    label: string
+    excerpt: string
+    progression?: number | null
+    characterOffset?: number
+    locatorJson?: string | null
+    engine?: string
+    createdAt: number
+    updatedAt: number
+}
+
+export interface KomgaBookmarkTogglePayload {
+    chapterHref: string
+    chapterTitle?: string
+    label?: string
+    excerpt?: string
+    progression?: number | null
+    characterOffset?: number
+    locatorJson?: string | null
+    engine?: string
+}
+
+export interface KomgaBookmarkToggleResponse {
+    action: 'added' | 'removed' | 'noop'
+    bookmark?: KomgaReaderBookmarkDto | null
+    bookmarks: KomgaReaderBookmarkDto[]
+}
+
 declare global {
     interface Window {
         resourceBaseUrl: string,
@@ -97,6 +130,7 @@ declare global {
         getReaderImmersionState?: () => Promise<CallbackResponse<EpubImmersionState>>
         updateReaderImmersionState?: (patch: EpubImmersionPatch) => Promise<CallbackResponse<EpubImmersionState>>
         getDeviceStatus?: () => Promise<CallbackResponse<EpubDeviceStatus>>
+        reportReaderActivity?: () => Promise<CallbackResponse<undefined>>
         getBookAnnotations?: () => Promise<CallbackResponse<KomgaReaderAnnotationDto[]>>
         consumeInitialAnnotationId?: () => Promise<CallbackResponse<string | null>>
         upsertBookAnnotation?: (annotation: KomgaAnnotationUpsertPayload) => Promise<CallbackResponse<KomgaReaderAnnotationDto[]>>
@@ -107,6 +141,9 @@ declare global {
         updateEpubTypographySettings?: (patch: EpubTypographyPatch) => Promise<CallbackResponse<EpubTypographyState>>
         shareReaderImage?: (request: {dataUrl: string, fileName?: string}) => Promise<CallbackResponse<boolean>>
         saveReaderImage?: (request: {dataUrl: string, fileName?: string}) => Promise<CallbackResponse<boolean>>
+        getBookBookmarks?: () => Promise<CallbackResponse<KomgaReaderBookmarkDto[]>>
+        toggleBookBookmark?: (payload: KomgaBookmarkTogglePayload) => Promise<CallbackResponse<KomgaBookmarkToggleResponse>>
+        deleteBookBookmark?: (request: {id: string}) => Promise<CallbackResponse<KomgaReaderBookmarkDto[]>>
     }
 }
 
@@ -147,6 +184,8 @@ export interface CallbackResponse<T> {
 }
 
 export default class ExternalFunctions {
+    private lastActivityReportMs = 0
+
     async getInitialBookId(): Promise<string> {
         return this.callbackResult(window.bookId())
     }
@@ -274,6 +313,29 @@ export default class ExternalFunctions {
             }
         }
         return this.callbackResult(window.getDeviceStatus())
+    }
+
+    reportReaderActivity(): void {
+        if (typeof window.reportReaderActivity !== 'function') return
+        const now = Date.now()
+        if (now - this.lastActivityReportMs < 5000) return
+        this.lastActivityReportMs = now
+        void window.reportReaderActivity().catch(() => undefined)
+    }
+
+    async getBookBookmarks(): Promise<KomgaReaderBookmarkDto[]> {
+        if (typeof window.getBookBookmarks !== 'function') return []
+        return this.callbackResult(window.getBookBookmarks()).then(list => list ?? [])
+    }
+
+    async toggleBookBookmark(payload: KomgaBookmarkTogglePayload): Promise<KomgaBookmarkToggleResponse | null> {
+        if (typeof window.toggleBookBookmark !== 'function') return null
+        return this.callbackResult(window.toggleBookBookmark(payload))
+    }
+
+    async deleteBookBookmark(id: string): Promise<KomgaReaderBookmarkDto[]> {
+        if (typeof window.deleteBookBookmark !== 'function') return []
+        return this.callbackResult(window.deleteBookBookmark({id})).then(list => list ?? [])
     }
 
     async getBookAnnotations(): Promise<KomgaReaderAnnotationDto[]> {

@@ -31,6 +31,8 @@ import snd.komelia.db.color.ExposedColorLevelsPresetRepository
 import snd.komelia.db.fonts.ExposedUserFontsRepository
 import snd.komelia.db.homescreen.ExposedHomeScreenFilterRepository
 import snd.komelia.db.reader.ExposedReaderAnnotationRepository
+import snd.komelia.db.reader.ExposedReaderBookmarkRepository
+import snd.komelia.db.reader.ExposedReadingStatsRepository
 import snd.komelia.db.offline.ExposedLogJournalRepository
 import snd.komelia.db.offline.ExposedMediaRepository
 import snd.komelia.db.offline.ExposedOfflineBookMetadataAggregationRepository
@@ -198,6 +200,8 @@ class DesktopAppModule(
                 )
             },
             readerAnnotationRepository = ExposedReaderAnnotationRepository(databases.app),
+            readerBookmarkRepository = ExposedReaderBookmarkRepository(databases.app),
+            readingStatsRepository = ExposedReadingStatsRepository(databases.app),
         )
     }
 

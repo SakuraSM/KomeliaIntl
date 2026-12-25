@@ -16,6 +16,46 @@ export interface IframeMarkClickInfo {
   rect: IframeSelectionInfo['rect']
 }
 
+export interface RenderIframeAnnotationsOptions {
+  isPaginated?: boolean
+  isRtl?: boolean
+}
+
+export function scrollMarkIntoView(
+  frameDoc: Document,
+  element: HTMLElement,
+  options: {isPaginated: boolean; isRtl?: boolean},
+): boolean {
+  if (!options.isPaginated) {
+    element.scrollIntoView?.({block: 'center', inline: 'nearest'})
+    return true
+  }
+
+  const scrollingElement = frameDoc.scrollingElement ?? frameDoc.body
+  const pageWidth = scrollingElement?.clientWidth ?? 0
+  if (!scrollingElement || pageWidth <= 0) {
+    return false
+  }
+
+  const firstRect = element.getClientRects?.()[0] ?? element.getBoundingClientRect?.()
+  if (!firstRect) {
+    return false
+  }
+
+  const anchorOffset = firstRect.left + Math.min(Math.max(firstRect.width, 0), 4) * 0.5
+  const contentX = scrollingElement.scrollLeft + anchorOffset
+  const totalPages = Math.max(1, Math.ceil(scrollingElement.scrollWidth / pageWidth))
+  const maxScroll = (totalPages - 1) * pageWidth
+  let snapped = Math.floor(contentX / pageWidth) * pageWidth
+  if (options.isRtl) {
+    snapped = Math.max(-maxScroll, Math.min(0, snapped))
+  } else {
+    snapped = Math.max(0, Math.min(maxScroll, snapped))
+  }
+  scrollingElement.scrollLeft = snapped === 0 ? 0 : snapped
+  return true
+}
+
 function mapIframeRectToViewport(
   rawRect: Pick<DOMRect, 'left' | 'top' | 'right' | 'bottom' | 'width' | 'height'>,
   iframeElement: HTMLIFrameElement,
@@ -160,6 +200,7 @@ export function renderIframeAnnotations(
   currentChapterHref: string,
   activeSearchText?: string,
   focusAnnotationId?: string,
+  options?: RenderIframeAnnotationsOptions,
 ): boolean {
   const body = frameDoc?.body
   if (!frameDoc || !body) return false
@@ -169,6 +210,10 @@ export function renderIframeAnnotations(
   const chapterMarks = annotations
     .filter(item => normalizeChapterHref(item.chapterHref) === targetHref)
     .sort((a, b) => (b.startCharacter ?? 0) - (a.startCharacter ?? 0))
+  const scrollOptions = {
+    isPaginated: Boolean(options?.isPaginated),
+    isRtl: Boolean(options?.isRtl),
+  }
 
   let focused = false
   for (const annotation of chapterMarks) {
@@ -207,7 +252,7 @@ export function renderIframeAnnotations(
         return mark
       })
       if (focusAnnotationId && annotation.id === focusAnnotationId && created.length > 0 && !activeSearchText?.trim()) {
-        created[0]?.scrollIntoView?.({block: 'center', inline: 'center'})
+        scrollMarkIntoView(frameDoc, created[0], scrollOptions)
         focused = true
       }
     } catch {
@@ -224,7 +269,9 @@ export function renderIframeAnnotations(
           mark.dataset.komeliaSearchMark = 'true'
           return mark
         })
-        created[0]?.scrollIntoView({block: 'center', inline: 'center'})
+        if (created[0]) {
+          scrollMarkIntoView(frameDoc, created[0], scrollOptions)
+        }
       }
     } catch {
       // Ignore non-extractable search span

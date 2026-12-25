@@ -7,9 +7,11 @@ import snd.komelia.db.KomeliaDatabase
 import snd.komelia.db.migrations.AppMigrations
 import snd.komelia.reader.ReaderAnnotation
 import snd.komelia.reader.ReaderAnnotationStyle
+import java.sql.DriverManager
 import kotlin.io.path.createTempDirectory
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class ReaderAnnotationRepositoryIntegrationTest {
@@ -22,8 +24,44 @@ class ReaderAnnotationRepositoryIntegrationTest {
             .javaMigrationClassProvider(AppMigrations()).target("21").load().migrate()
 
         val result = Flyway.configure().dataSource(url, null, null).resourceProvider(AppMigrations())
-            .javaMigrationClassProvider(AppMigrations()).load().migrate()
+            .javaMigrationClassProvider(AppMigrations()).target("22").load().migrate()
         assertEquals("22", result.targetSchemaVersion)
+    }
+
+    @Test
+    fun v25MigrationPreservesExistingV22AnnotationsAndSupportsGlobalQueries(): Unit = runBlocking {
+        val directory = createTempDirectory("komelia-annotation-v25").toString()
+        val url = "jdbc:sqlite:$directory/komelia.sqlite"
+        Flyway.configure().dataSource(url, null, null).resourceProvider(AppMigrations())
+            .javaMigrationClassProvider(AppMigrations()).target("22").load().migrate()
+
+        DriverManager.getConnection(url).use { conn ->
+            conn.createStatement().use { stmt ->
+                stmt.executeUpdate(
+                    """
+                    INSERT INTO ReaderAnnotation
+                    (id, book_id, chapter_href, chapter_title, quote_text, note_text, color, style, start_character, end_character, locator_json, created_at, updated_at)
+                    VALUES ('legacy-v22', 'book-old', 'OEBPS/ch1.xhtml', '序章', '旧版本划线', '旧版本笔记', '#facc15', 'highlight', 10, 15, NULL, 1000, 1000)
+                    """.trimIndent()
+                )
+            }
+        }
+
+        val result = Flyway.configure().dataSource(url, null, null).resourceProvider(AppMigrations())
+            .javaMigrationClassProvider(AppMigrations()).load().migrate()
+        assertEquals("25", result.targetSchemaVersion)
+
+        val repo = ExposedReaderAnnotationRepository(KomeliaDatabase(directory).app)
+        val all = repo.observeAll().first()
+        assertEquals(listOf("legacy-v22"), all.map { it.id })
+        assertEquals("旧版本划线", all.single().quoteText)
+        assertEquals(1L, all.single().syncVersion)
+
+        repo.delete("book-old", "legacy-v22")
+        assertTrue(repo.getAll().isEmpty())
+        val withDeleted = repo.getAllIncludingDeleted()
+        assertEquals(1, withDeleted.size)
+        assertNotNull(withDeleted.single().deletedAt)
     }
 
     @Test

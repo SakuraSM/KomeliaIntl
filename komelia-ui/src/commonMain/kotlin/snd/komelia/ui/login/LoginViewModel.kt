@@ -231,7 +231,9 @@ class LoginViewModel(
         currentCoroutineContext().ensureActive()
         if (isDisposed) return
         loginCoordinator.requireCurrentRoute(session)
-        komgaAuthState.setStateValues(session.user, session.libraries)
+        val route = session.route
+        if (route == null) komgaAuthState.setOfflineState(session.user, session.libraries)
+        else komgaAuthState.setStateValues(session.user, session.libraries, route.primaryUrl)
         mutableState.value = LoadState.Success(Unit)
     }
 

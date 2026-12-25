@@ -36,6 +36,39 @@ export interface AnnotationsMarkdownExportDto {
   copiedToClipboard: boolean;
 }
 
+export interface NativeReaderBookmarkDto {
+  id: string;
+  bookId: string;
+  bookTitle?: string;
+  chapterHref: string;
+  chapterTitle: string;
+  label: string;
+  excerpt: string;
+  progression?: number | null;
+  characterOffset?: number;
+  locatorJson?: string | null;
+  engine?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface NativeBookmarkTogglePayload {
+  chapterHref: string;
+  chapterTitle?: string;
+  label?: string;
+  excerpt?: string;
+  progression?: number | null;
+  characterOffset?: number;
+  locatorJson?: string | null;
+  engine?: string;
+}
+
+export interface NativeBookmarkToggleResponse {
+  action: 'added' | 'removed' | 'noop';
+  bookmark?: NativeReaderBookmarkDto | null;
+  bookmarks: NativeReaderBookmarkDto[];
+}
+
 export interface ExternalFunctionsWindow extends Window {
   getCurrentBookId(): Promise<CallbackResponse<string>>;
 
@@ -83,6 +116,8 @@ export interface ExternalFunctionsWindow extends Window {
 
   getDeviceStatus?(): Promise<CallbackResponse<EpubDeviceStatus>>
 
+  reportReaderActivity?(): Promise<CallbackResponse<undefined>>
+
   getBookAnnotations?(): Promise<CallbackResponse<NativeReaderAnnotationDto[]>>
 
   consumeInitialAnnotationId?(): Promise<CallbackResponse<string | null>>
@@ -102,6 +137,12 @@ export interface ExternalFunctionsWindow extends Window {
   shareReaderImage?(request: {dataUrl: string; fileName?: string}): Promise<CallbackResponse<boolean>>
 
   saveReaderImage?(request: {dataUrl: string; fileName?: string}): Promise<CallbackResponse<boolean>>
+
+  getBookBookmarks?(): Promise<CallbackResponse<NativeReaderBookmarkDto[]>>
+
+  toggleBookBookmark?(payload: NativeBookmarkTogglePayload): Promise<CallbackResponse<NativeBookmarkToggleResponse>>
+
+  deleteBookBookmark?(request: {id: string}): Promise<CallbackResponse<NativeReaderBookmarkDto[]>>
 }
 
 export interface EpubImmersionState {
@@ -136,6 +177,8 @@ interface CallbackResponse<T> {
 
 export class ExternalFunctions {
   windowFunctions = window as unknown as ExternalFunctionsWindow;
+
+  private lastActivityReportMs = 0;
 
   async getCurrentBookId(): Promise<string> {
     return this.windowFunctions.getCurrentBookId().then((result) => result.result)
@@ -241,6 +284,35 @@ export class ExternalFunctions {
       };
     }
     return this.windowFunctions.getDeviceStatus().then((result) => result.result);
+  }
+
+  reportReaderActivity(): void {
+    if (typeof this.windowFunctions.reportReaderActivity !== 'function') return;
+    const now = Date.now();
+    if (now - this.lastActivityReportMs < 5000) return;
+    this.lastActivityReportMs = now;
+    void this.windowFunctions.reportReaderActivity().catch(() => undefined);
+  }
+
+  async getBookBookmarks(): Promise<NativeReaderBookmarkDto[]> {
+    if (typeof this.windowFunctions.getBookBookmarks !== 'function') {
+      return [];
+    }
+    return this.windowFunctions.getBookBookmarks().then((result) => result.result ?? []);
+  }
+
+  async toggleBookBookmark(payload: NativeBookmarkTogglePayload): Promise<NativeBookmarkToggleResponse | null> {
+    if (typeof this.windowFunctions.toggleBookBookmark !== 'function') {
+      return null;
+    }
+    return this.windowFunctions.toggleBookBookmark(payload).then((result) => result.result);
+  }
+
+  async deleteBookBookmark(id: string): Promise<NativeReaderBookmarkDto[]> {
+    if (typeof this.windowFunctions.deleteBookBookmark !== 'function') {
+      return [];
+    }
+    return this.windowFunctions.deleteBookBookmark({id}).then((result) => result.result ?? []);
   }
 
   async enterFullscreen(): Promise<undefined> {

@@ -4,14 +4,20 @@ import cafe.adriel.voyager.core.model.StateScreenModel
 import cafe.adriel.voyager.core.model.screenModelScope
 import cafe.adriel.voyager.navigator.Navigator
 import kotlinx.coroutines.CancellationException
-import snd.komelia.settings.model.EpubReaderType
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.withContext
+import kotlinx.datetime.FixedOffsetTimeZone
+import kotlinx.datetime.UtcOffset
+import kotlinx.datetime.toLocalDateTime
+import snd.komelia.settings.model.EpubReaderType
 import androidx.compose.ui.graphics.Color
 import io.github.oshai.kotlinlogging.KotlinLogging
 import snd.komelia.settings.model.EpubDisplaySettings
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 import snd.komelia.AppWindowState
 import snd.komelia.fonts.UserFontsRepository
 import snd.komelia.image.PageShareService
@@ -20,7 +26,13 @@ import snd.komelia.komga.api.KomgaReadListApi
 import snd.komelia.komga.api.KomgaSeriesApi
 import snd.komelia.komga.api.model.KomeliaBook
 import snd.komelia.reader.InMemoryReaderAnnotationRepository
+import snd.komelia.reader.InMemoryReaderBookmarkRepository
+import snd.komelia.reader.InMemoryReadingStatsRepository
 import snd.komelia.reader.ReaderAnnotationRepository
+import snd.komelia.reader.ReaderBookmarkRepository
+import snd.komelia.reader.ReadingCompletionRecord
+import snd.komelia.reader.ReadingStatsRepository
+import snd.komelia.reader.defaultTimezoneAndOffset
 import snd.komelia.settings.EpubReaderSettingsRepository
 import snd.komelia.settings.CommonSettingsRepository
 import snd.komelia.settings.model.EpubReaderType.KOMGA_EPUB
@@ -31,6 +43,8 @@ import snd.komelia.ui.explicitLocaleTag
 import snd.komelia.ui.platform.PlatformType
 import snd.komga.client.book.KomgaBookId
 import snd.webview.KomeliaWebview
+import kotlin.time.Clock
+import kotlin.time.Instant
 
 private val logger = KotlinLogging.logger {}
 
@@ -49,6 +63,8 @@ class EpubReaderViewModel(
     private val platformType: PlatformType,
     private val bookSiblingsContext: BookSiblingsContext,
     private val readerAnnotationRepository: ReaderAnnotationRepository = InMemoryReaderAnnotationRepository(),
+    private val readerBookmarkRepository: ReaderBookmarkRepository = InMemoryReaderBookmarkRepository(),
+    private val readingStatsRepository: ReadingStatsRepository = InMemoryReadingStatsRepository(),
     private val pageShareService: PageShareService? = null,
 ) : StateScreenModel<LoadState<EpubReaderState>>(LoadState.Uninitialized) {
 
@@ -57,6 +73,10 @@ class EpubReaderViewModel(
     val readerKeepScreenOn = MutableStateFlow(false)
     val readerScreenBrightness = MutableStateFlow<Float?>(null)
     val readerStatusBarEnabled = MutableStateFlow(true)
+    val userActivityFlow = MutableSharedFlow<Unit>(
+        extraBufferCapacity = 1,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
 
     private val retainedReader = RetainedEpubReader()
     private var openingBookId = bookId
@@ -158,9 +178,11 @@ class EpubReaderViewModel(
             readImmersionState = ::readImmersionState,
             applyImmersionPatch = ::applyImmersionPatch,
             annotationRepository = readerAnnotationRepository,
+            bookmarkRepository = readerBookmarkRepository,
             readTypographyState = ::readTypographyState,
             applyTypographyPatch = ::applyTypographyPatch,
             pageShareService = pageShareService,
+            onUserActivity = { userActivityFlow.tryEmit(Unit) },
         )
         TTSU_EPUB -> TtsuReaderState(
             bookId = targetBookId,
@@ -183,9 +205,36 @@ class EpubReaderViewModel(
             readImmersionState = ::readImmersionState,
             applyImmersionPatch = ::applyImmersionPatch,
             annotationRepository = readerAnnotationRepository,
+            bookmarkRepository = readerBookmarkRepository,
             readTypographyState = ::readTypographyState,
             applyTypographyPatch = ::applyTypographyPatch,
             pageShareService = pageShareService,
+            onUserActivity = { userActivityFlow.tryEmit(Unit) },
+            onBookCompleted = { completedBookId, completedTitle ->
+                if (markReadProgress) {
+                    withContext(NonCancellable) {
+                        val nowWall = Clock.System.now().toEpochMilliseconds()
+                        val (_, offsetMin) = defaultTimezoneAndOffset(nowWall)
+                        val zone = FixedOffsetTimeZone(UtcOffset(minutes = offsetMin.coerceIn(-18 * 60, 18 * 60)))
+                        val localDate = Instant.fromEpochMilliseconds(nowWall).toLocalDateTime(zone).date.toString()
+                        runCatching {
+                            readingStatsRepository.upsertCompletion(
+                                ReadingCompletionRecord(
+                                    id = "completion:$completedBookId:epub_reader",
+                                    bookId = completedBookId,
+                                    bookTitle = completedTitle,
+                                    completedAt = nowWall,
+                                    localDate = localDate,
+                                    source = "epub_reader",
+                                    updatedAt = nowWall,
+                                    deletedAt = null,
+                                    syncVersion = 1L,
+                                )
+                            )
+                        }
+                    }
+                }
+            },
         )
     }
     }

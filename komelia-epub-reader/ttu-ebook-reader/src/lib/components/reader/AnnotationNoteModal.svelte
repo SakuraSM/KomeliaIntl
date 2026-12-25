@@ -348,15 +348,25 @@
     <footer class="komelia-note-footer">
       <div class="komelia-note-footer-left">
         {#if !isNew && onDelete}
-          <button type="button" class="komelia-note-btn-danger" onclick={onDelete}>
+          <button
+              type="button"
+              class="komelia-note-icon-btn is-danger"
+              aria-label={t('Delete')}
+              title={t('Delete')}
+              onclick={onDelete}
+          >
             <Fa icon={faTrashCan}/>
-            <span>{t('Delete')}</span>
           </button>
         {/if}
         {#if activeTab === TAB_NOTE}
-          <button type="button" class="komelia-note-btn-ghost" onclick={handleShareClick}>
+          <button
+              type="button"
+              class="komelia-note-icon-btn"
+              aria-label={t('Share Image')}
+              title={t('Share Image')}
+              onclick={handleShareClick}
+          >
             <Fa icon={faShareNodes}/>
-            <span>{t('Share Image')}</span>
           </button>
         {/if}
       </div>

@@ -8,6 +8,10 @@ import androidx.compose.runtime.remember
 import cafe.adriel.voyager.core.model.rememberScreenModel
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
+import snd.komelia.reader.ReadingGoalSettings
+import snd.komelia.reader.aggregateReadingStats
 import snd.komelia.ui.LoadState
 import snd.komelia.ui.LocalAppNavigationController
 import snd.komelia.ui.library.LibraryScreen
@@ -23,8 +27,11 @@ import snd.komelia.ui.common.components.ErrorContent
 import snd.komelia.ui.common.components.LoadingMaxSizeIndicator
 import snd.komelia.ui.platform.ScreenPullToRefreshBox
 import snd.komelia.ui.reader.readerScreen
+import snd.komelia.ui.reader.stats.ReadingStatsScreen
 import snd.komelia.ui.series.seriesScreen
+import snd.komelia.ui.study.NotesHubScreen
 import snd.komga.client.library.KomgaLibraryId
+import kotlin.time.Clock
 
 class HomeScreen(private val libraryId: KomgaLibraryId? = null) : ReloadableScreen {
 
@@ -42,6 +49,26 @@ class HomeScreen(private val libraryId: KomgaLibraryId? = null) : ReloadableScre
             }
         }
         val vm = rememberScreenModel(vmKey) { viewModelFactory.getHomeViewModel() }
+        val annotationRepo = viewModelFactory.getReaderAnnotationRepository()
+        val allAnnotations = remember(annotationRepo) { annotationRepo.observeAll() }
+            .collectAsState(initial = emptyList()).value
+        val statsRepo = viewModelFactory.getReadingStatsRepository()
+        val allSessions = remember(statsRepo) { statsRepo.observeSessions() }
+            .collectAsState(initial = emptyList()).value
+        val readingGoal = remember(statsRepo) { statsRepo.observeGoal() }
+            .collectAsState(initial = ReadingGoalSettings()).value
+        val today = remember(allSessions) { Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date }
+        val statsSummary = remember(allSessions, readingGoal, today) {
+            aggregateReadingStats(
+                sessions = allSessions,
+                completions = emptyList(),
+                goal = readingGoal,
+                today = today,
+            )
+        }
+        val todayReadingMinutes = (statsSummary.todayElapsedMs / 60_000L).toInt()
+        val readingStreakDays = statsSummary.currentStreakDays
+        val latestAnnotation = remember(allAnnotations) { allAnnotations.maxByOrNull { it.updatedAt } }
         val navigator = LocalNavigator.currentOrThrow
         val reloadEvents = LocalReloadEvents.current
         val navigation = LocalAppNavigationController.current
@@ -86,6 +113,15 @@ class HomeScreen(private val libraryId: KomgaLibraryId? = null) : ReloadableScre
                         onBookReadClick = { book, markProgress ->
                             navigator.parent?.push(readerScreen(book, markProgress))
                         },
+                        notesCount = allAnnotations.size,
+                        annotatedNotesCount = allAnnotations.count { it.noteText.isNotBlank() },
+                        latestHighlightText = latestAnnotation?.quoteText,
+                        latestHighlightColor = latestAnnotation?.color,
+                        onOpenNotesHub = { navigator push NotesHubScreen() },
+                        todayReadingMinutes = todayReadingMinutes,
+                        dailyGoalMinutes = readingGoal.minutesPerDay,
+                        readingStreakDays = readingStreakDays,
+                        onOpenReadingStats = { navigator push ReadingStatsScreen() },
                     )
 
             }

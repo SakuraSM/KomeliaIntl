@@ -67,6 +67,15 @@ internal fun HomeContent(
     recentlyReadBooks: List<KomeliaBook> = emptyList(),
     isOffline: Boolean = false,
     onBrowse: (() -> Unit)? = null,
+    notesCount: Int = 0,
+    annotatedNotesCount: Int = 0,
+    latestHighlightText: String? = null,
+    latestHighlightColor: String? = null,
+    onOpenNotesHub: (() -> Unit)? = null,
+    todayReadingMinutes: Int = 0,
+    dailyGoalMinutes: Int = 30,
+    readingStreakDays: Int = 0,
+    onOpenReadingStats: (() -> Unit)? = null,
 ) {
     val gridState = rememberLazyGridState()
     val coroutineScope = rememberCoroutineScope()
@@ -100,6 +109,15 @@ internal fun HomeContent(
             onShowRecent = { showRecent = true },
             isOffline = isOffline,
             onBrowse = onBrowse,
+            notesCount = notesCount,
+            annotatedNotesCount = annotatedNotesCount,
+            latestHighlightText = latestHighlightText,
+            latestHighlightColor = latestHighlightColor,
+            onOpenNotesHub = onOpenNotesHub,
+            todayReadingMinutes = todayReadingMinutes,
+            dailyGoalMinutes = dailyGoalMinutes,
+            readingStreakDays = readingStreakDays,
+            onOpenReadingStats = onOpenReadingStats,
         )
     }
     if (showRecent) ModalBottomSheet(onDismissRequest = { showRecent = false }) {
@@ -131,6 +149,15 @@ private fun DisplayContent(
     onShowRecent: () -> Unit,
     isOffline: Boolean,
     onBrowse: (() -> Unit)?,
+    notesCount: Int,
+    annotatedNotesCount: Int,
+    latestHighlightText: String?,
+    latestHighlightColor: String?,
+    onOpenNotesHub: (() -> Unit)?,
+    todayReadingMinutes: Int,
+    dailyGoalMinutes: Int,
+    readingStreakDays: Int,
+    onOpenReadingStats: (() -> Unit)?,
 ) {
     val layout = LocalKomeliaLayout.current
     val mac = LocalMacOS.current
@@ -169,6 +196,29 @@ private fun DisplayContent(
                     )
                 }
             }
+            val shouldShowShortcuts = activeFilterNumber == HOME_ALL_TAB_ID &&
+                (onOpenNotesHub != null || onOpenReadingStats != null)
+            var shortcutsEmitted = false
+            fun emitReadingShortcuts() {
+                if (!shouldShowShortcuts || shortcutsEmitted) {
+                    return
+                }
+                shortcutsEmitted = true
+                item(span = { GridItemSpan(maxLineSpan) }, key = "home-reading-shortcuts") {
+                    HomeReadingShortcutsRow(
+                        notesCount = notesCount,
+                        annotatedNotesCount = annotatedNotesCount,
+                        latestHighlightText = latestHighlightText,
+                        latestHighlightColor = latestHighlightColor,
+                        onOpenNotesHub = onOpenNotesHub,
+                        todayReadingMinutes = todayReadingMinutes,
+                        dailyGoalMinutes = dailyGoalMinutes,
+                        readingStreakDays = readingStreakDays,
+                        onOpenReadingStats = onOpenReadingStats,
+                        modifier = Modifier.padding(top = 6.dp, end = if (mac) 0.dp else 12.dp),
+                    )
+                }
+            }
             if (activeFilterNumber == HOME_ALL_TAB_ID && recentlyReadBooks.isNotEmpty()) {
                 BookFilterEntry(
                     label = recentLabel,
@@ -181,25 +231,34 @@ private fun DisplayContent(
                     macPreview = mac,
                     onViewAll = onShowRecent,
                 )
+                emitReadingShortcuts()
             }
             for (data in filters) {
                 if (activeFilterNumber == HOME_ALL_TAB_ID || data.filter.order == activeFilterNumber) {
                     if (activeFilterNumber == HOME_ALL_TAB_ID && recentlyReadBooks.isNotEmpty() && isReadingOverviewFilter(data.filter)) continue
                     when (data) {
-                        is BookFilterData -> BookFilterEntry(
-                            label = data.filter.label,
-                            books = data.books,
-                            featuredBook = featured?.takeIf {
-                                it.groupOrder == data.filter.order &&
-                                    (activeFilterNumber != HOME_ALL_TAB_ID || recentlyReadBooks.isEmpty())
-                            }?.book,
-                            bookMenuActions = bookMenuActions,
-                            onBookClick = onBookClick,
-                            onBookReadClick = onBookReadClick,
-                            preview = activeFilterNumber == HOME_ALL_TAB_ID,
-                            macPreview = mac,
-                            onViewAll = { onFilterChange(data.filter.order) },
-                        )
+                        is BookFilterData -> {
+                            BookFilterEntry(
+                                label = data.filter.label,
+                                books = data.books,
+                                featuredBook = featured?.takeIf {
+                                    it.groupOrder == data.filter.order &&
+                                        (activeFilterNumber != HOME_ALL_TAB_ID || recentlyReadBooks.isEmpty())
+                                }?.book,
+                                bookMenuActions = bookMenuActions,
+                                onBookClick = onBookClick,
+                                onBookReadClick = onBookReadClick,
+                                preview = activeFilterNumber == HOME_ALL_TAB_ID,
+                                macPreview = mac,
+                                onViewAll = { onFilterChange(data.filter.order) },
+                            )
+                            if (activeFilterNumber == HOME_ALL_TAB_ID &&
+                                recentlyReadBooks.isEmpty() &&
+                                data.filter.order == featured?.groupOrder
+                            ) {
+                                emitReadingShortcuts()
+                            }
+                        }
 
                         is SeriesFilterData -> SeriesFilterEntries(
                             label = data.filter.label,
@@ -213,6 +272,7 @@ private fun DisplayContent(
                     }
                 }
             }
+            emitReadingShortcuts()
         }
     }
 }

@@ -1,0 +1,134 @@
+package snd.komelia.ui.reader.stats
+
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import kotlinx.datetime.LocalDate
+import org.junit.Rule
+import org.junit.Test
+import snd.komelia.reader.READER_KIND_EPUB
+import snd.komelia.reader.ReadingCompletionRecord
+import snd.komelia.reader.ReadingGoalSettings
+import snd.komelia.reader.ReadingSessionRecord
+import snd.komelia.reader.aggregateReadingStats
+import snd.komelia.settings.model.AppSurfaceStyle
+import snd.komelia.settings.model.AppTheme
+import snd.komelia.ui.KomeliaTheme
+import snd.komelia.ui.LocalKomeliaLayout
+import snd.komelia.ui.LocalPlatform
+import snd.komelia.ui.LocalWindowWidth
+import snd.komelia.ui.common.components.LocalSurfaceAppearance
+import snd.komelia.ui.common.components.SurfaceAppearance
+import snd.komelia.ui.komeliaLayoutSpec
+import snd.komelia.ui.platform.PlatformType
+import snd.komelia.ui.platform.WindowSizeClass
+import kotlin.test.assertEquals
+
+class ReadingStatsScreenTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    @Test
+    fun rendersKpisSwitchesPeriodsChangesHeatmapYearAndSavesGoal() {
+        val today = LocalDate(2026, 6, 15)
+        val sessions = listOf(
+            ReadingSessionRecord(
+                id = "s-today",
+                bookId = "book-1",
+                bookTitle = "三体",
+                readerKind = READER_KIND_EPUB,
+                startUtcMs = 1_781_500_000_000L,
+                endUtcMs = 1_781_502_100_000L,
+                elapsedMs = 35 * 60_000L,
+                localDate = "2026-06-15",
+                timezoneId = "UTC",
+                offsetMinutes = 0,
+                createdAt = 1_781_500_000_000L,
+                updatedAt = 1_781_502_100_000L,
+            )
+        )
+        val completions = listOf(
+            ReadingCompletionRecord(
+                id = "completion:book-1:epub_reader",
+                bookId = "book-1",
+                bookTitle = "三体",
+                completedAt = 1_781_502_100_000L,
+                localDate = "2026-06-15",
+                source = "epub_reader",
+                updatedAt = 1_781_502_100_000L,
+            )
+        )
+        var savedGoalMinutes: Int? = null
+
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalPlatform provides PlatformType.MOBILE,
+                LocalWindowWidth provides WindowSizeClass.COMPACT,
+                LocalKomeliaLayout provides komeliaLayoutSpec(PlatformType.MOBILE, WindowSizeClass.COMPACT),
+                LocalSurfaceAppearance provides SurfaceAppearance(AppSurfaceStyle.CLASSIC, AppTheme.DARK),
+            ) {
+                KomeliaTheme(AppTheme.DARK) {
+                    var period by remember { mutableStateOf(StatsPeriod.DAY) }
+                    var year by remember { mutableStateOf(today.year) }
+                    val summary = remember(period, year) {
+                        aggregateReadingStats(
+                            sessions = sessions,
+                            completions = completions,
+                            goal = ReadingGoalSettings(minutesPerDay = 30),
+                            today = today,
+                            heatmapYear = year,
+                        )
+                    }
+                    ReadingStatsContent(
+                        summary = summary,
+                        period = period,
+                        today = today,
+                        onPeriodChange = { period = it },
+                        onHeatmapYearChange = { year = it },
+                        onSaveGoal = { savedGoalMinutes = it },
+                        onOpenBook = {},
+                        onBack = {},
+                    )
+                }
+            }
+        }
+
+        compose.onNodeWithTag("stats-goal-met-badge").assertIsDisplayed()
+        compose.onNodeWithTag("stats-heatmap-year").assertTextContains("2026")
+
+        // Switch periods
+        compose.onNodeWithTag("stats-period-week").performClick()
+        compose.onNodeWithTag("stats-period-month").performClick()
+        compose.onNodeWithTag("stats-period-year").performClick()
+        compose.waitForIdle()
+
+        // Change heatmap year
+        compose.onNodeWithTag("stats-heatmap-prev-year").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("stats-heatmap-year").assertTextContains("2025")
+
+        // Edit goal dialog -> pick preset 45 -> save
+        compose.onNodeWithTag("stats-edit-goal-button").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("stats-goal-preset-45").performClick()
+        compose.onNodeWithTag("stats-goal-save").performClick()
+        compose.waitForIdle()
+        assertEquals(45, savedGoalMinutes)
+
+        // Scroll down to verify most-read and finished book sections render
+        compose.onNodeWithTag("stats-list").performScrollToNode(hasTestTag("stats-finished-books-card"))
+        compose.waitForIdle()
+        compose.onAllNodesWithText("三体").onFirst().assertIsDisplayed()
+    }
+}

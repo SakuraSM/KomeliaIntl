@@ -739,6 +739,9 @@
     "sibling_error_previous": "Unable to load the previous book. Tap Previous book to retry.",
     "sibling_error_next": "Unable to load the next book. Tap Next book to retry.",
     "current_chapter": "Current chapter",
+    "previous_chapter": "Previous chapter",
+    "next_chapter": "Next chapter",
+    "open_toc": "Open table of contents",
     "loading_book": "Preparing your book…",
     "page_of": "Page {page} of {count}",
     "settings": {
@@ -828,6 +831,21 @@
       "add_note": "Add Note",
       "edit_note": "Edit Note",
       "mark_actions": "Highlight actions"
+    },
+    "bookmarks": {
+      "tab_title": "Bookmarks",
+      "add": "Add bookmark",
+      "remove": "Remove bookmark",
+      "added": "Bookmark added",
+      "removed": "Bookmark removed",
+      "deleted": "Bookmark deleted",
+      "empty": "No bookmarks yet",
+      "count": "{count} bookmarks",
+      "pull_hint": "Pull down to add bookmark",
+      "release_add": "Release to add bookmark",
+      "release_remove": "Release to remove bookmark",
+      "delete": "Delete",
+      "jump_failed": "Unable to jump to bookmark"
     },
     "return_to_previous_position": "Return to previous position",
     "dismiss_return_pill": "Dismiss return pill",

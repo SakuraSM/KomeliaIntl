@@ -314,6 +314,7 @@ internal fun BookAnnotationsSection(
                             color = color,
                             style = style,
                             updatedAt = Clock.System.now().toEpochMilliseconds(),
+                            bookTitle = target.bookTitle.ifBlank { book.metadata.title },
                         )
                     )
                 }
@@ -484,10 +485,10 @@ private fun AnnotationPreviewRow(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AnnotationNoteEditDialog(
+internal fun AnnotationNoteEditDialog(
     annotation: ReaderAnnotation,
     onDismiss: () -> Unit,
-    onShareImage: (noteText: String, color: String) -> Unit,
+    onShareImage: ((noteText: String, color: String) -> Unit)?,
     onSave: (noteText: String, color: String, style: ReaderAnnotationStyle) -> Unit,
 ) {
     var noteText by remember(annotation.id) { mutableStateOf(annotation.noteText) }
@@ -583,14 +584,16 @@ private fun AnnotationNoteEditDialog(
         },
         confirmButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                TextButton(onClick = { onShareImage(noteText, selectedColor) }) {
-                    Icon(Icons.Rounded.Share, null, Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        text = stringResource(Res.string.book_annotations_share_image),
-                        maxLines = 1,
-                        softWrap = false,
-                    )
+                if (onShareImage != null) {
+                    TextButton(onClick = { onShareImage(noteText, selectedColor) }) {
+                        Icon(Icons.Rounded.Share, null, Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = stringResource(Res.string.book_annotations_share_image),
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
                 }
                 TextButton(onClick = { onSave(noteText, selectedColor, selectedStyle) }) {
                     Text(
@@ -613,7 +616,7 @@ private fun AnnotationNoteEditDialog(
     )
 }
 
-private fun parseAnnotationColor(hex: String): Color {
+internal fun parseAnnotationColor(hex: String): Color {
     val clean = hex.trim().removePrefix("#")
     val parsed = clean.toLongOrNull(16) ?: return Color(0xFFFACC15)
     return when (clean.length) {

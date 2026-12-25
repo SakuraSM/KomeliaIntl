@@ -80,7 +80,7 @@ class OfflineUsersState(
 
             offlineSettingsRepository.putUserId(offlineUser.id)
             offlineSettingsRepository.putOfflineMode(true)
-            authState.setStateValues(offlineUser.toKomgaUser(), offlineLibraryApi.getLibraries())
+            authState.setOfflineState(offlineUser.toKomgaUser(), offlineLibraryApi.getLibraries())
             rootNavigator.value?.replaceAll(MainScreen())
         }
     }

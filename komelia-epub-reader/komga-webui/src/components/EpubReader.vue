@@ -37,6 +37,10 @@
           style="position: fixed; bottom: 0;z-index: 14"
           horizontal
           v-if="showToolbars"
+          @pointerdown.stop
+          @touchstart.stop
+          @touchend.stop
+          @click.stop
       >
         <v-btn data-komelia-reader-progress-detail icon :disabled="readerLoading || siblings?.previous.status === SiblingStatus.Loading"
                :aria-label="t('epubreader.previous_book')" @click="previousBook">
@@ -47,9 +51,10 @@
 
         <v-btn
             icon
-            :disabled="!historyCanGoBack"
-            :aria-label="t('epubreader.shortcuts.previous')"
-            @click="historyBack"
+            :disabled="bottomNavState.leftDisabled"
+            :aria-label="t(BOTTOM_NAV_ARIA_KEYS[bottomNavState.leftAction])"
+            :title="t(BOTTOM_NAV_ARIA_KEYS[bottomNavState.leftAction])"
+            @click="executeBottomNavAction(bottomNavState.leftAction)"
         >
           <v-icon :icon="mdiChevronLeft"/>
         </v-btn>
@@ -57,20 +62,39 @@
         <span v-if="verticalScroll" data-komelia-reader-progress-detail class="mx-2" style="font-size: 0.85em">
           {{ progressionTotalPercentage }}
         </span>
-        <span data-komelia-reader-progress-summary>
-          {{ progressionTitle || t('epubreader.current_chapter') }} · {{ progressionTotalPercentage }}
-        </span>
+        <button
+            type="button"
+            class="komelia-bottom-progress-btn"
+            :aria-label="t('epubreader.open_toc')"
+            :title="progressionTitle || t('epubreader.current_chapter')"
+            @click="openTocFromBottomBar"
+        >
+          <span data-komelia-reader-progress-summary>
+            {{ progressionTitle || t('epubreader.current_chapter') }} · {{ progressionTotalPercentage }}
+          </span>
+        </button>
 
         <v-btn
             icon
-            :disabled="!historyCanGoForward"
-            :aria-label="t('epubreader.shortcuts.next')"
-            @click="historyForward"
+            :disabled="bottomNavState.rightDisabled"
+            :aria-label="t(BOTTOM_NAV_ARIA_KEYS[bottomNavState.rightAction])"
+            :title="t(BOTTOM_NAV_ARIA_KEYS[bottomNavState.rightAction])"
+            @click="executeBottomNavAction(bottomNavState.rightAction)"
         >
           <v-icon :icon="mdiChevronRight"/>
         </v-btn>
 
         <v-spacer/>
+
+        <v-btn
+            icon
+            :aria-label="currentBookmark ? t('epubreader.bookmarks.remove') : t('epubreader.bookmarks.add')"
+            :aria-pressed="Boolean(currentBookmark)"
+            :title="currentBookmark ? t('epubreader.bookmarks.remove') : t('epubreader.bookmarks.add')"
+            @click="toggleCurrentBookmark"
+        >
+          <v-icon :icon="currentBookmark ? mdiBookmark : mdiBookmarkOutline"/>
+        </v-btn>
 
         <v-btn data-komelia-reader-progress-detail icon :disabled="readerLoading || siblings?.next.status === SiblingStatus.Loading"
                :aria-label="t('epubreader.next_book')" @click="nextBook">
@@ -91,6 +115,9 @@
         </v-tab>
         <v-tab value="search">
           <v-icon :icon="mdiMagnify"/>
+        </v-tab>
+        <v-tab value="bookmarks" :aria-label="t('epubreader.bookmarks.tab_title')">
+          <v-icon :icon="mdiBookmarkOutline"/>
         </v-tab>
         <v-tab value="notes">
           <v-icon :icon="mdiNoteText"/>
@@ -138,6 +165,52 @@
                   <span class="opacity-70">{{ result.snippetBefore }}</span>
                   <mark class="komelia-search-snippet-mark">{{ result.snippetMatch }}</mark>
                   <span class="opacity-70">{{ result.snippetAfter }}</span>
+                </div>
+              </v-list-item>
+            </v-list>
+          </div>
+        </v-tabs-window-item>
+        <v-tabs-window-item value="bookmarks">
+          <div class="pa-4">
+            <div class="d-flex align-center justify-space-between ga-2 mb-3">
+              <span class="text-body-2">
+                {{ bookBookmarks.length ? t('epubreader.bookmarks.count', {count: bookBookmarks.length}) : t('epubreader.bookmarks.empty') }}
+              </span>
+              <v-btn
+                  size="small"
+                  variant="tonal"
+                  :prepend-icon="currentBookmark ? mdiBookmark : mdiBookmarkOutline"
+                  @click="toggleCurrentBookmark"
+              >
+                {{ currentBookmark ? t('epubreader.bookmarks.remove') : t('epubreader.bookmarks.add') }}
+              </v-btn>
+            </div>
+            <v-list v-if="bookBookmarks.length" density="comfortable" class="bg-transparent pa-0">
+              <v-list-item
+                  v-for="bm in bookBookmarks"
+                  :key="bm.id"
+                  rounded="lg"
+                  class="komelia-note-item mb-2"
+              >
+                <div class="d-flex ga-3 py-1 cursor-pointer" @click="goToBookmark(bm)">
+                  <v-icon :icon="mdiBookmark" size="18" color="primary" class="mt-1 flex-shrink-0"/>
+                  <div class="flex-grow-1" style="min-width: 0">
+                    <div class="text-body-2 font-weight-medium">{{ bm.label || bm.chapterTitle || bm.chapterHref }}</div>
+                    <div v-if="bm.excerpt" class="text-caption komelia-note-quote mt-1">{{ bm.excerpt }}</div>
+                    <div class="text-caption opacity-60 mt-1">
+                      <template v-if="typeof bm.progression === 'number'">
+                        {{ Math.round(bm.progression * 100) }}%
+                      </template>
+                      <template v-else-if="bm.characterOffset">
+                        #{{ bm.characterOffset }}
+                      </template>
+                    </div>
+                  </div>
+                </div>
+                <div class="d-flex justify-end mt-1">
+                  <v-btn size="small" variant="text" color="error" :prepend-icon="mdiDelete" @click="deleteBookmark(bm)">
+                    {{ t('epubreader.bookmarks.delete') }}
+                  </v-btn>
                 </div>
               </v-list-item>
             </v-list>
@@ -241,6 +314,7 @@
           @touchmove.passive="touchMove"
           @touchcancel="touchCancel"
           @touchend="touchEnd"
+          @wheel.passive="externalFunctions.reportReaderActivity()"
       >
         <div id="reader-loading"></div>
         <div id="reader-error"></div>
@@ -261,14 +335,28 @@
       <div class="komelia-micro-bottom">
         <span class="komelia-micro-pill text-truncate">
           <template v-if="!verticalScroll">
-            {{ t('epubreader.page_of', {page: progressionPage, count: progressionPageCount}) }} · {{ progressionTotalPercentage }}
+            {{ t('epubreader.page_of', {page: progressionPage, count: progressionPageCount}) }} · {{ progressionTotalPercentage }} · {{ chapterRemainingLabel }}
           </template>
           <template v-else>
-            {{ progressionTotalPercentage }}
+            {{ progressionTotalPercentage }} · {{ chapterRemainingLabel }}
           </template>
         </span>
         <span class="komelia-micro-pill" v-if="microDeviceMeta">{{ microDeviceMeta }}</span>
       </div>
+    </div>
+
+    <div
+        v-if="pullBookmarkState.active && !showToc"
+        class="komelia-pull-bookmark-pill"
+        :class="{'is-armed': pullBookmarkState.armed, 'is-reduced-motion': prefersReducedMotion()}"
+        :style="{top: `calc(var(--komelia-safe-top, env(safe-area-inset-top, 0px)) + ${Math.round(Math.min(36, 12 + pullBookmarkState.deltaY * 0.25))}px)`}"
+        aria-live="polite"
+    >
+      {{
+        pullBookmarkState.armed
+          ? (currentBookmark ? t('epubreader.bookmarks.release_remove') : t('epubreader.bookmarks.release_add'))
+          : t('epubreader.bookmarks.pull_hint')
+      }}
     </div>
 
     <div
@@ -518,16 +606,19 @@
         @update-typography="applyTypographyPatch"
     />
 
-    <v-snackbar
-        v-model="notification.enabled"
-        location="top"
-        :z-index="2600"
-        :timeout="notification.timeout"
-    >
-      <p class="text-body-1 text-center ma-0">
-        {{ notification.message }}
-      </p>
-    </v-snackbar>
+    <Teleport to="body">
+      <Transition name="komelia-komga-toast-fade">
+        <div
+            v-if="notification.enabled"
+            class="komelia-komga-toast"
+            :class="[`is-${noteCardTheme}`, {'has-toolbar': showToolbars}]"
+            role="status"
+            aria-live="polite"
+        >
+          {{ notification.message }}
+        </div>
+      </Transition>
+    </Teleport>
 
     <shortcut-help-dialog
         v-model="showHelp"
@@ -564,9 +655,20 @@ import {createR2Progression, r2ProgressionToReadingPosition} from '@/functions/r
 import {useDisplay, useRtl} from "vuetify";
 import {EpubReaderSettings} from "@/types/epub-reader-settings";
 import {externalFunctions} from "@/main"
-import type {EpubDeviceStatus, EpubImmersionPatch, EpubImmersionState, KomgaReaderAnnotationDto} from "@/external"
+import type {
+  EpubDeviceStatus,
+  EpubImmersionPatch,
+  EpubImmersionState,
+  KomgaReaderAnnotationDto,
+  KomgaReaderBookmarkDto,
+} from "@/external"
 import {KomgaJumpHistory} from '@/functions/jumpHistory'
 import {watchNativeExit} from '../../../shared/native-exit'
+import {
+  createPullDownBookmarkRecognizer,
+  extractReadableExcerpt,
+  findMatchingBookmark,
+} from '../../../shared/bookmarks.mjs'
 import {listenForFootnotes} from '@/functions/footnote'
 import {loadPublicationContent} from '@/functions/publicationContent'
 import {
@@ -574,9 +676,14 @@ import {
   listenForIframeStudyEvents,
   renderIframeAnnotations,
   resolveIframeChapterHref,
+  scrollMarkIntoView,
   type IframeMarkClickInfo,
   type IframeSelectionInfo,
 } from '@/functions/iframeStudy'
+import {
+  resolveBottomNavigationState,
+  type BottomNavAction,
+} from '@/functions/bottomNavigation'
 import {
   extractPlainTextFromXhtml,
   searchChapterSources,
@@ -601,6 +708,14 @@ import {
   type EpubTypographyState,
 } from '../../../shared/typography.mjs'
 import {
+  AdaptiveSpeedTracker,
+  countReadableUnits,
+  estimateChapterRemainingMinutes,
+  formatChapterRemainingLabel,
+} from '../../../shared/reading-estimate.mjs'
+import {
+  mdiBookmark,
+  mdiBookmarkOutline,
   mdiCheck,
   mdiChevronLeft,
   mdiChevronRight,
@@ -621,7 +736,7 @@ import {
 } from '@mdi/js'
 
 const bookId = ref('')
-const {t} = useI18n()
+const {t, locale} = useI18n()
 const {width, height, smAndUp} = useDisplay()
 const {isRtl} = useRtl()
 isRtl.value = false
@@ -650,8 +765,17 @@ const deviceStatus = reactive<EpubDeviceStatus>({
 
 const jumpHistory = new KomgaJumpHistory()
 const jumpReturnTarget = ref<Locator | null>(null)
+const chapterSpeedTracker = new AdaptiveSpeedTracker()
+const chapterUnitsCache = new Map<string, number>()
+const chapterUnitsVersion = ref(0)
+const trackedUnitsPerMin = ref(chapterSpeedTracker.getUnitsPerMinute())
 const typographyState = reactive<EpubTypographyState>({...DEFAULT_TYPOGRAPHY_STATE})
 const bookAnnotations = ref<KomgaReaderAnnotationDto[]>([])
+const bookBookmarks = ref<KomgaReaderBookmarkDto[]>([])
+const pullBookmarkRecognizer = createPullDownBookmarkRecognizer()
+const pullBookmarkState = reactive({active: false, deltaY: 0, progress: 0, armed: false})
+let activePullSource: 'parent' | 'iframe' | null = null
+let removeIframePullListeners: (() => void)[] = []
 const selectionToolbar = ref<IframeSelectionInfo | undefined>()
 const activeMarkPopover = ref<{
   annotation: KomgaReaderAnnotationDto
@@ -714,9 +838,72 @@ const microDeviceMeta = computed(() => {
   return [deviceStatus.timeText, battery].filter(Boolean).join(' · ')
 })
 
+function resolveKomgaChapterProgress(location: Locator | undefined): {
+  chapterKey: string
+  totalUnits: number
+  readUnits: number
+  reliable: boolean
+} {
+  const doc = getReaderContentDocument()
+  const rawHref = location?.href || doc?.baseURI || ''
+  const normalizedHref = rawHref ? normalizeChapterHref(rawHref) : ''
+  const chapterKey = normalizedHref ? `${bookId.value}:${normalizedHref}` : ''
+  let totalUnits = chapterKey ? (chapterUnitsCache.get(chapterKey) ?? 0) : 0
+  if (chapterKey && totalUnits <= 0 && doc?.body) {
+    const text = doc.body.innerText || doc.body.textContent || ''
+    const counted = countReadableUnits(text).totalEffectiveUnits
+    if (counted > 0) {
+      totalUnits = counted
+      chapterUnitsCache.set(chapterKey, counted)
+    }
+  }
+  const locProg = location?.locations?.progression
+  let fraction: number | null = null
+  if (typeof locProg === 'number' && Number.isFinite(locProg)) {
+    fraction = Math.min(1, Math.max(0, locProg))
+  } else if (
+    !verticalScroll.value &&
+    typeof progressionPage.value === 'number' &&
+    typeof progressionPageCount.value === 'number' &&
+    progressionPageCount.value > 0
+  ) {
+    fraction = Math.min(1, Math.max(0, (progressionPage.value - 1) / progressionPageCount.value))
+  }
+  if (!chapterKey || totalUnits <= 0 || fraction === null) {
+    return {chapterKey, totalUnits: 0, readUnits: 0, reliable: false}
+  }
+  return {
+    chapterKey,
+    totalUnits,
+    readUnits: totalUnits * fraction,
+    reliable: true,
+  }
+}
+
+const chapterRemainingLabel = computed(() => {
+  void chapterUnitsVersion.value
+  const metrics = resolveKomgaChapterProgress(currentLocation.value)
+  const minutes = estimateChapterRemainingMinutes({
+    totalUnits: metrics.totalUnits,
+    readUnits: metrics.readUnits,
+    unitsPerMin: trackedUnitsPerMin.value,
+    reliable: metrics.reliable,
+  })
+  return formatChapterRemainingLabel(minutes, locale.value)
+})
+
 const searchResults = computed<KomgaBookSearchResult[]>(() =>
   searchChapterSources(indexedChapterSources.value, searchQuery.value)
 )
+
+const currentBookmark = computed<KomgaReaderBookmarkDto | null>(() => {
+  const loc = currentLocation.value
+  if (!loc?.href) return null
+  return findMatchingBookmark(bookBookmarks.value, {
+    chapterHref: loc.href,
+    progression: loc.locations?.progression ?? null,
+  })
+})
 
 function getSafeAreaInsets(): {safeTop: number; safeBottom: number} {
   if (typeof document === 'undefined') return {safeTop: 0, safeBottom: 0}
@@ -767,6 +954,78 @@ const noteCardTheme = computed<'light' | 'sepia' | 'dark'>(() =>
   appearance.value.includes('night') ? 'dark' : appearance.value.includes('sepia') ? 'sepia' : 'light',
 )
 
+interface D2ReaderNavigatorInternals {
+  updatePositionInfo?: (save?: boolean) => Promise<void> | void
+  checkResourcePosition?: () => void
+}
+
+const DEFAULT_NOTIFICATION_TIMEOUT_MS = 2200
+const BOTTOM_NAV_ARIA_KEYS: Record<BottomNavAction, string> = {
+  previous_chapter: 'epubreader.previous_chapter',
+  next_chapter: 'epubreader.next_chapter',
+  previous_page: 'epubreader.shortcuts.previous',
+  next_page: 'epubreader.shortcuts.next',
+}
+
+let notificationTimer: number | undefined
+let pendingFocusResnapRafId: number | undefined
+
+function cancelPendingFocusResnap(): void {
+  if (pendingFocusResnapRafId !== undefined) {
+    cancelAnimationFrame(pendingFocusResnapRafId)
+    pendingFocusResnapRafId = undefined
+  }
+}
+
+function syncD2ReaderPosition(): void {
+  const reader = d2Reader.value as unknown as {navigator?: D2ReaderNavigatorInternals} | undefined
+  const navigatorInternals = reader?.navigator
+  navigatorInternals?.checkResourcePosition?.()
+  void navigatorInternals?.updatePositionInfo?.(false)
+}
+
+function findFocusMarkElement(
+  doc: Document,
+  target: {annotationId?: string; isSearch?: boolean},
+): HTMLElement | null {
+  if (target.annotationId) {
+    const marks = doc.querySelectorAll<HTMLElement>('[data-reader-mark-id]')
+    for (const mark of Array.from(marks)) {
+      if (mark.dataset.readerMarkId === target.annotationId) {
+        return mark
+      }
+    }
+    return null
+  }
+  if (target.isSearch) {
+    return doc.querySelector<HTMLElement>('[data-komelia-search-mark]')
+  }
+  return null
+}
+
+function schedulePaginatedFocusResnap(target: {annotationId?: string; isSearch?: boolean}): void {
+  cancelPendingFocusResnap()
+  if (verticalScroll.value) {
+    return
+  }
+  pendingFocusResnapRafId = requestAnimationFrame(() => {
+    pendingFocusResnapRafId = undefined
+    if (verticalScroll.value) {
+      return
+    }
+    const doc = getReaderContentDocument()
+    if (!doc) {
+      return
+    }
+    const mark = findFocusMarkElement(doc, target)
+    if (!mark) {
+      return
+    }
+    scrollMarkIntoView(doc, mark, {isPaginated: true, isRtl: effectiveRtl.value})
+    syncD2ReaderPosition()
+  })
+}
+
 function applyIframeStudyState(): void {
   const doc = getReaderContentDocument()
   if (!doc) return
@@ -777,11 +1036,32 @@ function applyIframeStudyState(): void {
     currentLocationHref: currentLocation.value?.href,
     requestedChapterHref,
   })
-  const focused = renderIframeAnnotations(doc, bookAnnotations.value, href, activeSearchHighlight.value, pendingFocusAnnotationId)
+  const focusId = pendingFocusAnnotationId
+  const searchText = activeSearchHighlight.value
+  const focused = renderIframeAnnotations(
+    doc,
+    bookAnnotations.value,
+    href,
+    searchText,
+    focusId,
+    {
+      isPaginated: !verticalScroll.value,
+      isRtl: effectiveRtl.value,
+    },
+  )
   lastRenderedStudyDoc = doc
   lastRenderedStudyHref = href
   if (focused) {
     pendingFocusAnnotationId = undefined
+    syncD2ReaderPosition()
+    if (!verticalScroll.value && focusId) {
+      schedulePaginatedFocusResnap({annotationId: focusId})
+    }
+  } else if (searchText?.trim()) {
+    syncD2ReaderPosition()
+    if (!verticalScroll.value) {
+      schedulePaginatedFocusResnap({isSearch: true})
+    }
   }
 }
 
@@ -1063,13 +1343,190 @@ function resolveReaderResourceHref(chapterHref: string): string {
   return `${cachedServerUrl}/api/v1/books/${encodeURIComponent(bookId.value)}/resource/${target}`
 }
 
+function extractCurrentKomgaExcerpt(): string {
+  const doc = getReaderContentDocument()
+  const sel = doc?.defaultView?.getSelection()?.toString()
+  if (sel?.trim()) return extractReadableExcerpt(sel, 64)
+  const text = doc?.body?.innerText || doc?.body?.textContent || ''
+  return extractReadableExcerpt(text, 64)
+}
+
+async function toggleCurrentBookmark(): Promise<void> {
+  const loc = currentLocation.value
+  if (!loc?.href) return
+  cancelPendingClick()
+  setStudyNavigationCooldown()
+  const prog = typeof loc.locations?.progression === 'number' && Number.isFinite(loc.locations.progression)
+    ? loc.locations.progression
+    : null
+  const res = await externalFunctions.toggleBookBookmark({
+    chapterHref: loc.href,
+    chapterTitle: progressionTitle.value || loc.title || '',
+    label: progressionTitle.value || loc.title || '',
+    excerpt: extractCurrentKomgaExcerpt(),
+    progression: prog,
+    locatorJson: JSON.stringify(loc),
+    engine: 'komga',
+  })
+  if (!res) return
+  bookBookmarks.value = res.bookmarks
+  sendNotification(
+    t(res.action === 'removed' ? 'epubreader.bookmarks.removed' : 'epubreader.bookmarks.added'),
+    1600,
+  )
+}
+
+async function deleteBookmark(bm: KomgaReaderBookmarkDto): Promise<void> {
+  cancelPendingClick()
+  setStudyNavigationCooldown()
+  bookBookmarks.value = await externalFunctions.deleteBookBookmark(bm.id)
+  sendNotification(t('epubreader.bookmarks.deleted'), 1600)
+}
+
+async function goToBookmark(bm: KomgaReaderBookmarkDto): Promise<void> {
+  cancelPendingClick()
+  setStudyNavigationCooldown()
+  showToc.value = false
+  showToolbars.value = false
+  const targetHref = resolveReaderResourceHref(bm.chapterHref)
+  if (!targetHref) {
+    sendNotification(t('epubreader.bookmarks.jump_failed'), 2000)
+    return
+  }
+  const originLocation = currentLocation.value
+  let targetLocator: Locator | undefined
+  if (bm.engine === 'komga' && bm.locatorJson) {
+    try {
+      const parsed = JSON.parse(bm.locatorJson) as Locator
+      if (parsed && typeof parsed === 'object') {
+        targetLocator = {
+          ...parsed,
+          href: resolveReaderResourceHref(parsed.href || bm.chapterHref),
+        } as Locator
+      }
+    } catch {
+      targetLocator = undefined
+    }
+  }
+  if (!targetLocator) {
+    const prog = typeof bm.progression === 'number' && Number.isFinite(bm.progression)
+      ? Math.min(1, Math.max(0, bm.progression))
+      : 0
+    targetLocator = {
+      href: targetHref,
+      locations: {progression: prog} as Locations,
+    } as Locator
+  }
+  requestedChapterHref = targetHref
+  try {
+    await Promise.resolve(d2Reader.value.goTo(targetLocator))
+    jumpReturnTarget.value = jumpHistory.recordJump(originLocation, targetHref)
+  } catch {
+    sendNotification(t('epubreader.bookmarks.jump_failed'), 2000)
+  }
+}
+
+function attachIframePullListeners(): void {
+  removeIframePullListeners.forEach(remove => remove())
+  removeIframePullListeners = []
+  for (const frame of Array.from(document.querySelectorAll<HTMLIFrameElement>('#iframe-wrapper iframe'))) {
+    const doc = frame.contentDocument ?? frame.contentWindow?.document
+    if (!doc) continue
+    const mapTouch = (touch: Touch): {x: number; y: number} => {
+      const frameRect = frame.getBoundingClientRect()
+      const wrapper = frame.parentElement?.parentElement
+      const scale = wrapper && wrapper.offsetWidth > 0 ? wrapper.getBoundingClientRect().width / wrapper.offsetWidth : 1
+      return {
+        x: frameRect.left + touch.clientX * scale,
+        y: frameRect.top + touch.clientY * scale,
+      }
+    }
+    const isBlocked = (target: EventTarget | null) =>
+      readerLoading.value ||
+      hasAnyOverlayOrStudyUi.value ||
+      hasActiveIframeSelection() ||
+      document.documentElement.dataset.komeliaImeOpen === 'true' ||
+      (window.visualViewport?.scale ?? 1) > 1.02 ||
+      matchesElementSelector(target, '[data-komelia-study-ui], [data-komelia-chrome], [data-komelia-popup], [role="toolbar"], [role="dialog"], [role="menu"]')
+    const onStart = (e: TouchEvent) => {
+      if (activePullSource && activePullSource !== 'iframe') return
+      const touch = e.changedTouches[0]
+      if (!touch) return
+      const pt = mapTouch(touch)
+      const next = pullBookmarkRecognizer.onStart({
+        x: pt.x,
+        y: pt.y,
+        safeTop: getSafeAreaInsets().safeTop,
+        touchCount: e.touches.length,
+        scrollTop: getReaderScrollElement()?.scrollTop ?? 0,
+        zoomScale: window.visualViewport?.scale ?? 1,
+        blocked: isBlocked(e.target),
+      })
+      Object.assign(pullBookmarkState, next)
+      activePullSource = next.active ? 'iframe' : null
+    }
+    const onMove = (e: TouchEvent) => {
+      if (activePullSource !== 'iframe' || !pullBookmarkState.active) return
+      const touch = e.changedTouches[0]
+      if (!touch) return
+      if (e.touches.length !== 1 || isBlocked(null)) {
+        Object.assign(pullBookmarkState, pullBookmarkRecognizer.onCancel())
+        activePullSource = null
+        return
+      }
+      const pt = mapTouch(touch)
+      const next = pullBookmarkRecognizer.onMove({x: pt.x, y: pt.y, blocked: false})
+      Object.assign(pullBookmarkState, next)
+      if (!next.active) activePullSource = null
+    }
+    const onEnd = () => {
+      if (activePullSource !== 'iframe') return
+      activePullSource = null
+      const {triggered} = pullBookmarkRecognizer.onEnd()
+      Object.assign(pullBookmarkState, pullBookmarkRecognizer.getState())
+      if (triggered) void toggleCurrentBookmark()
+    }
+    const onCancel = () => {
+      if (activePullSource !== 'iframe') return
+      activePullSource = null
+      Object.assign(pullBookmarkState, pullBookmarkRecognizer.onCancel())
+    }
+    doc.addEventListener('touchstart', onStart, {passive: true})
+    doc.addEventListener('touchmove', onMove, {passive: true})
+    doc.addEventListener('touchend', onEnd, {passive: true})
+    doc.addEventListener('touchcancel', onCancel, {passive: true})
+    removeIframePullListeners.push(() => {
+      doc.removeEventListener('touchstart', onStart)
+      doc.removeEventListener('touchmove', onMove)
+      doc.removeEventListener('touchend', onEnd)
+      doc.removeEventListener('touchcancel', onCancel)
+    })
+  }
+}
+
+function resolveAnnotationProgression(locatorJson: string | null | undefined): number {
+  if (!locatorJson) {
+    return 0
+  }
+  try {
+    const parsed = JSON.parse(locatorJson) as {locations?: {progression?: unknown}}
+    const progression = parsed?.locations?.progression
+    if (typeof progression === 'number' && Number.isFinite(progression)) {
+      return Math.min(1, Math.max(0, progression))
+    }
+  } catch {
+    return 0
+  }
+  return 0
+}
+
 function goToAnnotation(annotation: KomgaReaderAnnotationDto): void {
   cancelPendingClick()
   setStudyNavigationCooldown()
   showToc.value = false
   showToolbars.value = false
   activeMarkPopover.value = null
-  activeSearchHighlight.value = annotation.quoteText
+  activeSearchHighlight.value = undefined
   pendingFocusAnnotationId = annotation.id
   const targetHref = resolveReaderResourceHref(annotation.chapterHref)
   if (!targetHref) return
@@ -1077,10 +1534,12 @@ function goToAnnotation(annotation: KomgaReaderAnnotationDto): void {
   requestedChapterHref = targetHref
   if (normalizeChapterHref(currentLocation.value?.href || '') === normalizeChapterHref(targetHref)) {
     applyIframeStudyState()
+    return
   }
+  const progression = resolveAnnotationProgression(annotation.locatorJson)
   void Promise.resolve(d2Reader.value.goTo({
     href: targetHref,
-    locations: {progression: 0} as Locations,
+    locations: {progression} as Locations,
   } as Locator)).catch(error => reportContentFailure(error, readerLoadGeneration))
 }
 
@@ -1368,13 +1827,12 @@ const tocs = reactive({
   pageList: undefined as unknown as TocEntry[],
 })
 const currentLocation: Ref<undefined | Locator> = ref(undefined)
-const historyCanGoBack = ref(false)
-
-const historyCanGoForward = ref(false)
+const currentResourceIndex = ref(0)
+const totalResourceCount = ref(0)
 const notification = reactive({
   enabled: false,
   message: '',
-  timeout: 4000,
+  timeout: DEFAULT_NOTIFICATION_TIMEOUT_MS,
 })
 const clickTimer: Ref<number | undefined> = ref(undefined)
 const swipeStart = reactive({
@@ -1397,6 +1855,81 @@ const CHAPTER_NAVIGATION_SETTLE_MS = 80
 const effectiveRtl = computed(() => {
   return effectiveDirection.value === 'rtl'
 })
+
+const bottomNavState = computed(() =>
+  resolveBottomNavigationState({
+    currentResource: currentResourceIndex.value,
+    totalResources: totalResourceCount.value,
+    isRtl: effectiveRtl.value,
+    isLoading: readerLoading.value,
+  }),
+)
+
+function syncResourceNavigationState(): void {
+  const idx = d2Reader.value?.currentResource
+  if (typeof idx === 'number' && Number.isFinite(idx)) {
+    currentResourceIndex.value = idx
+  }
+  const total = d2Reader.value?.totalResources
+  if (typeof total === 'number' && Number.isFinite(total)) {
+    totalResourceCount.value = total
+  }
+}
+
+function navigateChapterByDelta(delta: -1 | 1): void {
+  cancelPendingClick()
+  cancelPendingFocusResnap()
+  setStudyNavigationCooldown()
+  const targetIndex = currentResourceIndex.value + delta
+  if (targetIndex < 0 || targetIndex >= totalResourceCount.value) {
+    return
+  }
+  const readingOrder = Array.isArray(d2Reader.value?.readingOrder)
+    ? (d2Reader.value.readingOrder as Array<{Href?: string; href?: string}>)
+    : []
+  const targetItem = readingOrder[targetIndex]
+  const rawHref = targetItem?.Href || targetItem?.href
+  if (rawHref) {
+    const targetHref = resolveReaderResourceHref(rawHref)
+    if (targetHref) {
+      requestedChapterHref = targetHref
+      void Promise.resolve(
+        d2Reader.value.goTo({
+          href: targetHref,
+          locations: {progression: 0} as Locations,
+        } as Locator),
+      ).catch(error => reportContentFailure(error, readerLoadGeneration))
+      return
+    }
+  }
+  if (delta < 0) {
+    d2Reader.value.previousResource()
+  } else {
+    d2Reader.value.nextResource()
+  }
+}
+
+function executeBottomNavAction(action: BottomNavAction): void {
+  if (action === 'previous_chapter') {
+    navigateChapterByDelta(-1)
+    return
+  }
+  if (action === 'next_chapter') {
+    navigateChapterByDelta(1)
+    return
+  }
+  if (action === 'previous_page') {
+    void navigateBackward()
+    return
+  }
+  void navigateForward()
+}
+
+function openTocFromBottomBar(): void {
+  cancelPendingClick()
+  setStudyNavigationCooldown()
+  showToc.value = !showToc.value
+}
 
 const shortcutsD2Reader = {
   'CTRL+Space': {
@@ -1705,6 +2238,11 @@ onBeforeUnmount(() => {
   window.removeEventListener('resize', handleViewportResize)
   setStudyInteractionActive(false)
   cancelPendingClick()
+  cancelPendingFocusResnap()
+  if (notificationTimer !== undefined) {
+    window.clearTimeout(notificationTimer)
+    notificationTimer = undefined
+  }
   applyImeBottomInset(0)
   disposeReaderNavigation()
   d2Reader.value.stop?.()
@@ -1713,6 +2251,7 @@ onBeforeUnmount(() => {
 function disposeReaderNavigation(): void {
   commandLoopStopped = true
   cancelPendingClick()
+  cancelPendingFocusResnap()
   setStudyInteractionActive(false)
   if (deviceStatusTimer !== undefined) {
     window.clearInterval(deviceStatusTimer)
@@ -1725,6 +2264,10 @@ function disposeReaderNavigation(): void {
   removeFootnoteListeners = []
   removeStudyListeners.forEach(remove => remove())
   removeStudyListeners = []
+  removeIframePullListeners.forEach(remove => remove())
+  removeIframePullListeners = []
+  activePullSource = null
+  Object.assign(pullBookmarkState, pullBookmarkRecognizer.onCancel())
   siblingState.dispose()
   readerLoadGeneration++
   cleanupReaderContentSwipeNavigation()
@@ -1819,6 +2362,7 @@ let hadSelectionAtTouchStart = false
 let touchGestureBlocked = false
 
 function keyPressed(e: KeyboardEvent) {
+  externalFunctions.reportReaderActivity()
   if (isOverflowMenuOpen.value) return
   if (hasAnyOverlayOrStudyUi.value) {
     if (e.key === 'Escape') {
@@ -1836,6 +2380,7 @@ function keyPressed(e: KeyboardEvent) {
 }
 
 function clickThrough(e: MouseEvent) {
+  externalFunctions.reportReaderActivity()
   const blockedTarget = matchesElementSelector(
     e.target,
     '[data-reader-mark-id], [data-komelia-study-ui], [data-komelia-chrome], [data-komelia-popup], [role="toolbar"], [role="dialog"], [role="menu"]',
@@ -1868,6 +2413,7 @@ function clickThrough(e: MouseEvent) {
 }
 
 function touchStart(e: TouchEvent) {
+  externalFunctions.reportReaderActivity()
   const touchTargetBlocked = matchesElementSelector(
     e.target,
     '[data-komelia-study-ui], [data-komelia-chrome], [data-komelia-popup], [role="toolbar"], [role="dialog"], [role="menu"]',
@@ -1889,9 +2435,36 @@ function touchStart(e: TouchEvent) {
   touchAxisLock = null
   isDraggingHorizontal.value = false
   dragPreviewX.value = 0
+  if (activePullSource === null) {
+    const imeOrZoomBlocked = document.documentElement.dataset.komeliaImeOpen === 'true' || (window.visualViewport?.scale ?? 1) > 1.02
+    const nextPull = pullBookmarkRecognizer.onStart({
+      x: touch.clientX,
+      y: touch.clientY,
+      safeTop: getSafeAreaInsets().safeTop,
+      touchCount: e.touches.length,
+      scrollTop: getReaderScrollElement()?.scrollTop ?? 0,
+      zoomScale: window.visualViewport?.scale ?? 1,
+      blocked: imeOrZoomBlocked,
+    })
+    Object.assign(pullBookmarkState, nextPull)
+    activePullSource = nextPull.active ? 'parent' : null
+  }
 }
 
 function touchMove(e: TouchEvent) {
+  if (activePullSource === 'parent' && pullBookmarkState.active) {
+    const touch = e.changedTouches[0]
+    const imeOrZoomBlocked = document.documentElement.dataset.komeliaImeOpen === 'true' || (window.visualViewport?.scale ?? 1) > 1.02
+    if (!touch || e.touches.length !== 1 || imeOrZoomBlocked || isReaderNavigationBlocked(false, hadSelectionAtTouchStart)) {
+      Object.assign(pullBookmarkState, pullBookmarkRecognizer.onCancel())
+      activePullSource = null
+    } else {
+      const nextPull = pullBookmarkRecognizer.onMove({x: touch.clientX, y: touch.clientY, blocked: false})
+      Object.assign(pullBookmarkState, nextPull)
+      if (!nextPull.active) activePullSource = null
+      if (nextPull.active) return
+    }
+  }
   if (touchGestureBlocked || isReaderNavigationBlocked(false, hadSelectionAtTouchStart)) {
     isDraggingHorizontal.value = false
     dragPreviewX.value = 0
@@ -1919,9 +2492,23 @@ function touchCancel() {
   dragPreviewX.value = 0
   touchGestureBlocked = false
   hadSelectionAtTouchStart = false
+  if (activePullSource === 'parent') {
+    activePullSource = null
+    Object.assign(pullBookmarkState, pullBookmarkRecognizer.onCancel())
+  }
 }
 
 function touchEnd(e: TouchEvent) {
+  if (activePullSource === 'parent') {
+    activePullSource = null
+    const {triggered} = pullBookmarkRecognizer.onEnd()
+    Object.assign(pullBookmarkState, pullBookmarkRecognizer.getState())
+    if (triggered) {
+      touchCancel()
+      void toggleCurrentBookmark()
+      return
+    }
+  }
   const blockedTarget = matchesElementSelector(
     e.target,
     '[data-komelia-study-ui], [data-komelia-chrome], [data-komelia-popup], [role="toolbar"], [role="dialog"], [role="menu"]',
@@ -2012,6 +2599,7 @@ function singleClick(x: number, y: number) {
 }
 
 async function navigateForward(): Promise<void> {
+  cancelPendingFocusResnap()
   if (verticalScroll.value && d2Reader.value.atEnd) {
     d2Reader.value.nextResource()
     return
@@ -2024,6 +2612,7 @@ async function navigateForward(): Promise<void> {
 }
 
 async function navigateBackward(): Promise<void> {
+  cancelPendingFocusResnap()
   if (verticalScroll.value && d2Reader.value.atStart) {
     d2Reader.value.previousResource()
     return
@@ -2084,6 +2673,7 @@ async function setupState(currentBookId: string): Promise<void> {
   selectionToolbar.value = undefined
   activeMarkPopover.value = null
   cancelPendingClick()
+  cancelPendingFocusResnap()
   const loadGeneration = ++readerLoadGeneration
   readerLoading.value = true
   requestedChapterHref = undefined
@@ -2098,11 +2688,13 @@ async function setupState(currentBookId: string): Promise<void> {
 async function loadPublication(currentBookId: string, loadGeneration: number) {
   siblingState.reset(currentBookId)
   bookId.value = currentBookId
-  const [loadedAnnotations, initialFocusId] = await Promise.all([
+  const [loadedAnnotations, initialFocusId, loadedBookmarks] = await Promise.all([
     externalFunctions.getBookAnnotations().catch(() => []),
     externalFunctions.consumeInitialAnnotationId().catch(() => null),
+    externalFunctions.getBookBookmarks().catch(() => []),
   ])
   bookAnnotations.value = loadedAnnotations
+  bookBookmarks.value = loadedBookmarks
   pendingFocusAnnotationId = initialFocusId || undefined
   book.value = await externalFunctions.bookGet(currentBookId)
   series.value = await externalFunctions.getOneSeries(book.value.seriesId)
@@ -2221,13 +2813,16 @@ async function loadPublication(currentBookId: string, loadGeneration: number) {
   tocs.toc = d2Reader.value.tableOfContents
   tocs.landmarks = d2Reader.value.landmarks
   tocs.pageList = d2Reader.value.pageList
+  syncResourceNavigationState()
   applyIframeStudyState()
 
 }
 
 function handleResourceReady(loadGeneration: number): void {
   if (loadGeneration !== readerLoadGeneration || failedLoadGeneration === loadGeneration) return
+  syncResourceNavigationState()
   attachIframeStudyListeners()
+  attachIframePullListeners()
   attachFootnoteListeners()
   applyIframeStudyState()
   scheduleReaderContentSwipeNavigationSetup()
@@ -2311,18 +2906,8 @@ function nextAnimationFrame(frameWindow: Window = window): Promise<void> {
   return new Promise(resolve => frameWindow.requestAnimationFrame(() => resolve()))
 }
 
-function historyBack() {
-  d2Reader.value.historyBack()
-}
-
-function historyForward() {
-  d2Reader.value.historyForward()
-}
-
 function updateCurrentLocation(location: Locator): Promise<Locator> {
-  // handle history
-  historyCanGoBack.value = (d2Reader.value.historyCurrentIndex ?? 0) > 0
-  historyCanGoForward.value = (d2Reader.value.historyCurrentIndex ?? 0) < (d2Reader.value.history?.length ?? 0) - 1
+  syncResourceNavigationState()
 
   markProgress(location)
   currentLocation.value = location
@@ -2331,6 +2916,26 @@ function updateCurrentLocation(location: Locator): Promise<Locator> {
   const nextHref = normalizeChapterHref(location.href || '')
   if (doc && (lastRenderedStudyDoc !== doc || lastRenderedStudyHref !== nextHref || !!pendingFocusAnnotationId)) {
     applyIframeStudyState()
+  }
+  externalFunctions.reportReaderActivity()
+  const chapterKey = nextHref ? `${bookId.value}:${nextHref}` : ''
+  if (chapterKey && doc?.body) {
+    const existing = chapterUnitsCache.get(chapterKey) ?? 0
+    if (existing <= 0) {
+      const counted = countReadableUnits(doc.body.innerText || doc.body.textContent || '').totalEffectiveUnits
+      if (counted > 0) {
+        chapterUnitsCache.set(chapterKey, counted)
+        chapterUnitsVersion.value += 1
+      }
+    }
+  }
+  const metrics = resolveKomgaChapterProgress(location)
+  if (metrics.reliable) {
+    trackedUnitsPerMin.value = chapterSpeedTracker.observeProgress({
+      chapterKey: metrics.chapterKey,
+      readUnits: metrics.readUnits,
+      nowMs: Date.now(),
+    })
   }
   return new Promise(function (resolve, _) {
     resolve(location)
@@ -2497,10 +3102,18 @@ function changeFontSize(increase: boolean) {
   fontSize.value += increase ? 10 : -10
 }
 
-function sendNotification(message: string, timeout: number = 4000) {
+function sendNotification(message: string, timeout: number = DEFAULT_NOTIFICATION_TIMEOUT_MS) {
+  if (notificationTimer !== undefined) {
+    window.clearTimeout(notificationTimer)
+    notificationTimer = undefined
+  }
   notification.timeout = timeout
   notification.message = message
   notification.enabled = true
+  notificationTimer = window.setTimeout(() => {
+    notification.enabled = false
+    notificationTimer = undefined
+  }, timeout)
 }
 
 async function markProgress(location: Locator) {
@@ -2820,5 +3433,107 @@ async function markProgress(location: Locator) {
 .komelia-drawer-tabs-window {
   height: calc(100% - 48px);
   overflow-y: auto;
+}
+.komelia-pull-bookmark-pill {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 46;
+  padding: 5px 14px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  color: #f8fafc;
+  background: rgba(15, 23, 42, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.25);
+  backdrop-filter: blur(10px);
+  pointer-events: none;
+  transition: transform 120ms ease-out, background-color 120ms ease-out;
+}
+.komelia-pull-bookmark-pill.is-armed {
+  background: rgba(29, 78, 216, 0.92);
+  border-color: rgba(147, 197, 253, 0.55);
+}
+.komelia-pull-bookmark-pill.is-reduced-motion {
+  transition: none;
+}
+.komelia-bottom-progress-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 40px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.komelia-bottom-progress-btn:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+</style>
+<style>
+.komelia-komga-toast {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  top: calc(var(--komelia-safe-top, env(safe-area-inset-top, 0px)) + 16px);
+  z-index: 2600;
+  max-width: min(320px, calc(100vw - 32px));
+  padding: 9px 18px;
+  border-radius: 999px;
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.35;
+  text-align: center;
+  pointer-events: none;
+  writing-mode: horizontal-tb;
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+.komelia-komga-toast.has-toolbar {
+  top: calc(var(--komelia-safe-top, env(safe-area-inset-top, 0px)) + 72px);
+}
+.komelia-komga-toast.is-light {
+  background: rgba(15, 23, 42, 0.88);
+  color: #f8fafc;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.22);
+}
+.komelia-komga-toast.is-sepia {
+  background: rgba(59, 47, 35, 0.90);
+  color: #fdf8ee;
+  border: 1px solid rgba(253, 248, 238, 0.16);
+  box-shadow: 0 10px 28px rgba(59, 47, 35, 0.22);
+}
+.komelia-komga-toast.is-dark {
+  background: rgba(30, 41, 59, 0.92);
+  color: #f1f5f9;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42);
+}
+.komelia-komga-toast-fade-enter-active,
+.komelia-komga-toast-fade-leave-active {
+  transition: opacity 180ms ease, transform 180ms ease;
+}
+.komelia-komga-toast-fade-enter-from,
+.komelia-komga-toast-fade-leave-to {
+  opacity: 0;
+  transform: translate(-50%, -6px);
+}
+@media (prefers-reduced-motion: reduce) {
+  .komelia-komga-toast-fade-enter-active,
+  .komelia-komga-toast-fade-leave-active {
+    transition: none;
+  }
+  .komelia-komga-toast-fade-enter-from,
+  .komelia-komga-toast-fade-leave-to {
+    transform: translateX(-50%);
+  }
 }
 </style>

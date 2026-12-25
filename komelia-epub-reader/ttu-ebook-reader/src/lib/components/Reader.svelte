@@ -114,7 +114,7 @@
     getReferencePoints,
     pulseElement
   } from '$lib/functions/range-util';
-  import {externalFunctions} from "$lib/external";
+  import {externalFunctions, type NativeReaderBookmarkDto} from "$lib/external";
   import ReaderChrome from '$lib/components/reader/ReaderChrome.svelte';
   import ReaderNavigationDrawer from '$lib/components/reader/ReaderNavigationDrawer.svelte';
   import SelectionActionToolbar from '$lib/components/reader/SelectionActionToolbar.svelte';
@@ -151,7 +151,19 @@
     setStudyNavigationCooldown,
     shouldBlockReaderNavigation,
   } from '../../../../shared/annotation-utils.mjs';
+  import {
+    createPullDownBookmarkRecognizer,
+    extractReadableExcerpt,
+    findMatchingBookmark,
+    resolveBookmarkTargetCharacter,
+  } from '../../../../shared/bookmarks.mjs';
   import {buildTypographyCss} from '../../../../shared/typography.mjs';
+  import {
+    AdaptiveSpeedTracker,
+    countReadableUnits,
+    estimateChapterRemainingMinutes,
+    formatChapterRemainingLabel,
+  } from '../../../../shared/reading-estimate.mjs';
   import {TtuJumpHistory} from '$lib/functions/jump-history';
   import {
     deviceStatus$,
@@ -159,7 +171,7 @@
     refreshDeviceStatus,
     refreshImmersionState,
   } from '$lib/data/immersion';
-  import {t} from '$lib/i18n';
+  import {getLocale, t} from '$lib/i18n';
 
   interface Props {
     onSettingsClick: () => void;
@@ -225,9 +237,15 @@
   let activeSearchResultId: string | undefined = $state();
   let readerToastMessage = $state('');
   let savingQuoteCard = false;
+  let bookBookmarks = $state<NativeReaderBookmarkDto[]>([]);
+  let pullBookmarkState = $state({active: false, deltaY: 0, progress: 0, armed: false});
+  const pullBookmarkRecognizer = createPullDownBookmarkRecognizer();
   const jumpHistory = new TtuJumpHistory();
   let jumpReturnTarget: number | null = $state(null);
   let skipNextJumpObservation = false;
+  const chapterSpeedTracker = new AdaptiveSpeedTracker();
+  const chapterReadableUnitsCache = new Map<string, number>();
+  let chapterUnitsPerMin = $state(chapterSpeedTracker.getUnitsPerMinute());
 
   let initPromise = initialize();
 
@@ -437,6 +455,7 @@
   $effect(() => {
     if (bookCharCount) {
       document.dispatchEvent(new CustomEvent(PAGE_CHANGE, {detail: {exploredCharCount}}));
+      externalFunctions.reportReaderActivity();
     }
     if (skipNextJumpObservation) {
       skipNextJumpObservation = false;
@@ -477,6 +496,32 @@
   let readingProgressPercent = $derived(getReadingProgressPercent(exploredCharCount, bookCharCount));
   let readingProgressLabel = $derived(formatReadingProgress(exploredCharCount, bookCharCount));
   let activeChapterLabel = $derived(getActiveChapterLabel($sectionData$));
+  let activeChapterUnits = $derived(computeActiveChapterUnits($sectionData$, exploredCharCount));
+  let currentBookmarkTarget = $derived(getCurrentReaderBookmarkTarget($sectionData$, exploredCharCount, bookCharCount));
+  let currentMatchingBookmark = $derived(findMatchingBookmark(bookBookmarks, currentBookmarkTarget));
+  $effect(() => {
+    if (activeChapterUnits.reliable && activeChapterUnits.chapterKey) {
+      const nextRate = chapterSpeedTracker.observeProgress({
+        chapterKey: activeChapterUnits.chapterKey,
+        readUnits: activeChapterUnits.readUnits,
+        nowMs: Date.now(),
+      });
+      if (nextRate !== chapterUnitsPerMin) {
+        chapterUnitsPerMin = nextRate;
+      }
+    }
+  });
+  let chapterRemainingMinutes = $derived(
+    estimateChapterRemainingMinutes({
+      totalUnits: activeChapterUnits.totalUnits,
+      readUnits: activeChapterUnits.readUnits,
+      unitsPerMin: chapterUnitsPerMin,
+      reliable: activeChapterUnits.reliable,
+    })
+  );
+  let chapterRemainingLabel = $derived(
+    formatChapterRemainingLabel(chapterRemainingMinutes, getLocale())
+  );
   let currentBookId = $derived($rawBookData$?.id || '');
   let currentBookAnnotations = $derived($studyAnnotations$);
   let readerSearchIndex = $derived(buildReaderSearchIndex($bookData$?.htmlContent || '', $sectionData$));
@@ -515,6 +560,9 @@
     if (currentBookId && currentBookId !== preloadedAnnotationsBookId) {
       preloadedAnnotationsBookId = currentBookId;
       void loadStudyAnnotations(currentBookId).catch((error) => logger.warn(error));
+      void externalFunctions.getBookBookmarks()
+        .then((list) => { bookBookmarks = list; })
+        .catch((error) => logger.warn(error));
     }
   });
 
@@ -617,6 +665,10 @@
     document.addEventListener('click', openFootnote, true);
     document.addEventListener('ttu-action', handleAction, false)
     document.addEventListener('pointerdown', handleDocumentPointerDown, true);
+    document.addEventListener('touchstart', handlePullTouchStart, {passive: true});
+    document.addEventListener('touchmove', handlePullTouchMove, {passive: true});
+    document.addEventListener('touchend', handlePullTouchEnd, {passive: true});
+    document.addEventListener('touchcancel', handlePullTouchCancel, {passive: true});
 
     let stopped = false;
     void refreshImmersionState().catch((error) => logger.warn(error));
@@ -704,6 +756,10 @@
     document.removeEventListener('click', openFootnote, true);
     document.removeEventListener('ttu-action', handleAction, false);
     document.removeEventListener('pointerdown', handleDocumentPointerDown, true);
+    document.removeEventListener('touchstart', handlePullTouchStart);
+    document.removeEventListener('touchmove', handlePullTouchMove);
+    document.removeEventListener('touchend', handlePullTouchEnd);
+    document.removeEventListener('touchcancel', handlePullTouchCancel);
 
     readerImageGalleryPictures$.next([]);
   });
@@ -813,6 +869,209 @@
     return activeChapter?.label || t('Current chapter');
   }
 
+  function computeActiveChapterUnits(
+    sectionData: SectionWithProgress[] | undefined,
+    explored: number,
+  ): { chapterKey: string; totalUnits: number; readUnits: number; reliable: boolean } {
+    if (!sectionData?.length) {
+      return { chapterKey: '', totalUnits: 0, readUnits: 0, reliable: false };
+    }
+    const [mainChapters, currentChapterIndex] = getChapterData(sectionData);
+    const activeChapter = mainChapters[currentChapterIndex] || sectionData[sectionData.length - 1];
+    const chapterChars = activeChapter?.characters ?? 0;
+    const chapterStart = activeChapter?.startCharacter ?? 0;
+    if (!activeChapter || chapterChars <= 0) {
+      return { chapterKey: activeChapter?.reference || '', totalUnits: 0, readUnits: 0, reliable: false };
+    }
+
+    const chapterKey = `${currentBookId}:${activeChapter.reference}`;
+    let totalUnits: number = chapterReadableUnitsCache.get(chapterKey) ?? 0;
+    if (totalUnits <= 0) {
+      let text = '';
+      if (typeof document !== 'undefined') {
+        const parts = sectionData.filter(
+          (section) => section.reference === activeChapter.reference || section.parentChapter === activeChapter.reference
+        );
+        text = parts.map((part) => document.getElementById(part.reference)?.textContent || '').join(' ');
+      }
+      const counted = text.trim() ? countReadableUnits(text).totalEffectiveUnits : 0;
+      if (counted > 0) {
+        totalUnits = counted;
+        chapterReadableUnitsCache.set(chapterKey, counted);
+      } else {
+        totalUnits = chapterChars;
+      }
+    }
+
+    const fraction = Math.min(1, Math.max(0, (explored - chapterStart) / chapterChars));
+    return {
+      chapterKey,
+      totalUnits,
+      readUnits: totalUnits * fraction,
+      reliable: totalUnits > 0,
+    };
+  }
+
+  function getCurrentReaderBookmarkTarget(
+    sectionData: SectionWithProgress[] | undefined,
+    explored: number,
+    totalChars: number,
+  ): {
+    chapterHref: string;
+    chapterTitle: string;
+    progression: number | null;
+    characterOffset: number;
+  } {
+    if (!sectionData?.length) {
+      return {
+        chapterHref: '',
+        chapterTitle: '',
+        progression: null,
+        characterOffset: Math.max(0, Math.round(explored)),
+      };
+    }
+    const [mainChapters, currentChapterIndex] = getChapterData(sectionData);
+    const activeChapter = mainChapters[currentChapterIndex] || sectionData[sectionData.length - 1];
+    const currentSub = sectionData.find((section) => section.progress < 100) || sectionData[sectionData.length - 1];
+    const chapterHref = activeChapter?.reference || currentSub?.reference || '';
+    const chapterChars = activeChapter?.characters ?? 0;
+    const chapterStart = activeChapter?.startCharacter ?? 0;
+    const progression = chapterChars > 0
+      ? Math.min(1, Math.max(0, (explored - chapterStart) / chapterChars))
+      : (totalChars > 0 ? Math.min(1, Math.max(0, explored / totalChars)) : null);
+    return {
+      chapterHref,
+      chapterTitle: activeChapter?.label || t('Current chapter'),
+      progression,
+      characterOffset: Math.max(0, Math.round(explored)),
+    };
+  }
+
+  function extractCurrentTtuExcerpt(chapterHref: string): string {
+    const selectedText = typeof window !== 'undefined' ? window.getSelection()?.toString() : '';
+    if (selectedText?.trim()) {
+      return extractReadableExcerpt(selectedText, 64);
+    }
+    if (typeof document === 'undefined' || !chapterHref) return '';
+    const chapterEl = document.getElementById(chapterHref);
+    if (!chapterEl) return '';
+    const text = chapterEl.textContent || '';
+    return extractReadableExcerpt(text, 64);
+  }
+
+  async function toggleCurrentReaderBookmark() {
+    const target = getCurrentReaderBookmarkTarget($sectionData$, exploredCharCount, bookCharCount);
+    if (!target.chapterHref) return;
+    setStudyNavigationCooldown();
+    const res = await externalFunctions.toggleBookBookmark({
+      chapterHref: target.chapterHref,
+      chapterTitle: target.chapterTitle,
+      label: target.chapterTitle,
+      excerpt: extractCurrentTtuExcerpt(target.chapterHref),
+      progression: target.progression,
+      characterOffset: target.characterOffset,
+      engine: 'ttsu',
+    });
+    if (!res) return;
+    bookBookmarks = res.bookmarks;
+    showReaderToast(t(res.action === 'removed' ? 'Bookmark removed' : 'Bookmark added'));
+  }
+
+  async function deleteReaderBookmark(bm: NativeReaderBookmarkDto) {
+    setStudyNavigationCooldown();
+    bookBookmarks = await externalFunctions.deleteBookBookmark(bm.id);
+    showReaderToast(t('Bookmark deleted'));
+  }
+
+  function goToReaderBookmark(bm: NativeReaderBookmarkDto) {
+    setStudyNavigationCooldown();
+    showHeader = false;
+    tocIsOpen$.next(false);
+    const bookId = getBookIdSync();
+    const targetChar = resolveBookmarkTargetCharacter(bm, $sectionData$, bookCharCount);
+    const data = bookId && targetChar !== null
+      ? createBookmarkDataFromCharacter(bookId, $sectionData$, targetChar)
+      : undefined;
+    if (!data || !bookmarkManager || targetChar === null) {
+      showReaderToast(t('Unable to jump to bookmark'));
+      return;
+    }
+    jumpReturnTarget = jumpHistory.recordJump(exploredCharCount, targetChar, true);
+    bookmarkManager.scrollToBookmark(data, customReadingPointScrollOffset);
+  }
+
+  function isPullGestureBlocked(target?: EventTarget | null): boolean {
+    if (hasOverlayOrStudyUi || showHeader || showFooter) return true;
+    if (typeof document !== 'undefined' && document.documentElement.dataset.komeliaImeOpen === 'true') return true;
+    if (typeof window !== 'undefined' && ((window.visualViewport?.scale ?? 1) > 1.02 || Boolean(window.getSelection()?.toString().trim()))) {
+      return true;
+    }
+    if (target instanceof Element && target.closest('[data-komelia-study-ui], [data-komelia-chrome], [data-komelia-popup], [role="toolbar"], [role="dialog"], [role="menu"]')) {
+      return true;
+    }
+    return false;
+  }
+
+  function getReaderPullScrollTop(): number {
+    if (typeof document === 'undefined' || typeof window === 'undefined') return 0;
+    const bookEl = document.querySelector('.book-content');
+    return Math.max(
+      window.scrollY || 0,
+      document.documentElement?.scrollTop || 0,
+      document.scrollingElement?.scrollTop || 0,
+      bookEl?.scrollTop || 0,
+    );
+  }
+
+  function getSafeTopPx(): number {
+    if (typeof document === 'undefined') return 0;
+    const val = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--komelia-safe-top'));
+    return Number.isFinite(val) ? val : 0;
+  }
+
+  function handlePullTouchStart(event: TouchEvent) {
+    const touch = event.changedTouches[0];
+    if (!touch) return;
+    pullBookmarkState = pullBookmarkRecognizer.onStart({
+      x: touch.clientX,
+      y: touch.clientY,
+      safeTop: getSafeTopPx(),
+      touchCount: event.touches.length,
+      scrollTop: getReaderPullScrollTop(),
+      zoomScale: typeof window !== 'undefined' ? (window.visualViewport?.scale ?? 1) : 1,
+      blocked: isPullGestureBlocked(event.target),
+    });
+  }
+
+  function handlePullTouchMove(event: TouchEvent) {
+    if (!pullBookmarkState.active) return;
+    const touch = event.changedTouches[0];
+    if (!touch) return;
+    if (event.touches.length !== 1 || isPullGestureBlocked(null)) {
+      pullBookmarkState = pullBookmarkRecognizer.onCancel();
+      return;
+    }
+    pullBookmarkState = pullBookmarkRecognizer.onMove({
+      x: touch.clientX,
+      y: touch.clientY,
+      blocked: false,
+    });
+  }
+
+  function handlePullTouchEnd() {
+    if (!pullBookmarkState.active) return;
+    const {triggered} = pullBookmarkRecognizer.onEnd();
+    pullBookmarkState = pullBookmarkRecognizer.getState();
+    if (triggered) {
+      void toggleCurrentReaderBookmark();
+    }
+  }
+
+  function handlePullTouchCancel() {
+    if (!pullBookmarkState.active) return;
+    pullBookmarkState = pullBookmarkRecognizer.onCancel();
+  }
+
   function showReaderMenu() {
     showHeader = true;
     showFooter = true;
@@ -833,6 +1092,7 @@
   }
 
   function handleDocumentPointerDown(event: PointerEvent) {
+    externalFunctions.reportReaderActivity();
     hadSelectionAtPointerDown = Boolean(window.getSelection()?.toString().trim());
     if (!selectionToolbarState) {
       return;
@@ -1005,6 +1265,7 @@
   }
 
   function onKeydown(ev: KeyboardEvent) {
+    externalFunctions.reportReaderActivity();
     if (noteEditorState) {
       if (ev.key === 'Escape') {
         ev.preventDefault();
@@ -1669,6 +1930,8 @@
       onCopyProgress={copyProgressWithFeedback}
       onToggleAutoScroll={toggleAutoScroll}
       onAutoScrollMultiplierChange={updateAutoScrollMultiplier}
+      isCurrentBookmarked={Boolean(currentMatchingBookmark)}
+      onToggleBookmark={() => void toggleCurrentReaderBookmark()}
   />
   {#if showHeader}
     <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -1825,7 +2088,7 @@
         </div>
       {/if}
       <div class="komelia-micro-bottom">
-        <span class="komelia-micro-pill">{readingProgressPercent.toFixed(1)}% · {exploredCharCount} / {bookCharCount}</span>
+        <span class="komelia-micro-pill">{readingProgressPercent.toFixed(1)}% · {chapterRemainingLabel} · {exploredCharCount} / {bookCharCount}</span>
         {#if microMeta}
           <span class="komelia-micro-pill">{microMeta}</span>
         {/if}
@@ -1928,6 +2191,22 @@
     />
   {/if}
 
+  {#if pullBookmarkState.active && !$tocIsOpen$}
+    <div
+        class="komelia-pull-bookmark-pill writing-horizontal-tb fixed left-1/2 z-[46] -translate-x-1/2 rounded-full px-3.5 py-1.5 text-xs font-medium shadow-lg backdrop-blur-md"
+        class:is-armed={pullBookmarkState.armed}
+        class:is-reduced-motion={prefersReducedChromeMotion()}
+        style:top={`calc(var(--komelia-safe-top, env(safe-area-inset-top, 0px)) + ${Math.round(Math.min(36, 12 + pullBookmarkState.deltaY * 0.25))}px)`}
+        aria-live="polite"
+    >
+      {#if pullBookmarkState.armed}
+        {t(currentMatchingBookmark ? 'Release to remove bookmark' : 'Release to add bookmark')}
+      {:else}
+        {t('Pull down to add bookmark')}
+      {/if}
+    </div>
+  {/if}
+
   {#if readerToastMessage}
     <div
         class="komelia-reader-toast rounded-full px-4 py-2 text-sm font-medium shadow-xl shadow-black/25 backdrop-blur-md"
@@ -1952,6 +2231,11 @@
           {searchResults}
           {activeSearchResultId}
           annotations={currentBookAnnotations}
+          bookmarks={bookBookmarks}
+          isCurrentBookmarked={Boolean(currentMatchingBookmark)}
+          onToggleCurrentBookmark={() => void toggleCurrentReaderBookmark()}
+          onBookmarkClick={goToReaderBookmark}
+          onBookmarkDelete={(bm) => void deleteReaderBookmark(bm)}
           onClose={() => {
             setStudyNavigationCooldown();
             tocIsOpen$.next(false);
@@ -1999,6 +2283,7 @@
 <svelte:window
     on:keydown={onKeydown}
     on:click={handleReaderChromeClick}
+    on:wheel|passive={() => externalFunctions.reportReaderActivity()}
     on:beforeunload={handleUnload}
     on:resize={() => {
   }}
@@ -2106,5 +2391,19 @@
     text-align: center;
     writing-mode: horizontal-tb;
     pointer-events: none;
+  }
+  .komelia-pull-bookmark-pill {
+    background: rgba(15, 23, 42, 0.86);
+    color: #f8fafc;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    pointer-events: none;
+    transition: transform 120ms ease-out, background-color 120ms ease-out;
+  }
+  .komelia-pull-bookmark-pill.is-armed {
+    background: rgba(29, 78, 216, 0.92);
+    border-color: rgba(147, 197, 253, 0.55);
+  }
+  .komelia-pull-bookmark-pill.is-reduced-motion {
+    transition: none;
   }
 </style>

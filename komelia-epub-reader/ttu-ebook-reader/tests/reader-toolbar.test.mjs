@@ -31,11 +31,14 @@ test('reader edge controls reveal on pointer or keyboard focus without covering 
     assert.equal(await page.locator('output').textContent(), 'next');
 
     const touch = await browser.newPage({viewport: {width: 1280, height: 800}, hasTouch: true, isMobile: true});
-    await touch.goto(`${server.url}?footer&surface=glass`);
+    await touch.goto(`${server.url}?surface=glass`);
     const touchEdge = touch.locator('button[data-komelia-chrome][aria-label="Previous page"]');
     await touchEdge.waitFor({state: 'attached'});
     assert.equal(await touchEdge.evaluate(node => getComputedStyle(node).display), 'none');
+    await touch.goto(`${server.url}?footer&surface=glass`);
     const footerPrevious = touch.locator('#ttu-page-footer button[aria-label="Previous page"]');
+    await footerPrevious.waitFor();
+    assert.equal(await touchEdge.count(), 0);
     await footerPrevious.click();
     assert.equal(await touch.locator('output').textContent(), 'previous');
   } finally {

@@ -73,6 +73,7 @@ suspend fun bindEpubImmersionBridge(
     platformType: PlatformType,
     readState: () -> EpubImmersionState,
     applyPatch: suspend (EpubImmersionPatch) -> EpubImmersionState,
+    onUserActivity: () -> Unit = {},
 ) {
     webview.bind<Unit, String?>("waitForReaderCommand") {
         commandChannel.awaitNext()
@@ -90,6 +91,9 @@ suspend fun bindEpubImmersionBridge(
             batteryPercent = status.batteryPercent,
             isCharging = status.isCharging,
         )
+    }
+    webview.bind<Unit, Unit>("reportReaderActivity") {
+        onUserActivity()
     }
     // Keep parameter explicit for parity across platform callers
     @Suppress("UNUSED_EXPRESSION")

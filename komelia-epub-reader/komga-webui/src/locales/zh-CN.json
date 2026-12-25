@@ -739,6 +739,9 @@
     "sibling_error_previous": "上一本查询失败，请点击“上一本”重试。",
     "sibling_error_next": "下一本查询失败，请点击“下一本”重试。",
     "current_chapter": "当前章节",
+    "previous_chapter": "上一章",
+    "next_chapter": "下一章",
+    "open_toc": "打开目录",
     "loading_book": "正在准备书籍…",
     "page_of": "第 {page} 页，共 {count} 页",
     "settings": {
@@ -828,6 +831,21 @@
       "add_note": "写笔记",
       "edit_note": "编辑笔记",
       "mark_actions": "划线操作"
+    },
+    "bookmarks": {
+      "tab_title": "书签",
+      "add": "添加书签",
+      "remove": "移除书签",
+      "added": "已添加书签",
+      "removed": "已移除书签",
+      "deleted": "已删除书签",
+      "empty": "还没有书签",
+      "count": "共 {count} 个书签",
+      "pull_hint": "下拉添加书签",
+      "release_add": "松手添加书签",
+      "release_remove": "松手移除书签",
+      "delete": "删除",
+      "jump_failed": "无法跳转到该书签位置"
     },
     "return_to_previous_position": "返回跳转前位置",
     "dismiss_return_pill": "关闭返回提示",

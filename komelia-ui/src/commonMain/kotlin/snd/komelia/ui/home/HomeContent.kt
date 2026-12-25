@@ -196,7 +196,14 @@ private fun DisplayContent(
                     )
                 }
             }
-            if (activeFilterNumber == HOME_ALL_TAB_ID && (onOpenNotesHub != null || onOpenReadingStats != null)) {
+            val shouldShowShortcuts = activeFilterNumber == HOME_ALL_TAB_ID &&
+                (onOpenNotesHub != null || onOpenReadingStats != null)
+            var shortcutsEmitted = false
+            fun emitReadingShortcuts() {
+                if (!shouldShowShortcuts || shortcutsEmitted) {
+                    return
+                }
+                shortcutsEmitted = true
                 item(span = { GridItemSpan(maxLineSpan) }, key = "home-reading-shortcuts") {
                     HomeReadingShortcutsRow(
                         notesCount = notesCount,
@@ -208,7 +215,7 @@ private fun DisplayContent(
                         dailyGoalMinutes = dailyGoalMinutes,
                         readingStreakDays = readingStreakDays,
                         onOpenReadingStats = onOpenReadingStats,
-                        modifier = Modifier.padding(end = if (mac) 0.dp else 12.dp),
+                        modifier = Modifier.padding(top = 6.dp, end = if (mac) 0.dp else 12.dp),
                     )
                 }
             }
@@ -224,25 +231,34 @@ private fun DisplayContent(
                     macPreview = mac,
                     onViewAll = onShowRecent,
                 )
+                emitReadingShortcuts()
             }
             for (data in filters) {
                 if (activeFilterNumber == HOME_ALL_TAB_ID || data.filter.order == activeFilterNumber) {
                     if (activeFilterNumber == HOME_ALL_TAB_ID && recentlyReadBooks.isNotEmpty() && isReadingOverviewFilter(data.filter)) continue
                     when (data) {
-                        is BookFilterData -> BookFilterEntry(
-                            label = data.filter.label,
-                            books = data.books,
-                            featuredBook = featured?.takeIf {
-                                it.groupOrder == data.filter.order &&
-                                    (activeFilterNumber != HOME_ALL_TAB_ID || recentlyReadBooks.isEmpty())
-                            }?.book,
-                            bookMenuActions = bookMenuActions,
-                            onBookClick = onBookClick,
-                            onBookReadClick = onBookReadClick,
-                            preview = activeFilterNumber == HOME_ALL_TAB_ID,
-                            macPreview = mac,
-                            onViewAll = { onFilterChange(data.filter.order) },
-                        )
+                        is BookFilterData -> {
+                            BookFilterEntry(
+                                label = data.filter.label,
+                                books = data.books,
+                                featuredBook = featured?.takeIf {
+                                    it.groupOrder == data.filter.order &&
+                                        (activeFilterNumber != HOME_ALL_TAB_ID || recentlyReadBooks.isEmpty())
+                                }?.book,
+                                bookMenuActions = bookMenuActions,
+                                onBookClick = onBookClick,
+                                onBookReadClick = onBookReadClick,
+                                preview = activeFilterNumber == HOME_ALL_TAB_ID,
+                                macPreview = mac,
+                                onViewAll = { onFilterChange(data.filter.order) },
+                            )
+                            if (activeFilterNumber == HOME_ALL_TAB_ID &&
+                                recentlyReadBooks.isEmpty() &&
+                                data.filter.order == featured?.groupOrder
+                            ) {
+                                emitReadingShortcuts()
+                            }
+                        }
 
                         is SeriesFilterData -> SeriesFilterEntries(
                             label = data.filter.label,
@@ -256,6 +272,7 @@ private fun DisplayContent(
                     }
                 }
             }
+            emitReadingShortcuts()
         }
     }
 }

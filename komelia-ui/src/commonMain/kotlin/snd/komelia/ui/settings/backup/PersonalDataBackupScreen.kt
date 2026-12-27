@@ -82,6 +82,9 @@ import snd.komelia.reader.BackupItemType
 import snd.komelia.reader.ReaderAnnotationRepository
 import snd.komelia.reader.ReaderBookmarkRepository
 import snd.komelia.reader.ReaderDataBackupPreview
+import snd.komelia.reader.ReaderDataBackupApplyResult
+import snd.komelia.reader.StaleReaderPreviewException
+import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.personal_data_preview_changed
 import snd.komelia.reader.ReadingStatsRepository
 import snd.komelia.reader.applyReaderDataBackup
 import snd.komelia.reader.encodeReaderDataBackup
@@ -108,6 +111,7 @@ class PersonalDataBackupScreen : Screen {
                 onSaveJson = { suggestedName, json ->
                     saveReaderBackupJsonFile(suggestedName, json)
                 },
+                importTransaction = factory::applyReaderImport,
                 onLegacyPreview = factory::unassignedReadingData,
                 onPickJson = {
                     readReaderBackupJsonFile()
@@ -130,6 +134,8 @@ internal fun PersonalDataBackupContent(
     statsRepository: ReadingStatsRepository,
     onSaveJson: suspend (suggestedFileName: String, jsonContent: String) -> Boolean,
     onPickJson: suspend () -> String?,
+    importTransaction: suspend (ReaderAnnotationRepository, suspend () -> ReaderDataBackupApplyResult) ->
+        ReaderDataBackupApplyResult = { _, apply -> apply() },
     onLegacyPreview: (suspend () -> ReaderDataBackupEnvelope)? = null,
     onNotifySuccess: (String) -> Unit = {},
     onNotifyError: (String) -> Unit = {},
@@ -152,8 +158,8 @@ internal fun PersonalDataBackupContent(
     var busy by remember { mutableStateOf(false) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
-    var preview by remember { mutableStateOf<ReaderDataBackupPreview?>(null) }
-    val choices = remember { mutableStateMapOf<BackupConflictKey, BackupConflictChoice>() }
+    var preview by remember(annotationRepository) { mutableStateOf<ReaderDataBackupPreview?>(null) }
+    val choices = remember(annotationRepository) { mutableStateMapOf<BackupConflictKey, BackupConflictChoice>() }
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -398,13 +404,16 @@ internal fun PersonalDataBackupContent(
                                     busy = true
                                     errorMessage = null
                                     try {
-                                        val result = applyReaderDataBackup(
-                                            preview = activePreview,
-                                            choices = choices.toMap(),
-                                            annotationRepository = annotationRepository,
-                                            bookmarkRepository = bookmarkRepository,
-                                            statsRepository = statsRepository,
-                                        )
+                                        val decisions = choices.toMap()
+                                        val result = importTransaction(annotationRepository) {
+                                            applyReaderDataBackup(
+                                                preview = activePreview,
+                                                choices = decisions,
+                                                annotationRepository = annotationRepository,
+                                                bookmarkRepository = bookmarkRepository,
+                                                statsRepository = statsRepository,
+                                            )
+                                        }
                                         preview = null
                                         choices.clear()
                                         val msg = getString(
@@ -419,10 +428,13 @@ internal fun PersonalDataBackupContent(
                                     } catch (e: CancellationException) {
                                         throw e
                                     } catch (e: Exception) {
-                                        val msg = getString(
-                                            Res.string.personal_data_import_failed,
-                                            e.message ?: "error",
-                                        )
+                                        preview = null
+                                        choices.clear()
+                                        val msg = if (e is StaleReaderPreviewException) {
+                                            getString(Res.string.personal_data_preview_changed)
+                                        } else {
+                                            getString(Res.string.personal_data_import_failed, e.message ?: "error")
+                                        }
                                         errorMessage = msg
                                         onNotifyError(msg)
                                     } finally {

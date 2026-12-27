@@ -1,5 +1,6 @@
 package snd.komelia.ui
 
+import snd.komelia.reader.ReaderAnnotationRepository
 import snd.komelia.reader.AccountReaderAnnotationRepository
 import snd.komelia.reader.AccountReaderBookmarkRepository
 import snd.komelia.reader.AccountReadingStatsRepository
@@ -735,6 +736,19 @@ class ViewModelFactory(
         }
         accountCache = account to scoped
         return scoped
+    }
+
+    internal suspend fun applyReaderImport(
+        expected: ReaderAnnotationRepository,
+        apply: suspend () -> snd.komelia.reader.ReaderDataBackupApplyResult,
+    ): snd.komelia.reader.ReaderDataBackupApplyResult {
+        suspend fun checkedImport(): snd.komelia.reader.ReaderDataBackupApplyResult {
+            if (getReaderAnnotationRepository() !== expected) {
+                throw snd.komelia.reader.StaleReaderPreviewException()
+            }
+            return apply()
+        }
+        return appRepositories.readerImportTransaction?.execute { checkedImport() } ?: checkedImport()
     }
 
     internal suspend fun unassignedReadingData() = with(appRepositories) {

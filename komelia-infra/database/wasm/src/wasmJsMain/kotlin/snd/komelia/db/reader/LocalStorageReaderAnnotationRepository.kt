@@ -12,7 +12,7 @@ import snd.komelia.reader.ReaderAnnotationRepository
 import snd.komelia.reader.normalizeAnnotationChapterHref
 import kotlin.time.Clock
 
-private const val readerAnnotationsKey = "readerAnnotations"
+internal const val readerAnnotationsKey = "readerAnnotations"
 
 class LocalStorageReaderAnnotationRepository : ReaderAnnotationRepository {
     private val changes = MutableStateFlow(0L)

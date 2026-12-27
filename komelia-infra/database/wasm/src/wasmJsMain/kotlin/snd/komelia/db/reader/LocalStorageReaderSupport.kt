@@ -42,3 +42,27 @@ internal fun registerCrossTabStorageListener(changes: MutableStateFlow<Long>) {
         }
     }
 }
+
+// Reader storage operations run synchronously on the browser event loop.
+// Free changed values first so a quota failure leaves space for the originals.
+object ReaderStorageTransaction : snd.komelia.db.TransactionTemplate {
+    private val keys = listOf(
+        readerAnnotationsKey, readerBookmarksKey, readingSessionsKey, readingCompletionsKey, readingGoalsKey,
+    )
+
+    override suspend fun <T> execute(statement: suspend () -> T): T {
+        val before = keys.associateWith { localStorage.getItem(it) }
+        try {
+            return statement()
+        } catch (failure: Throwable) {
+            val changed = before.filter { (key, value) -> localStorage.getItem(key) != value }
+            changed.keys.forEach { localStorage.removeItem(it) }
+            changed.forEach { (key, value) ->
+                if (value != null) {
+                    localStorage[key] = value
+                }
+            }
+            throw failure
+        }
+    }
+}

@@ -199,6 +199,7 @@ class DesktopAppModule(
                     )
                 )
             },
+            readerImportTransaction = ExposedTransactionTemplate(databases.app),
             readerAnnotationRepository = ExposedReaderAnnotationRepository(databases.app),
             readerBookmarkRepository = ExposedReaderBookmarkRepository(databases.app),
             readingStatsRepository = ExposedReadingStatsRepository(databases.app),

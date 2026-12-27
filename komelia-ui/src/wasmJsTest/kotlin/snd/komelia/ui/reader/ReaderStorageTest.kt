@@ -17,6 +17,25 @@ import kotlin.test.assertTrue
 
 class ReaderStorageTest {
     @Test
+    fun failedImportRestoresPreviousValues() = runTest {
+        val key = "readerBookmarks"
+        val original = localStorage.getItem(key)
+        try {
+            localStorage[key] = "{}"
+            val failure = runCatching {
+                snd.komelia.db.reader.ReaderStorageTransaction.execute {
+                    localStorage[key] = "changed"
+                    error("interrupted")
+                }
+            }.exceptionOrNull()
+            assertEquals("interrupted", failure?.message)
+            assertEquals("{}", localStorage.getItem(key))
+        } finally {
+            if (original == null) localStorage.removeItem(key) else localStorage[key] = original
+        }
+    }
+
+    @Test
     fun reopenPreservesTombstonesAndInterruptsCheckpointsOnlyOnce() = runTest {
         val saved = listOf("readerBookmarks", "readingSessions").associateWith { localStorage.getItem(it) }
         try {

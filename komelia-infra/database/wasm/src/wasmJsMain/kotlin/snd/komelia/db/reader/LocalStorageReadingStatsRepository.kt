@@ -12,9 +12,9 @@ import snd.komelia.reader.ReadingGoalSettings
 import snd.komelia.reader.ReadingSessionRecord
 import snd.komelia.reader.ReadingStatsRepository
 
-private const val readingSessionsKey = "readingSessions"
-private const val readingCompletionsKey = "readingCompletions"
-private const val readingGoalsKey = "readingGoals"
+internal const val readingSessionsKey = "readingSessions"
+internal const val readingCompletionsKey = "readingCompletions"
+internal const val readingGoalsKey = "readingGoals"
 
 class LocalStorageReadingStatsRepository : ReadingStatsRepository {
     private val sessionChanges = MutableStateFlow(0L)

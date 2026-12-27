@@ -19,6 +19,21 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class ReaderBookmarkAndStatsSqliteTest {
+    @Test
+    fun importRollbackIncludesRepositoryWrites() = runBlocking {
+        val database = KomeliaDatabase(createTempDirectory("reader-rollback").toString()).app
+        val bookmarks = ExposedReaderBookmarkRepository(database)
+        val failure = runCatching {
+            snd.komelia.db.ExposedTransactionTemplate(database).execute {
+                bookmarks.upsertRaw(ReaderBookmark("id", "book", chapterHref = "a", createdAt = 1, updatedAt = 1))
+                check(bookmarks.getAll().size == 1)
+                error("interrupted")
+            }
+        }.exceptionOrNull()
+        assertEquals("interrupted", failure?.message)
+        assertTrue(bookmarks.getAll().isEmpty())
+    }
+
 
     @Test
     fun bookmarksPersistSoftDeleteAndSurviveDatabaseReopen() = runBlocking {

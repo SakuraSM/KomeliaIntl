@@ -1621,6 +1621,7 @@
     <string name="personal_data_apply_import">确认导入</string>
     <string name="personal_data_cancel_import">取消</string>
     <string name="personal_data_import_success">导入完成：新增 %1$d、覆盖更新 %2$d、保留两份 %3$d、保留本地 %4$d</string>
+    <string name="personal_data_preview_changed">账号或阅读数据已变更，请重新预览后再导入。</string>
     <string name="personal_data_import_failed">导入失败，未写入变更：%1$s</string>
     <string name="home_reading_stats_title">阅读统计</string>
     <string name="home_reading_stats_summary_goal">今日 %1$d/%2$d 分钟</string>

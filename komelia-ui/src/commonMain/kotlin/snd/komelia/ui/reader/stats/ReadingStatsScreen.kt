@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -44,6 +45,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -52,6 +54,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -264,7 +267,7 @@ internal fun ReadingStatsContent(
                 item(key = "heatmap") {
                     StatsHeatmapCard(
                         heatmapYear = summary.heatmapYear,
-                        maxYear = today.year,
+                        today = today,
                         days = summary.heatmapDays,
                         onYearChange = onHeatmapYearChange,
                     )
@@ -640,7 +643,7 @@ private fun StatsTrendCard(
 @Composable
 private fun StatsHeatmapCard(
     heatmapYear: Int,
-    maxYear: Int,
+    today: LocalDate,
     days: List<HeatmapDayBucket>,
     onYearChange: (Int) -> Unit,
 ) {
@@ -685,7 +688,7 @@ private fun StatsHeatmapCard(
                     )
                     IconButton(
                         onClick = { onYearChange(heatmapYear + 1) },
-                        enabled = heatmapYear < maxYear,
+                        enabled = heatmapYear < today.year,
                         modifier = Modifier.testTag("stats-heatmap-next-year"),
                     ) {
                         Icon(Icons.Rounded.ChevronRight, null)
@@ -693,36 +696,48 @@ private fun StatsHeatmapCard(
                 }
             }
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(3.dp),
-            ) {
-                for (week in weeks) {
-                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        for (row in 0 until 7) {
-                            val cell = week.getOrNull(row)
-                            if (cell == null) {
-                                Spacer(Modifier.size(11.dp))
-                            } else {
-                                val isSelected = selectedDay?.date == cell.date
-                                val cellColor = heatmapLevelColor(cell.level)
-                                val borderColor = if (isSelected) {
-                                    MaterialTheme.colorScheme.onSurface
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val cellSize = 11.dp
+                val gap = 3.dp
+                val scroll = key(heatmapYear) {
+                    // Keep future weeks reachable, but start with the latest elapsed week in view.
+                    val latestWeek = weeks.indexOfLast { week -> week.any { it != null && it.date <= today } }
+                    val end = with(LocalDensity.current) {
+                        (latestWeek + 1) * cellSize.roundToPx() + latestWeek * gap.roundToPx()
+                    }
+                    rememberScrollState(initial = (end - constraints.maxWidth).coerceAtLeast(0))
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(scroll),
+                    horizontalArrangement = Arrangement.spacedBy(gap),
+                ) {
+                    for (week in weeks) {
+                        Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+                            for (row in 0 until 7) {
+                                val cell = week.getOrNull(row)
+                                if (cell == null) {
+                                    Spacer(Modifier.size(cellSize))
                                 } else {
-                                    cellColor
+                                    val isSelected = selectedDay?.date == cell.date
+                                    val cellColor = heatmapLevelColor(cell.level)
+                                    val borderColor = if (isSelected) {
+                                        MaterialTheme.colorScheme.onSurface
+                                    } else {
+                                        cellColor
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .size(cellSize)
+                                            .clip(RoundedCornerShape(2.dp))
+                                            .background(cellColor)
+                                            .border(if (isSelected) 1.dp else 0.dp, borderColor, RoundedCornerShape(2.dp))
+                                            .clickable {
+                                                selectedDay = if (isSelected) null else cell
+                                            },
+                                    )
                                 }
-                                Box(
-                                    modifier = Modifier
-                                        .size(11.dp)
-                                        .clip(RoundedCornerShape(2.dp))
-                                        .background(cellColor)
-                                        .border(if (isSelected) 1.dp else 0.dp, borderColor, RoundedCornerShape(2.dp))
-                                        .clickable {
-                                            selectedDay = if (isSelected) null else cell
-                                        },
-                                )
                             }
                         }
                     }

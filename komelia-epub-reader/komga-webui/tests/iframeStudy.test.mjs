@@ -561,3 +561,14 @@ test('listenForIframeStudyEvents attaches capture listeners to frameWindow, inte
   assert.equal(winListeners.size, 0)
   assert.equal(docListeners.size, 0)
 })
+
+test('a repeated TTU quote in a later paragraph resolves nearest its chapter offset', () => {
+  const {doc} = makeMockDocumentForHighlight({rects: [], boundingRect: {left: 0, width: 10}})
+  const text = doc.createTreeWalker().nextNode()
+  text.nodeValue = text.textContent = 'Marker one.  Marker two.'
+  renderIframeAnnotations(doc, [{
+    id: 'book:chapter.xhtml:12:18:1234', bookId: 'book', chapterHref: 'chapter.xhtml',
+    startCharacter: 1012, endCharacter: 1018, quoteText: 'Marker', createdAt: 1234,
+  }], 'chapter.xhtml')
+  assert.equal(text.nodeValue, 'Marker one.  ')
+})

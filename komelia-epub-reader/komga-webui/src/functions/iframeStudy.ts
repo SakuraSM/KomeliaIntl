@@ -1,4 +1,4 @@
-import {ANNOTATION_MARK_CSS, normalizeChapterHref, wrapRangeTextNodes} from '../../../shared/annotation-utils.mjs'
+import {ANNOTATION_MARK_CSS, chapterTextOffset, nearestQuoteIndex, normalizeChapterHref, wrapRangeTextNodes} from '../../../shared/annotation-utils.mjs'
 import {applyChineseConversionToRoot, convertChineseText} from '../../../shared/chinese-convert.mjs'
 import {buildTypographyCss, type EpubTypographyState} from '../../../shared/typography.mjs'
 import type {KomgaReaderAnnotationDto} from '@/external'
@@ -112,14 +112,14 @@ function getBodyTextOffset(body: Element, targetNode: Node, targetOffset: number
   return undefined
 }
 
-function findBodyTextPosition(body: Element, targetOffset: number): {node: Text; offset: number} | undefined {
+function findBodyTextPosition(body: Element, targetOffset: number, edge: 'start' | 'end'): {node: Text; offset: number} | undefined {
   const walker = body.ownerDocument.createTreeWalker(body, 4 /* NodeFilter.SHOW_TEXT */)
   let remaining = targetOffset
   let current = walker.nextNode()
   while (current) {
     const text = current as Text
     const length = text.textContent?.length ?? 0
-    if (remaining <= length) {
+    if (remaining < length || (remaining === length && edge === 'end')) {
       return {node: text, offset: Math.max(0, remaining)}
     }
     remaining -= length
@@ -128,7 +128,7 @@ function findBodyTextPosition(body: Element, targetOffset: number): {node: Text;
   return undefined
 }
 
-function findRangeByNormalizedText(body: Element, needle: string): Range | undefined {
+function findRangeByNormalizedText(body: Element, needle: string, expected = 0): Range | undefined {
   const normalizedTarget = convertChineseText(needle.replace(/\s+/g, ' ').trim(), 'to_simplified')
   if (!normalizedTarget) return undefined
   const walker = body.ownerDocument.createTreeWalker(body, 4 /* NodeFilter.SHOW_TEXT */)
@@ -146,11 +146,11 @@ function findRangeByNormalizedText(body: Element, needle: string): Range | undef
     node = walker.nextNode()
   }
 
-  let matchIndex = combined.indexOf(normalizedTarget)
+  let matchIndex = nearestQuoteIndex(combined, normalizedTarget, expected)
   let matchLen = normalizedTarget.length
   if (matchIndex < 0 && normalizedTarget.length >= 10) {
     const prefix = normalizedTarget.slice(0, 10)
-    matchIndex = combined.indexOf(prefix)
+    matchIndex = nearestQuoteIndex(combined, prefix, expected)
     matchLen = prefix.length
   }
   if (matchIndex < 0) return undefined
@@ -160,7 +160,7 @@ function findRangeByNormalizedText(body: Element, needle: string): Range | undef
   let endPos: {node: Text; offset: number} | undefined
   for (const item of nodes) {
     const itemEnd = item.start + item.simplified.length
-    if (!startPos && matchIndex >= item.start && matchIndex <= itemEnd) {
+    if (!startPos && matchIndex >= item.start && matchIndex < itemEnd) {
       startPos = {node: item.node, offset: matchIndex - item.start}
     }
     if (!endPos && endIndex >= item.start && endIndex <= itemEnd) {
@@ -219,9 +219,11 @@ export function renderIframeAnnotations(
   for (const annotation of chapterMarks) {
     try {
       let range: Range | undefined
-      if (annotation.startCharacter >= 0 && annotation.endCharacter > annotation.startCharacter) {
-        const startPos = findBodyTextPosition(body, annotation.startCharacter)
-        const endPos = findBodyTextPosition(body, annotation.endCharacter)
+      const start = chapterTextOffset(annotation)
+      const length = annotation.endCharacter - annotation.startCharacter
+      if (start >= 0 && length > 0) {
+        const startPos = findBodyTextPosition(body, start, 'start')
+        const endPos = findBodyTextPosition(body, start + length, 'end')
         if (startPos && endPos) {
           const candidate = frameDoc.createRange()
           candidate.setStart(startPos.node, startPos.offset)
@@ -234,7 +236,7 @@ export function renderIframeAnnotations(
         }
       }
       if (!range) {
-        range = findRangeByNormalizedText(body, annotation.quoteText)
+        range = findRangeByNormalizedText(body, annotation.quoteText, start)
       }
       if (!range) continue
 

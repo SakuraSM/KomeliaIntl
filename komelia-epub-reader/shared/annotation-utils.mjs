@@ -16,6 +16,44 @@ const QUOTE_CARD_PALETTES = {
   dark: { bg: '#151921', card: '#1d2430', ink: '#edf2f7', muted: '#94a3b8', accent: '#60a5fa', border: '#2e384a' },
 };
 
+// TTU stores book-wide offsets, whereas Readium uses chapter-local offsets.
+export function chapterTextOffset(annotation, sectionStart = 0) {
+  if (annotation.locatorJson) {
+    try {
+      const locator = JSON.parse(annotation.locatorJson);
+      if (Number.isSafeInteger(locator?.komeliaChapterOffset) && locator.komeliaChapterOffset >= 0) {
+        return locator.komeliaChapterOffset;
+      }
+      if (locator?.locations) return annotation.startCharacter;
+    } catch {
+      // Older imports can lack a usable locator.
+    }
+  }
+
+  // Beta.1 TTU IDs included the original local range. Only accept a fully
+  // matching generated ID and range length, never arbitrary numeric suffixes.
+  const href = normalizeChapterHref(annotation.chapterHref || annotation.chapterReference);
+  const prefix = `${annotation.bookId}:${href}:`;
+  if (href && annotation.id?.startsWith(prefix)) {
+    const [start, end] = annotation.id.slice(prefix.length).split(':').map(Number);
+    if (Number.isSafeInteger(start) && start >= 0 && end > start &&
+        end - start === annotation.endCharacter - annotation.startCharacter &&
+        annotation.id === `${prefix}${start}:${end}:${annotation.createdAt}`) {
+      return start;
+    }
+  }
+  return annotation.startCharacter - sectionStart;
+}
+
+export function nearestQuoteIndex(text, quote, expected = 0) {
+  if (!quote) return -1;
+  const left = text.lastIndexOf(quote, expected);
+  const right = text.indexOf(quote, expected);
+  if (left < 0) return right;
+  if (right < 0) return left;
+  return right - expected < expected - left ? right : left;
+}
+
 export function normalizeChapterHref(href) {
   if (!href) return '';
   const withoutFragment = String(href).split('#', 1)[0].trim();

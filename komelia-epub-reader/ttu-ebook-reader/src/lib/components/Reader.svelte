@@ -8,6 +8,7 @@
     resolveReaderViewportDimensions,
     shouldSuppressImeViewportResize,
   } from "../../../../shared/chrome-appearance.mjs";
+  import {chapterTextOffset, normalizeChapterHref} from '../../../../shared/annotation-utils.mjs';
   import {nativeExitErrorMessage} from '$lib/components/reader/native-exit';
   import {
     debounceTime,
@@ -1473,7 +1474,15 @@
     setStudyNavigationCooldown();
     showHeader = false;
     tocIsOpen$.next(false);
-    scrollToCharacter(annotation.startCharacter, true);
+    const section = $sectionData$?.find(item =>
+      normalizeChapterHref(item.reference) === normalizeChapterHref(annotation.chapterReference)
+    );
+    if (!section) {
+      showReaderToast(t('Unable to jump to bookmark'));
+      return;
+    }
+    const start = section.startCharacter || 0;
+    scrollToCharacter(start + chapterTextOffset(annotation, start), true);
   }
 
   async function handleAnnotationDelete(annotation: ReaderAnnotation) {

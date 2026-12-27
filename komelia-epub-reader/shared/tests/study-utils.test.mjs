@@ -247,3 +247,18 @@ test('D2Reader patch guards touch swipes and keyboard turns during active study 
   assert.match(d2Patch, /komeliaStudySuppressUntil/);
   assert.doesNotMatch(d2Patch, /reader\.css\.map/);
 });
+
+test('chapter offsets distinguish TTU, Readium and older unrecognized IDs', async () => {
+  const {chapterTextOffset, nearestQuoteIndex} = await import('../annotation-utils.mjs');
+  const annotation = {
+    id: 'book:c.xhtml:12:18:123', bookId: 'book', chapterReference: 'c.xhtml',
+    createdAt: 123, startCharacter: 1012, endCharacter: 1018,
+  };
+  assert.equal(chapterTextOffset(annotation), 12);
+  assert.equal(chapterTextOffset({...annotation, id: 'other', locatorJson: '{"komeliaChapterOffset":12}'}), 12);
+  assert.equal(chapterTextOffset({...annotation, id: 'other', startCharacter: 12, locatorJson: '{"locations":{}}'}, 1000), 12);
+  assert.equal(chapterTextOffset({...annotation, id: 'book:c.xhtml:8:9:123'}, 1000), 12);
+  assert.equal(nearestQuoteIndex('Marker one.  Marker two.', 'Marker', 12), 13);
+  assert.equal(nearestQuoteIndex('Marker one.  Marker two.', 'Marker', 2), 0);
+  assert.equal(nearestQuoteIndex('Marker one.  Marker two.', 'other', 3), -1);
+});

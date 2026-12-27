@@ -16,7 +16,7 @@ import {
   type ReaderAnnotationStyle,
   type ReaderAnnotationsByBook
 } from '$lib/data/reader-annotation';
-import {normalizeChapterHref, wrapRangeTextNodes} from '../../../../shared/annotation-utils.mjs';
+import {chapterTextOffset, nearestQuoteIndex, normalizeChapterHref, wrapRangeTextNodes} from '../../../../shared/annotation-utils.mjs';
 import {convertChineseText} from '../../../../shared/chinese-convert.mjs';
 
 const SEARCH_SNIPPET_RADIUS = 36;
@@ -213,6 +213,7 @@ export function createAnnotationFromRange(
     type: READER_ANNOTATION_TYPE_HIGHLIGHT,
     bookId,
     chapterReference: normalizedHref,
+    locatorJson: JSON.stringify({href: normalizedHref, komeliaChapterOffset: startOffset}),
     chapterTitle: chapterTitle || startSection.section.label || '',
     chapterIndex: startSection.index,
     startCharacter: (startSection.section.startCharacter || 0) + startOffset,
@@ -319,8 +320,8 @@ function renderSingleMark(
   }
 
   let range: Range | undefined;
-  const startOffset = annotation.startCharacter - (section.startCharacter || 0);
-  const endOffset = annotation.endCharacter - (section.startCharacter || 0);
+  const startOffset = chapterTextOffset(annotation, section.startCharacter);
+  const endOffset = startOffset + (annotation.endCharacter - annotation.startCharacter);
 
   if (startOffset >= 0 && endOffset > startOffset) {
     const start = findTextPosition(sectionRoot, startOffset, 'start');
@@ -382,12 +383,7 @@ function findQuoteFallbackRange(sectionRoot: Element, quoteText: string, expecte
     }
     node = walker.nextNode();
   }
-  let idx = combined.indexOf(target);
-  if (idx >= 0 && idx < expected) {
-    const left = combined.lastIndexOf(target, expected);
-    const right = combined.indexOf(target, expected);
-    idx = right >= 0 && right - expected < expected - left ? right : left;
-  }
+  const idx = nearestQuoteIndex(combined, target, expected);
   if (idx < 0) return undefined;
   const endIdx = idx + target.length;
   let startEntry: {node: Text; offset: number} | undefined;

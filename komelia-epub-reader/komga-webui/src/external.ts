@@ -334,7 +334,7 @@ export default class ExternalFunctions {
     }
 
     async deleteBookBookmark(id: string): Promise<KomgaReaderBookmarkDto[]> {
-        if (typeof window.deleteBookBookmark !== 'function') return []
+        if (typeof window.deleteBookBookmark !== 'function') throw new Error('Study bridge unavailable')
         return this.callbackResult(window.deleteBookBookmark({id})).then(list => list ?? [])
     }
 
@@ -349,12 +349,12 @@ export default class ExternalFunctions {
     }
 
     async upsertBookAnnotation(annotation: KomgaAnnotationUpsertPayload): Promise<KomgaReaderAnnotationDto[]> {
-        if (typeof window.upsertBookAnnotation !== 'function') return []
+        if (typeof window.upsertBookAnnotation !== 'function') throw new Error('Study bridge unavailable')
         return this.callbackResult(window.upsertBookAnnotation(annotation)).then(list => list ?? [])
     }
 
     async deleteBookAnnotation(bookId: string, id: string): Promise<KomgaReaderAnnotationDto[]> {
-        if (typeof window.deleteBookAnnotation !== 'function') return []
+        if (typeof window.deleteBookAnnotation !== 'function') throw new Error('Study bridge unavailable')
         return this.callbackResult(window.deleteBookAnnotation({bookId, id})).then(list => list ?? [])
     }
 

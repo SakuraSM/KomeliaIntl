@@ -4,7 +4,7 @@
   import type {ReaderAnnotationStyle} from '$lib/data/reader-annotation';
   import type {SelectionToolbarState} from '$lib/functions/reader-interactions';
   import {t} from '$lib/i18n';
-  import {ANNOTATION_COLORS, ANNOTATION_STYLES, computeFloatingPopoverPosition} from '../../../../../shared/annotation-utils.mjs';
+  import {ANNOTATION_COLORS, ANNOTATION_STYLES, computeFloatingPopoverPosition, selectionToolbarGap} from '../../../../../shared/annotation-utils.mjs';
 
   interface Props {
     selection: SelectionToolbarState;
@@ -58,7 +58,7 @@
       safeTop,
       safeBottom,
       margin: 12,
-      gap: 12,
+      gap: selectionToolbarGap(),
     });
   });
 </script>
@@ -66,7 +66,7 @@
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_interactive_supports_focus -->
 <div
     data-komelia-study-ui
-    class="writing-horizontal-tb fixed z-[70] flex w-[332px] max-w-[calc(100vw-24px)] flex-col gap-1.5 rounded-2xl bg-slate-950/92 p-2 text-white shadow-2xl shadow-black/40 backdrop-blur-md"
+    class="writing-horizontal-tb fixed z-[70] flex w-[332px] max-w-[calc(100vw-24px)] flex-col gap-1.5 rounded-2xl bg-slate-950/[.92] p-2 text-white shadow-2xl shadow-black/40 backdrop-blur-md"
     style:left={`${position.left}px`}
     style:top={`${position.top}px`}
     role="toolbar"

@@ -1,6 +1,6 @@
 <script lang="ts">
   import {tick} from 'svelte';
-  import type {SectionWithProgress} from '$lib/components/book-reader/book-toc/book-toc';
+  import type {Section} from '$lib/data/books-db';
   import type {ReaderAnnotation} from '$lib/data/reader-annotation';
   import {
     clearReaderMarks,
@@ -12,9 +12,9 @@
   interface Props {
     annotations: ReaderAnnotation[];
     activeSearchResult?: ReaderSearchResult;
-    sectionData?: SectionWithProgress[];
+    sectionData?: Section[];
     htmlContent: string;
-    exploredCharCount: number;
+    isPaginated: boolean;
     chineseConversion?: ChineseConversionMode;
     focusAnnotationId?: string | null;
     onFocusAnnotationHandled?: () => void;
@@ -25,7 +25,7 @@
     activeSearchResult,
     sectionData,
     htmlContent,
-    exploredCharCount,
+    isPaginated,
     chineseConversion = 'none',
     focusAnnotationId = null,
     onFocusAnnotationHandled,
@@ -36,7 +36,7 @@
     const currentSearch = activeSearchResult;
     const currentSections = sectionData;
     htmlContent;
-    exploredCharCount;
+    isPaginated;
     const currentConversion = chineseConversion;
     const currentFocusId = focusAnnotationId;
 
@@ -53,7 +53,9 @@
       applying = true;
       observer?.disconnect();
       try {
-        clearReaderMarks(container);
+        if (currentConversion !== 'none') {
+          clearReaderMarks(container);
+        }
         applyChineseConversionToRoot(container, currentConversion);
         renderReaderMarks(
           container,
@@ -88,6 +90,7 @@
     };
 
     const attachAndApply = () => {
+      rafId = undefined;
       if (disposed) return;
       const container = document.querySelector('.book-content');
       if (!container) {
@@ -96,7 +99,12 @@
       }
       if (!observer) {
         observer = new MutationObserver(() => {
-          applyMarks();
+          if (rafId === undefined) {
+            rafId = window.requestAnimationFrame(() => {
+              rafId = undefined;
+              applyMarks();
+            });
+          }
         });
       }
       applyMarks();

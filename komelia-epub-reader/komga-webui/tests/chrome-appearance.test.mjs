@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   applyImeBottomInset,
+  createViewportGuard,
   normalizeChromeAppearance,
   parseImeBottomCommand,
   refreshChromeAppearance,
@@ -143,4 +144,31 @@ test('viewport resize suppression and TTU dimension resolver ignore IME height s
     ),
     {width: 1024, height: 640},
   );
+});
+
+test('a delayed appearance reply cannot undo a newer IME open or close', async () => {
+  for (const [oldHeight, latest] of [[0, 320], [320, 0]]) {
+    const root = {dataset: {}};
+    let reply;
+    const request = refreshChromeAppearance({
+      getChromeAppearance: () => new Promise(resolve => { reply = resolve; }),
+    }, root);
+    applyImeBottomInset(latest, root);
+    reply({result: {imeBottomDp: oldHeight}});
+    await request;
+    assert.equal(root.dataset.komeliaImeOpen, latest ? 'true' : undefined);
+  }
+});
+
+test('late height restoration does not expose the keyboard-sized layout', () => {
+  const guard = createViewportGuard(() => assert.fail('unexpected deferred resize'));
+  for (let i = 0; i < 20; i++) {
+    guard.hold({width: 412, height: 915});
+    assert.equal(guard.blocked(true, 412, 590), true);
+    assert.equal(guard.blocked(false, 412, 590), true);
+    assert.equal(guard.blocked(false, 412, 870), true);
+    assert.equal(guard.blocked(false, 412, 915), false);
+  }
+  guard.hold({width: 412, height: 915});
+  assert.equal(guard.blocked(true, 915, 412), false);
 });

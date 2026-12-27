@@ -263,6 +263,12 @@ const zhCN: Record<string, string> = {
   'Unable to jump to bookmark': '无法跳转到该书签位置',
 };
 
+const en: Record<string, string> = {
+  style_highlight: 'Fill',
+  style_underline: 'Line',
+  style_wavy: 'Wave',
+};
+
 let activeLocale = 'en';
 
 export function setLocale(locale: string | undefined): void {
@@ -275,7 +281,7 @@ export function getLocale(): string {
 }
 
 export function t(message: string, values: MessageValues = {}): string {
-  const translated = activeLocale === 'zh-CN' ? (zhCN[message] ?? message) : message;
+  const translated = (activeLocale === 'zh-CN' ? zhCN : en)[message] ?? message;
   return Object.entries(values).reduce(
     (result, [key, value]) => result.replaceAll(`{${key}}`, String(value)),
     translated,

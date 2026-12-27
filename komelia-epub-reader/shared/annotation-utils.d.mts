@@ -77,6 +77,7 @@ export function setStudyNavigationCooldown(
 export function getStudyNavigationSuppressUntil(
   root?: { dataset?: Record<string, string | undefined> },
 ): number;
+export function selectionToolbarGap(): number;
 export function computeFloatingPopoverPosition(
   options: FloatingPopoverPositionOptions,
 ): { left: number; top: number };

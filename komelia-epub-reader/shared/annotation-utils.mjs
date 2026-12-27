@@ -339,6 +339,11 @@ export function getStudyNavigationSuppressUntil(
   return Number.isFinite(raw) ? raw : 0;
 }
 
+// Leave space for the system Copy/Share toolbar and selection handles.
+export function selectionToolbarGap() {
+  return document.documentElement.dataset.komeliaPlatform === 'android' ? 84 : 12;
+}
+
 export function computeFloatingPopoverPosition({
   anchorRect,
   viewportWidth,

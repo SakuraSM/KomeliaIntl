@@ -30,7 +30,7 @@ window.exitTrace = [];
 Object.assign(window, {
   getBookData: async () => ({result: {
     id: 'synthetic', title: 'Synthetic', styleSheet: '',
-    elementHtml: '<div id="chapter-one"><p>' + 'Synthetic reading text. '.repeat(300) + '</p></div>',
+    elementHtml: '<div id="chapter-one"><h2>Synthetic intro.</h2><p>' + 'Synthetic reading text. '.repeat(300) + '</p></div>',
     imageUrls: [], hasThumb: false, characters: 7200,
     sections: [{reference: 'chapter-one', label: 'First chapter', startCharacter: 0, characters: 7200, charactersWeight: 1}],
     lastBookModified: 1, lastBookOpen: 1,

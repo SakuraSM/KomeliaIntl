@@ -204,3 +204,77 @@ test('save failure actions are available and translated', async () => {
     await server.close();
   }
 });
+
+test('a successful annotation preload also loads existing bookmarks on entry', async () => {
+  const server = await startReaderToolbarServer(createServer, 'tests/reader-native-exit.fixture.ts');
+  const browser = await chromium.launch({executablePath: process.env.CHROME_BIN});
+  try {
+    const page = await browser.newPage({viewport: {width: 390, height: 844}});
+    await page.addInitScript(() => {
+      window.bookmarkReads = 0;
+      window.getBookAnnotations = async () => ({result: []});
+      window.getBookBookmarks = async () => {
+        window.bookmarkReads++;
+        return {result: [{id: 'saved', chapterHref: 'chapter-one', progression: 0}]};
+      };
+    });
+    await page.goto(server.url);
+    await page.locator('.book-content p').waitFor();
+    assert.equal(await page.evaluate(() => window.bookmarkReads), 1);
+  } finally {
+    await browser.close();
+    await server.close();
+  }
+});
+
+for (const mode of ['continuous', 'paginated']) {
+  test(`${mode} notes retain their draft on failure and keep the reading viewport stable`, async () => {
+    const server = await startReaderToolbarServer(createServer, 'tests/reader-native-exit.fixture.ts');
+    const browser = await chromium.launch({executablePath: process.env.CHROME_BIN});
+    try {
+      const page = await browser.newPage({viewport: {width: 412, height: 915}, isMobile: true});
+      await page.addInitScript(() => {
+        window.attempts = 0;
+        window.getBookAnnotations = async () => ({result: []});
+        window.upsertBookAnnotation = async note => {
+          if (++window.attempts === 1) throw new Error('offline');
+          return {result: [note]};
+        };
+      });
+      await page.goto(server.url);
+      await page.evaluate(async value => (await import('/src/lib/data/store.ts')).viewMode$.next(value), mode);
+      const paragraph = page.locator('.book-content p');
+      await paragraph.waitFor();
+      if (mode === 'paginated') await page.locator('.book-content-container').waitFor();
+      const content = page.locator('.book-content').first();
+      const before = await content.boundingBox();
+      await paragraph.evaluate(element => {
+        const text = document.createTreeWalker(element, NodeFilter.SHOW_TEXT).nextNode();
+        const range = document.createRange();
+        range.setStart(text, 0);
+        range.setEnd(text, 6);
+        getSelection().removeAllRanges();
+        getSelection().addRange(range);
+      });
+      await page.locator('[title="Write Note"]').click();
+      const note = page.locator('.komelia-note-textarea');
+      await note.fill('keep me');
+      await page.setViewportSize({width: 412, height: 590});
+      const save = page.getByRole('button', {name: 'Save', exact: true});
+      await save.click();
+      await page.getByText('Save failed', {exact: true}).waitFor();
+      assert.equal(await note.inputValue(), 'keep me');
+      assert.equal((await content.boundingBox()).height, before.height);
+      await save.click();
+      await note.waitFor({state: 'hidden'});
+      await page.setViewportSize({width: 412, height: 915});
+      assert.equal(await page.evaluate(() => window.attempts), 2);
+      await paragraph.locator('mark[data-reader-mark-id]').waitFor({timeout: 2000});
+      assert.equal(await page.locator('.book-content h2 mark').count(), 0);
+      assert.equal((await content.boundingBox()).height, before.height);
+    } finally {
+      await browser.close();
+      await server.close();
+    }
+  });
+}

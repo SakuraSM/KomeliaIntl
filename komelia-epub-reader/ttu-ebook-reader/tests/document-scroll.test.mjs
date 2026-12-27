@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { compile } from 'sass';
 import postcss from 'postcss';
@@ -7,7 +8,7 @@ import tailwindcss from 'tailwindcss';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
-const styles = compile(new URL('../src/app.scss', import.meta.url).pathname).css;
+const styles = compile(fileURLToPath(new URL('../src/app.scss', import.meta.url))).css;
 const { css } = await postcss([tailwindcss({ content: [{
   raw: '<body class="h-full w-full reader-horizontal-mode"><div id="app"><article class="book-content--writing-horizontal-rl"></article></div></body>',
   extension: 'html',

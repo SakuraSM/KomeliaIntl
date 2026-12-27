@@ -49,3 +49,9 @@ export function resolveReaderViewportDimensions(
 ): ReaderViewportDimensions;
 
 export function prefersReducedChromeMotion(): boolean;
+
+export function createViewportGuard(onSettled: () => void): {
+  hold(size: ReaderViewportDimensions): void;
+  blocked(active: boolean, width: number, height: number): boolean;
+  reset(): void;
+};

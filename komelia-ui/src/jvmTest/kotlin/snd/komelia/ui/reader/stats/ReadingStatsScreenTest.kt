@@ -116,15 +116,19 @@ class ReadingStatsScreenTest {
         }
 
         compose.onNodeWithTag("stats-goal-met-badge").assertIsDisplayed()
+        compose.onNodeWithTag("stats-goal-percent").assertTextContains("100%")
+        compose.onNodeWithTag("stats-trend-goal-caption").assertIsDisplayed()
         compose.onNodeWithTag("stats-heatmap-year").assertTextContains("2026")
 
         val grid = compose.onNode(hasScrollAction() and hasAnyAncestor(hasTestTag("stats-heatmap-card")))
         fun scrollRange() = grid.fetchSemanticsNode().config[SemanticsProperties.HorizontalScrollAxisRange]
         compose.onNodeWithTag("stats-list").performScrollToNode(hasTestTag("stats-heatmap-card"))
+        compose.onNodeWithTag("stats-heatmap-weekdays").assertIsDisplayed()
+        compose.onNodeWithTag("stats-heatmap-months").assertIsDisplayed()
         val initial = scrollRange().value()
-        // June 15 is in column 25 of 53. Later weeks remain scrollable.
+        // June 15 is in column 25 of 53; each week column uses 13dp cell + 3dp gap = 16dp.
         assertTrue(initial > 0f)
-        assertEquals(28 * 14f, scrollRange().maxValue() - initial)
+        assertEquals(28 * 16f, scrollRange().maxValue() - initial)
         compose.onNodeWithTag("stats-heatmap-next-year").assertIsNotEnabled()
 
         grid.performSemanticsAction(SemanticsActions.ScrollBy) { it(-30f, 0f) }

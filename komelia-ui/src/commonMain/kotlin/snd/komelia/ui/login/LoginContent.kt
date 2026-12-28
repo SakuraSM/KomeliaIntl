@@ -12,8 +12,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.FolderOpen
@@ -42,8 +43,6 @@ import androidx.compose.ui.focus.FocusRequester.Companion.FocusRequesterFactory.
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -72,6 +71,7 @@ import snd.komelia.ui.LocalPlatform
 import snd.komelia.ui.SignalFirstScreenReady
 import snd.komelia.ui.common.components.KomeliaWordmark
 import snd.komelia.ui.common.components.OutlinedHttpTextField
+import snd.komelia.ui.common.components.PasswordTextField
 import snd.komelia.ui.common.components.withTextFieldNavigation
 import snd.komelia.ui.platform.PlatformType
 import snd.komelia.ui.platform.PlatformType.DESKTOP
@@ -257,18 +257,12 @@ fun ColumnScope.LoginForm(
         singleLine = true,
     )
 
-    OutlinedTextField(
+    PasswordTextField(
         value = password,
         onValueChange = onPasswordChange,
-        visualTransformation = PasswordVisualTransformation(),
         label = { Text(stringResource(Res.string.login_password)) },
-        modifier = textFieldsModifier
-            .withTextFieldNavigation(
-                onEnterPress = { coroutineScope.launch { onLogin() } }
-            )
-            .focusRequester(third),
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-        singleLine = true,
+        onEnterPress = { coroutineScope.launch { onLogin() } },
+        modifier = textFieldsModifier.focusRequester(third),
     )
 
     if (errorMessage != null) {
@@ -315,7 +309,12 @@ fun ColumnScope.LoginForm(
             onClick = onLocalLibrarySelect,
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
         ) {
-            Icon(Icons.Rounded.FolderOpen, contentDescription = null)
+            Icon(
+                imageVector = Icons.Rounded.FolderOpen,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.width(8.dp))
             Text(stringResource(Res.string.login_local_library))
         }
     }

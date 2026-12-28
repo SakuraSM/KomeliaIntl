@@ -136,14 +136,18 @@
 [data-reader-mark-id][data-reader-mark-end="true"][data-has-note="true"]::after {
   content: '';
   display: inline-block;
-  width: 0.38em;
-  height: 0.38em;
-  margin-inline-start: 0.18em;
+  width: 0.42em;
+  height: 0.42em;
+  margin-inline-start: 0.2em;
   border-radius: 999px;
   background-color: var(--reader-mark-color, #00638d);
-  vertical-align: 0.35em;
+  box-shadow: 0 0 0 1px color-mix(in srgb, currentColor 32%, transparent);
+  vertical-align: 0.34em;
   text-decoration: none;
-  opacity: 0.92;
+  opacity: 0.96;
+}
+[data-reader-mark-id][data-has-note="true"] [data-reader-mark-id][data-reader-mark-end="true"][data-has-note="true"]::after {
+  display: none;
 }
 mark[data-komelia-search-mark] {
   background-color: rgba(112, 217, 255, 0.36);

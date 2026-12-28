@@ -1664,4 +1664,22 @@
     <string name="stats_duration_hours_minutes">%1$dh %2$dm</string>
     <string name="stats_duration_minutes">%1$d min</string>
     <string name="stats_duration_less_than_min">&lt;1 min</string>
+    <string name="stats_trend_goal_line">Goal %1$d min</string>
+    <string name="stats_heatmap_weekday_mon">Mon</string>
+    <string name="stats_heatmap_weekday_wed">Wed</string>
+    <string name="stats_heatmap_weekday_fri">Fri</string>
+    <string name="stats_heatmap_month_1">Jan</string>
+    <string name="stats_heatmap_month_2">Feb</string>
+    <string name="stats_heatmap_month_3">Mar</string>
+    <string name="stats_heatmap_month_4">Apr</string>
+    <string name="stats_heatmap_month_5">May</string>
+    <string name="stats_heatmap_month_6">Jun</string>
+    <string name="stats_heatmap_month_7">Jul</string>
+    <string name="stats_heatmap_month_8">Aug</string>
+    <string name="stats_heatmap_month_9">Sep</string>
+    <string name="stats_heatmap_month_10">Oct</string>
+    <string name="stats_heatmap_month_11">Nov</string>
+    <string name="stats_heatmap_month_12">Dec</string>
+    <string name="notes_hub_more_filters">Filters</string>
+    <string name="notes_hub_more_filters_active">Filters (%1$d)</string>
 </resources>

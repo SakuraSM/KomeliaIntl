@@ -1,5 +1,6 @@
 package snd.komelia.ui.book
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -8,17 +9,21 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
@@ -29,8 +34,8 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -96,6 +101,7 @@ import snd.komelia.reader.ReaderAnnotationStyle
 import snd.komelia.reader.formatAnnotationsAsMarkdown
 import snd.komelia.ui.BookSiblingsContext
 import snd.komelia.ui.common.components.KomeliaModalBottomSheet
+import snd.komelia.ui.dialogs.BasicAppDialog
 import snd.komelia.ui.reader.EpubScreen
 import snd.komelia.ui.readerHostNavigator
 import kotlin.time.Clock
@@ -336,8 +342,9 @@ internal fun BookAnnotationCard(
 ) {
     val actionPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
     Surface(
-        tonalElevation = 1.dp,
-        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+        shape = RoundedCornerShape(16.dp),
         modifier = modifier.fillMaxWidth(),
     ) {
         Column(
@@ -346,11 +353,17 @@ internal fun BookAnnotationCard(
                 .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 Box(
                     modifier = Modifier
                         .width(4.dp)
-                        .height(42.dp)
+                        .fillMaxHeight()
+                        .heightIn(min = 24.dp)
                         .clip(CircleShape)
                         .background(parseAnnotationColor(annotation.color)),
                 )
@@ -445,6 +458,7 @@ private fun AnnotationPreviewRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .height(IntrinsicSize.Min)
             .clip(MaterialTheme.shapes.small)
             .clickable(onClick = onClick)
             .padding(vertical = 8.dp, horizontal = 4.dp),
@@ -454,7 +468,8 @@ private fun AnnotationPreviewRow(
         Box(
             modifier = Modifier
                 .width(4.dp)
-                .height(36.dp)
+                .fillMaxHeight()
+                .heightIn(min = 24.dp)
                 .clip(CircleShape)
                 .background(parseAnnotationColor(annotation.color)),
         )
@@ -495,95 +510,109 @@ internal fun AnnotationNoteEditDialog(
     var selectedColor by remember(annotation.id) { mutableStateOf(annotation.color.ifBlank { DEFAULT_ANNOTATION_COLOR }) }
     var selectedStyle by remember(annotation.id) { mutableStateOf(annotation.style) }
 
-    AlertDialog(
+    BasicAppDialog(
+        modifier = Modifier.widthIn(max = 460.dp).fillMaxWidth(),
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(Res.string.book_annotations_edit_note)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Surface(
-                    tonalElevation = 2.dp,
-                    shape = MaterialTheme.shapes.small,
-                    modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier
+                .verticalScroll(rememberScrollState())
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Text(
+                text = stringResource(Res.string.book_annotations_edit_note),
+                style = MaterialTheme.typography.titleLarge,
+            )
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Min)
+                        .padding(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.Top,
                 ) {
-                    Row(
-                        modifier = Modifier.padding(10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.Top,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .width(4.dp)
-                                .height(40.dp)
-                                .clip(CircleShape)
-                                .background(parseAnnotationColor(selectedColor)),
-                        )
-                        Text(
-                            text = annotation.quoteText,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 4,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
+                    Box(
+                        modifier = Modifier
+                            .width(4.dp)
+                            .fillMaxHeight()
+                            .heightIn(min = 24.dp)
+                            .clip(CircleShape)
+                            .background(parseAnnotationColor(selectedColor)),
+                    )
+                    Text(
+                        text = annotation.quoteText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 4,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    READER_ANNOTATION_PALETTE.forEach { hex ->
-                        val active = hex.equals(selectedColor, ignoreCase = true)
-                        Box(
-                            modifier = Modifier
-                                .size(30.dp)
-                                .clip(CircleShape)
-                                .background(parseAnnotationColor(hex))
-                                .then(
-                                    if (active) Modifier.border(2.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
-                                    else Modifier
-                                )
-                                .clickable { selectedColor = hex },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (active) {
-                                Icon(Icons.Rounded.Check, null, tint = Color.Black, modifier = Modifier.size(16.dp))
-                            }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                READER_ANNOTATION_PALETTE.forEach { hex ->
+                    val active = hex.equals(selectedColor, ignoreCase = true)
+                    Box(
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .background(parseAnnotationColor(hex))
+                            .then(
+                                if (active) Modifier.border(2.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
+                                else Modifier
+                            )
+                            .clickable { selectedColor = hex },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (active) {
+                            Icon(Icons.Rounded.Check, null, tint = Color.Black, modifier = Modifier.size(16.dp))
                         }
                     }
                 }
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    val styles = listOf(
-                        ReaderAnnotationStyle.HIGHLIGHT to stringResource(Res.string.book_annotations_style_highlight),
-                        ReaderAnnotationStyle.UNDERLINE to stringResource(Res.string.book_annotations_style_underline),
-                        ReaderAnnotationStyle.WAVY to stringResource(Res.string.book_annotations_style_wavy),
-                    )
-                    styles.forEach { (style, label) ->
-                        FilterChip(
-                            selected = selectedStyle == style,
-                            onClick = { selectedStyle = style },
-                            label = {
-                                Text(
-                                    text = label,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                )
-                            },
-                        )
-                    }
-                }
-                OutlinedTextField(
-                    value = noteText,
-                    onValueChange = { noteText = it },
-                    label = { Text(stringResource(Res.string.book_annotations_note_label)) },
-                    placeholder = { Text(stringResource(Res.string.book_annotations_note_hint)) },
-                    minLines = 3,
-                    maxLines = 5,
-                    modifier = Modifier.fillMaxWidth(),
-                )
             }
-        },
-        confirmButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                val styles = listOf(
+                    ReaderAnnotationStyle.HIGHLIGHT to stringResource(Res.string.book_annotations_style_highlight),
+                    ReaderAnnotationStyle.UNDERLINE to stringResource(Res.string.book_annotations_style_underline),
+                    ReaderAnnotationStyle.WAVY to stringResource(Res.string.book_annotations_style_wavy),
+                )
+                styles.forEach { (style, label) ->
+                    FilterChip(
+                        selected = selectedStyle == style,
+                        onClick = { selectedStyle = style },
+                        label = {
+                            Text(
+                                text = label,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        },
+                    )
+                }
+            }
+            OutlinedTextField(
+                value = noteText,
+                onValueChange = { noteText = it },
+                label = { Text(stringResource(Res.string.book_annotations_note_label)) },
+                placeholder = { Text(stringResource(Res.string.book_annotations_note_hint)) },
+                minLines = 3,
+                maxLines = 5,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
                 if (onShareImage != null) {
                     TextButton(onClick = { onShareImage(noteText, selectedColor) }) {
                         Icon(Icons.Rounded.Share, null, Modifier.size(16.dp))
@@ -595,7 +624,14 @@ internal fun AnnotationNoteEditDialog(
                         )
                     }
                 }
-                TextButton(onClick = { onSave(noteText, selectedColor, selectedStyle) }) {
+                TextButton(onClick = onDismiss) {
+                    Text(
+                        text = stringResource(Res.string.book_annotations_cancel),
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+                FilledTonalButton(onClick = { onSave(noteText, selectedColor, selectedStyle) }) {
                     Text(
                         text = stringResource(Res.string.book_annotations_save),
                         maxLines = 1,
@@ -603,17 +639,8 @@ internal fun AnnotationNoteEditDialog(
                     )
                 }
             }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(
-                    text = stringResource(Res.string.book_annotations_cancel),
-                    maxLines = 1,
-                    softWrap = false,
-                )
-            }
-        },
-    )
+        }
+    }
 }
 
 internal fun parseAnnotationColor(hex: String): Color {

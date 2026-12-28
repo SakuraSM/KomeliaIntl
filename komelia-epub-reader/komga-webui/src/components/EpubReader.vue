@@ -312,6 +312,7 @@
         :class="appearanceClass('bg')"
         :style="{
           '--komelia-micro-header-gap': immersionState.statusBarEnabled ? '24px' : '0px',
+          '--komelia-micro-footer-gap': immersionState.statusBarEnabled ? '26px' : '0px',
           height: lockedD2ContainerHeight ?? undefined,
         }"
     >
@@ -3305,7 +3306,7 @@ function sendNotification(message: string, timeout: number = DEFAULT_NOTIFICATIO
   height: 100dvh;
   box-sizing: border-box;
   padding-top: calc(var(--komelia-safe-top, env(safe-area-inset-top, 0px)) + var(--komelia-micro-header-gap, 0px));
-  padding-bottom: var(--komelia-safe-bottom, env(safe-area-inset-bottom, 0px));
+  padding-bottom: calc(var(--komelia-safe-bottom, env(safe-area-inset-bottom, 0px)) + var(--komelia-micro-footer-gap, 0px));
 }
 
 .komelia-iframe-wrapper {

@@ -1666,4 +1666,22 @@
     <string name="stats_duration_hours_minutes">%1$d 小时 %2$d 分钟</string>
     <string name="stats_duration_minutes">%1$d 分钟</string>
     <string name="stats_duration_less_than_min">不足 1 分钟</string>
+    <string name="stats_trend_goal_line">目标 %1$d 分钟</string>
+    <string name="stats_heatmap_weekday_mon">一</string>
+    <string name="stats_heatmap_weekday_wed">三</string>
+    <string name="stats_heatmap_weekday_fri">五</string>
+    <string name="stats_heatmap_month_1">1月</string>
+    <string name="stats_heatmap_month_2">2月</string>
+    <string name="stats_heatmap_month_3">3月</string>
+    <string name="stats_heatmap_month_4">4月</string>
+    <string name="stats_heatmap_month_5">5月</string>
+    <string name="stats_heatmap_month_6">6月</string>
+    <string name="stats_heatmap_month_7">7月</string>
+    <string name="stats_heatmap_month_8">8月</string>
+    <string name="stats_heatmap_month_9">9月</string>
+    <string name="stats_heatmap_month_10">10月</string>
+    <string name="stats_heatmap_month_11">11月</string>
+    <string name="stats_heatmap_month_12">12月</string>
+    <string name="notes_hub_more_filters">筛选</string>
+    <string name="notes_hub_more_filters_active">筛选 (%1$d)</string>
 </resources>

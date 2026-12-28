@@ -397,9 +397,12 @@ private fun EventListenerContent(
 @Composable
 private fun ConnectionErrorDetails(details: String) {
     var expanded by remember(details) { mutableStateOf(false) }
-    Column {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(stringResource(Res.string.komf_connection_failed_hint))
-        TextButton(onClick = { expanded = !expanded }) {
+        TextButton(
+            onClick = { expanded = !expanded },
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 0.dp, vertical = 4.dp),
+        ) {
             Text(stringResource(if (expanded) Res.string.error_hide_details else Res.string.error_show_details))
         }
         if (expanded) {

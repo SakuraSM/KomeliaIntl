@@ -162,8 +162,10 @@
   import {buildTypographyCss} from '../../../../shared/typography.mjs';
   import {
     AdaptiveSpeedTracker,
+    DEFAULT_SPEED_STORAGE_KEY,
     countReadableUnits,
     estimateChapterRemainingMinutes,
+    extractReadableText,
     formatChapterRemainingLabel,
   } from '../../../../shared/reading-estimate.mjs';
   import {TtuJumpHistory} from '$lib/functions/jump-history';
@@ -245,9 +247,12 @@
   const jumpHistory = new TtuJumpHistory();
   let jumpReturnTarget: number | null = $state(null);
   let skipNextJumpObservation = false;
-  const chapterSpeedTracker = new AdaptiveSpeedTracker();
+  const chapterSpeedTracker = new AdaptiveSpeedTracker({storageKey: DEFAULT_SPEED_STORAGE_KEY});
   const chapterReadableUnitsCache = new Map<string, number>();
   let chapterUnitsPerMin = $state(chapterSpeedTracker.getUnitsPerMinute());
+  let lastRemainingChapterKey = '';
+  let lastRemainingMinutes: number | null = null;
+  let isReaderWindowFocused = $state(typeof document === 'undefined' ? true : !document.hidden);
 
   let initPromise = initialize();
 
@@ -520,14 +525,23 @@
       }
     }
   });
-  let chapterRemainingMinutes = $derived(
-    estimateChapterRemainingMinutes({
+  let chapterRemainingMinutes = $derived.by(() => {
+    const previousMinutes = activeChapterUnits.chapterKey && activeChapterUnits.chapterKey === lastRemainingChapterKey
+      ? lastRemainingMinutes
+      : null;
+    const nextMinutes = estimateChapterRemainingMinutes({
       totalUnits: activeChapterUnits.totalUnits,
       readUnits: activeChapterUnits.readUnits,
       unitsPerMin: chapterUnitsPerMin,
       reliable: activeChapterUnits.reliable,
-    })
-  );
+      previousMinutes,
+    });
+    if (activeChapterUnits.reliable && activeChapterUnits.chapterKey) {
+      lastRemainingChapterKey = activeChapterUnits.chapterKey;
+      lastRemainingMinutes = nextMinutes;
+    }
+    return nextMinutes;
+  });
   let chapterRemainingLabel = $derived(
     formatChapterRemainingLabel(chapterRemainingMinutes, getLocale())
   );
@@ -563,6 +577,42 @@
       setStudyNavigationCooldown();
     }
     previousStudyActive = hasOverlayOrStudyUi;
+  });
+
+  $effect(() => {
+    const hidden = typeof document !== 'undefined' && document.hidden;
+    if (hidden || !isReaderWindowFocused || hasOverlayOrStudyUi) {
+      chapterSpeedTracker.pause();
+    } else {
+      chapterSpeedTracker.resume();
+    }
+  });
+
+  $effect(() => {
+    const onVisibility = () => {
+      isReaderWindowFocused = !document.hidden;
+    };
+    const onBlur = () => {
+      isReaderWindowFocused = false;
+    };
+    const onFocus = () => {
+      isReaderWindowFocused = !document.hidden;
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('blur', onBlur);
+    window.addEventListener('focus', onFocus);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('blur', onBlur);
+      window.removeEventListener('focus', onFocus);
+    };
+  });
+
+  $effect(() => {
+    void currentBookId;
+    chapterSpeedTracker.resetBaseline();
+    lastRemainingChapterKey = '';
+    lastRemainingMinutes = null;
   });
 
   async function writeStudy<A>(write: () => Promise<A>): Promise<A | undefined> {
@@ -909,13 +959,14 @@
         const parts = sectionData.filter(
           (section) => section.reference === activeChapter.reference || section.parentChapter === activeChapter.reference
         );
-        text = parts.map((part) => document.getElementById(part.reference)?.textContent || '').join(' ');
+        text = parts.map((part) => extractReadableText(document.getElementById(part.reference))).join(' ');
       }
       const counted = text.trim() ? countReadableUnits(text).totalEffectiveUnits : 0;
       if (counted > 0) {
         totalUnits = counted;
         chapterReadableUnitsCache.set(chapterKey, counted);
       } else {
+        // Fallback before chapter DOM mounts; do not cache raw char count as exact readable units.
         totalUnits = chapterChars;
       }
     }

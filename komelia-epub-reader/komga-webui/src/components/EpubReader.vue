@@ -725,8 +725,10 @@ import {
 } from '../../../shared/typography.mjs'
 import {
   AdaptiveSpeedTracker,
+  DEFAULT_SPEED_STORAGE_KEY,
   countReadableUnits,
   estimateChapterRemainingMinutes,
+  extractReadableText,
   formatChapterRemainingLabel,
 } from '../../../shared/reading-estimate.mjs'
 import {
@@ -781,10 +783,36 @@ const deviceStatus = reactive<EpubDeviceStatus>({
 
 const jumpHistory = new KomgaJumpHistory()
 const jumpReturnTarget = ref<Locator | null>(null)
-const chapterSpeedTracker = new AdaptiveSpeedTracker()
+const chapterSpeedTracker = new AdaptiveSpeedTracker({storageKey: DEFAULT_SPEED_STORAGE_KEY})
 const chapterUnitsCache = new Map<string, number>()
 const chapterUnitsVersion = ref(0)
 const trackedUnitsPerMin = ref(chapterSpeedTracker.getUnitsPerMinute())
+let lastRemainingChapterKey = ''
+let lastRemainingMinutes: number | null = null
+let isReaderWindowFocused = typeof document === 'undefined' ? true : !document.hidden
+
+function syncSpeedTrackerPauseState(): void {
+  const hidden = typeof document !== 'undefined' && document.hidden
+  if (hidden || !isReaderWindowFocused || hasAnyOverlayOrStudyUi.value || readerLoading.value) {
+    chapterSpeedTracker.pause()
+  } else {
+    chapterSpeedTracker.resume()
+  }
+}
+
+function handleVisibilityChange(): void {
+  syncSpeedTrackerPauseState()
+}
+
+function handleWindowBlur(): void {
+  isReaderWindowFocused = false
+  syncSpeedTrackerPauseState()
+}
+
+function handleWindowFocus(): void {
+  isReaderWindowFocused = true
+  syncSpeedTrackerPauseState()
+}
 const typographyState = reactive<EpubTypographyState>({...DEFAULT_TYPOGRAPHY_STATE})
 const bookAnnotations = ref<KomgaReaderAnnotationDto[]>([])
 const bookBookmarks = ref<KomgaReaderBookmarkDto[]>([])
@@ -866,7 +894,7 @@ function resolveKomgaChapterProgress(location: Locator | undefined): {
   const chapterKey = normalizedHref ? `${bookId.value}:${normalizedHref}` : ''
   let totalUnits = chapterKey ? (chapterUnitsCache.get(chapterKey) ?? 0) : 0
   if (chapterKey && totalUnits <= 0 && doc?.body) {
-    const text = doc.body.innerText || doc.body.textContent || ''
+    const text = extractReadableText(doc.body)
     const counted = countReadableUnits(text).totalEffectiveUnits
     if (counted > 0) {
       totalUnits = counted
@@ -885,6 +913,17 @@ function resolveKomgaChapterProgress(location: Locator | undefined): {
   ) {
     fraction = Math.min(1, Math.max(0, (progressionPage.value - 1) / progressionPageCount.value))
   }
+  if (
+    fraction !== null &&
+    !verticalScroll.value &&
+    typeof progressionPage.value === 'number' &&
+    typeof progressionPageCount.value === 'number' &&
+    progressionPageCount.value > 1 &&
+    progressionPage.value >= progressionPageCount.value
+  ) {
+    // D2Reader reports the start offset of the final screen; treat the last page as halfway through.
+    fraction = Math.max(fraction, (progressionPageCount.value - 0.5) / progressionPageCount.value)
+  }
   if (!chapterKey || totalUnits <= 0 || fraction === null) {
     return {chapterKey, totalUnits: 0, readUnits: 0, reliable: false}
   }
@@ -899,12 +938,20 @@ function resolveKomgaChapterProgress(location: Locator | undefined): {
 const chapterRemainingLabel = computed(() => {
   void chapterUnitsVersion.value
   const metrics = resolveKomgaChapterProgress(currentLocation.value)
+  const previousMinutes = metrics.chapterKey && metrics.chapterKey === lastRemainingChapterKey
+    ? lastRemainingMinutes
+    : null
   const minutes = estimateChapterRemainingMinutes({
     totalUnits: metrics.totalUnits,
     readUnits: metrics.readUnits,
     unitsPerMin: trackedUnitsPerMin.value,
     reliable: metrics.reliable,
+    previousMinutes,
   })
+  if (metrics.reliable && metrics.chapterKey) {
+    lastRemainingChapterKey = metrics.chapterKey
+    lastRemainingMinutes = minutes
+  }
   return formatChapterRemainingLabel(minutes, locale.value)
 })
 
@@ -1778,12 +1825,17 @@ function isReaderNavigationBlocked(isBlockedTarget = false, hadSelectionAtGestur
 
 watch(hasAnyOverlayOrStudyUi, (active, prevActive) => {
   setStudyInteractionActive(active)
+  syncSpeedTrackerPauseState()
   if (active) {
     cancelPendingClick()
   } else if (prevActive) {
     cancelPendingClick()
     setStudyNavigationCooldown()
   }
+}, {immediate: true})
+
+watch(readerLoading, () => {
+  syncSpeedTrackerPauseState()
 }, {immediate: true})
 let readerLoadGeneration = 0
 let failedLoadGeneration: number | null | undefined
@@ -2286,6 +2338,9 @@ onBeforeUnmount(() => {
   window.removeEventListener('pagehide', disposeReaderNavigation)
   window.removeEventListener('resize', guardImeViewportResize, true)
   window.removeEventListener('resize', handleViewportResize)
+  document.removeEventListener('visibilitychange', handleVisibilityChange)
+  window.removeEventListener('blur', handleWindowBlur)
+  window.removeEventListener('focus', handleWindowFocus)
   setStudyInteractionActive(false)
   cancelPendingClick()
   cancelPendingFocusResnap()
@@ -2328,6 +2383,10 @@ onMounted(async () => {
   window.addEventListener('pagehide', disposeReaderNavigation)
   window.addEventListener('resize', guardImeViewportResize, true)
   window.addEventListener('resize', handleViewportResize)
+  document.addEventListener('visibilitychange', handleVisibilityChange)
+  window.addEventListener('blur', handleWindowBlur)
+  window.addEventListener('focus', handleWindowFocus)
+  syncSpeedTrackerPauseState()
   stopNativeExit = watchNativeExit({
     waitForRequest: async () => (await window.waitForReaderExit()).result,
     leave: async () => {
@@ -2717,6 +2776,9 @@ async function reportContentFailure(
 async function setupState(currentBookId: string): Promise<void> {
   jumpHistory.reset()
   chapterUnitsCache.clear()
+  chapterSpeedTracker.resetBaseline()
+  lastRemainingChapterKey = ''
+  lastRemainingMinutes = null
   currentLocation.value = undefined
   progressWriter = new ReadingProgressWriter(progress => externalFunctions.bookUpdateProgression(currentBookId, progress))
   jumpReturnTarget.value = null
@@ -3009,7 +3071,7 @@ function updateCurrentLocation(location: Locator): Promise<Locator> {
   if (chapterKey && doc?.body) {
     const existing = chapterUnitsCache.get(chapterKey) ?? 0
     if (existing <= 0) {
-      const counted = countReadableUnits(doc.body.innerText || doc.body.textContent || '').totalEffectiveUnits
+      const counted = countReadableUnits(extractReadableText(doc.body)).totalEffectiveUnits
       if (counted > 0) {
         chapterUnitsCache.set(chapterKey, counted)
         chapterUnitsVersion.value += 1

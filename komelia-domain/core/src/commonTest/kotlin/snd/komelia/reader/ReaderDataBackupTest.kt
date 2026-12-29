@@ -7,6 +7,20 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class ReaderDataBackupTest {
+    @Test
+    fun aStalePreviewCannotOverwriteANewerNote() = runTest {
+        val notes = InMemoryReaderAnnotationRepository()
+        val bookmarks = InMemoryReaderBookmarkRepository()
+        val stats = InMemoryReadingStatsRepository()
+        val note = ReaderAnnotation("id", "book", "a.xhtml", quoteText = "one", createdAt = 1, updatedAt = 1)
+        val backup = ReaderDataBackupEnvelope(exportedAtUtcMs = 2, annotations = listOf(note))
+        val preview = previewReaderDataBackup(backup, notes, bookmarks, stats)
+        notes.upsert(note.copy(noteText = "new", updatedAt = 3))
+        val result = runCatching { applyReaderDataBackup(preview, emptyMap(), notes, bookmarks, stats) }
+        assertTrue(result.isFailure)
+        assertEquals("new", notes.getAll().single().noteText)
+    }
+
 
     @Test
     fun parseRejectsInvalidFormatSchemaGoalAndDuplicates() {

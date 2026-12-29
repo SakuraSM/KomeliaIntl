@@ -383,6 +383,8 @@ suspend fun previewReaderDataBackup(
     )
 }
 
+class StaleReaderPreviewException : IllegalStateException("Reading data changed after preview")
+
 suspend fun applyReaderDataBackup(
     preview: ReaderDataBackupPreview,
     choices: Map<BackupConflictKey, BackupConflictChoice> = emptyMap(),
@@ -391,6 +393,10 @@ suspend fun applyReaderDataBackup(
     statsRepository: ReadingStatsRepository,
     idGenerator: () -> String = { kotlin.uuid.Uuid.random().toString() },
 ): ReaderDataBackupApplyResult {
+    val current = previewReaderDataBackup(preview.envelope, annotationRepository, bookmarkRepository, statsRepository)
+    if (preview != current) {
+        throw StaleReaderPreviewException()
+    }
     var added = 0
     var updated = 0
     var keptBoth = 0

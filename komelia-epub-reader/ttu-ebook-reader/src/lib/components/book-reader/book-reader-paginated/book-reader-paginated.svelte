@@ -256,7 +256,7 @@
       const sectionIndex = sectionIndex$.getValue();
       const section = sections[sectionIndex];
 
-      currentSectionId = section?.id.startsWith('ttu-') ? section.id : '';
+      currentSectionId = section?.id || '';
 
       sectionRenderComplete$.next(sectionIndex);
     }

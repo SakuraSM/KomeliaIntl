@@ -6,6 +6,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -103,6 +105,13 @@ class PersonalDataBackupScreenTest {
         compose.onNodeWithTag("backup-legacy-preview").performScrollTo().performClick()
         compose.waitForIdle()
         assertEquals(1, runBlocking { annRepo.getAll().size })
+
+        // 0. Tapping the whole toggle row switches checkbox state
+        compose.onNodeWithTag("backup-toggle-annotations").performScrollTo().assertIsOn().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("backup-toggle-annotations").assertIsOff().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("backup-toggle-annotations").assertIsOn()
 
         // 1. Export writes valid JSON
         compose.onNodeWithTag("backup-export-btn").performScrollTo().performClick()

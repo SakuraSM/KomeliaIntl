@@ -93,6 +93,7 @@ class WasmAppModule(
                     saveSettings = homeFiltersRepository::putFilters
                 )
             ),
+            readerImportTransaction = snd.komelia.db.reader.ReaderStorageTransaction,
             readerAnnotationRepository = LocalStorageReaderAnnotationRepository(),
             readerBookmarkRepository = LocalStorageReaderBookmarkRepository(),
             readingStatsRepository = LocalStorageReadingStatsRepository(),

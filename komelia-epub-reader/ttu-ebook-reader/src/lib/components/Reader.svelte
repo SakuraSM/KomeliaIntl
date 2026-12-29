@@ -1,12 +1,14 @@
 <script lang="ts">
   import {
     applyImeBottomInset,
+    createViewportGuard,
     parseImeBottomCommand,
     prefersReducedChromeMotion,
     refreshChromeAppearance,
     resolveReaderViewportDimensions,
     shouldSuppressImeViewportResize,
   } from "../../../../shared/chrome-appearance.mjs";
+  import {chapterTextOffset, normalizeChapterHref} from '../../../../shared/annotation-utils.mjs';
   import {nativeExitErrorMessage} from '$lib/components/reader/native-exit';
   import {
     debounceTime,
@@ -160,8 +162,10 @@
   import {buildTypographyCss} from '../../../../shared/typography.mjs';
   import {
     AdaptiveSpeedTracker,
+    DEFAULT_SPEED_STORAGE_KEY,
     countReadableUnits,
     estimateChapterRemainingMinutes,
+    extractReadableText,
     formatChapterRemainingLabel,
   } from '../../../../shared/reading-estimate.mjs';
   import {TtuJumpHistory} from '$lib/functions/jump-history';
@@ -231,7 +235,7 @@
   let activeHighlightStyle: ReaderAnnotationStyle = $state(DEFAULT_READER_ANNOTATION_STYLE);
   let noteEditorState: {annotation: ReaderAnnotation; isNew: boolean; showCard: boolean} | undefined = $state();
   let pendingInitialAnnotationId = $state<string | null>(null);
-  let preloadedAnnotationsBookId = '';
+  let studyBusy = $state(false);
   let rawSearchQuery = $state('');
   let searchQuery = $state('');
   let activeSearchResultId: string | undefined = $state();
@@ -243,9 +247,12 @@
   const jumpHistory = new TtuJumpHistory();
   let jumpReturnTarget: number | null = $state(null);
   let skipNextJumpObservation = false;
-  const chapterSpeedTracker = new AdaptiveSpeedTracker();
+  const chapterSpeedTracker = new AdaptiveSpeedTracker({storageKey: DEFAULT_SPEED_STORAGE_KEY});
   const chapterReadableUnitsCache = new Map<string, number>();
   let chapterUnitsPerMin = $state(chapterSpeedTracker.getUnitsPerMinute());
+  let lastRemainingChapterKey = '';
+  let lastRemainingMinutes: number | null = null;
+  let isReaderWindowFocused = $state(typeof document === 'undefined' ? true : !document.hidden);
 
   let initPromise = initialize();
 
@@ -258,19 +265,21 @@
     let bookData: BookData | undefined;
     try {
       bookData = await externalFunctions.getBookData();
-      const [, initialFocusId, fsAvailable] = await Promise.all([
+      const [, initialFocusId, fsAvailable, bookmarks] = await Promise.all([
         bookData?.id
-          ? loadStudyAnnotations(bookData.id).then((items) => {
-              preloadedAnnotationsBookId = bookData!.id;
-              return items;
-            }).catch((error) => {
+          ? loadStudyAnnotations(bookData.id).catch((error) => {
               logger.warn(error);
               return [];
             })
           : Promise.resolve([]),
         externalFunctions.consumeInitialAnnotationId().catch(() => null),
         externalFunctions.isFullscreenAvailable(),
+        externalFunctions.getBookBookmarks().catch((error) => {
+          logger.warn(error);
+          return [];
+        }),
       ]);
+      bookBookmarks = bookmarks;
       pendingInitialAnnotationId = initialFocusId;
       fullscreenAvailable = fsAvailable;
 
@@ -319,6 +328,7 @@
   );
 
   const viewportSync$ = new Subject<void>();
+  const viewportGuard = createViewportGuard(() => viewportSync$.next());
   const resize$ = merge(
     fromEvent(window, 'resize'),
     visualViewport ? fromEvent(visualViewport, 'resize') : EMPTY,
@@ -336,7 +346,11 @@
             visualWidth: visualViewport?.width,
             visualHeight: visualViewport?.height,
             imeActive: document.documentElement.dataset.komeliaImeOpen === 'true',
-            noteModalOpen: Boolean(noteEditorState),
+            noteModalOpen: viewportGuard.blocked(
+              Boolean(noteEditorState) || document.documentElement.dataset.komeliaImeOpen === 'true',
+              window.innerWidth,
+              window.innerHeight,
+            ) || Boolean(noteEditorState),
           },
           previous.width > 0 && previous.height > 0 ? previous : undefined,
         ),
@@ -511,21 +525,31 @@
       }
     }
   });
-  let chapterRemainingMinutes = $derived(
-    estimateChapterRemainingMinutes({
+  let chapterRemainingMinutes = $derived.by(() => {
+    const previousMinutes = activeChapterUnits.chapterKey && activeChapterUnits.chapterKey === lastRemainingChapterKey
+      ? lastRemainingMinutes
+      : null;
+    return estimateChapterRemainingMinutes({
       totalUnits: activeChapterUnits.totalUnits,
       readUnits: activeChapterUnits.readUnits,
       unitsPerMin: chapterUnitsPerMin,
       reliable: activeChapterUnits.reliable,
-    })
-  );
+      previousMinutes,
+    });
+  });
+  $effect(() => {
+    if (activeChapterUnits.reliable && activeChapterUnits.chapterKey) {
+      lastRemainingChapterKey = activeChapterUnits.chapterKey;
+      lastRemainingMinutes = chapterRemainingMinutes;
+    }
+  });
   let chapterRemainingLabel = $derived(
     formatChapterRemainingLabel(chapterRemainingMinutes, getLocale())
   );
   let currentBookId = $derived($rawBookData$?.id || '');
   let currentBookAnnotations = $derived($studyAnnotations$);
-  let readerSearchIndex = $derived(buildReaderSearchIndex($bookData$?.htmlContent || '', $sectionData$));
-  let searchResults = $derived(searchReaderIndex(readerSearchIndex, searchQuery));
+  let readerSearchIndex = $derived(buildReaderSearchIndex($bookData$?.htmlContent || '', $rawBookData$?.sections));
+  let searchResults = $derived(searchQuery.trim() ? searchReaderIndex(readerSearchIndex, searchQuery) : []);
   let activeSearchResult = $derived(searchResults.find((result) => result.id === activeSearchResultId));
   let cardTheme = $derived<'light' | 'sepia' | 'dark'>(
     $theme$.includes('dark') || $theme$.includes('black') || $theme$.includes('gray')
@@ -557,18 +581,78 @@
   });
 
   $effect(() => {
-    if (currentBookId && currentBookId !== preloadedAnnotationsBookId) {
-      preloadedAnnotationsBookId = currentBookId;
-      void loadStudyAnnotations(currentBookId).catch((error) => logger.warn(error));
-      void externalFunctions.getBookBookmarks()
-        .then((list) => { bookBookmarks = list; })
-        .catch((error) => logger.warn(error));
+    const hidden = typeof document !== 'undefined' && document.hidden;
+    if (hidden || !isReaderWindowFocused || hasOverlayOrStudyUi) {
+      chapterSpeedTracker.pause();
+    } else {
+      chapterSpeedTracker.resume();
     }
   });
+
+  $effect(() => {
+    let blurTimer: number | undefined;
+    const onVisibility = () => {
+      isReaderWindowFocused = !document.hidden;
+    };
+    const onBlur = () => {
+      if (blurTimer !== undefined) {
+        window.clearTimeout(blurTimer);
+      }
+      blurTimer = window.setTimeout(() => {
+        blurTimer = undefined;
+        if (document.hasFocus()) {
+          return;
+        }
+        isReaderWindowFocused = false;
+      }, 0);
+    };
+    const onFocus = () => {
+      if (blurTimer !== undefined) {
+        window.clearTimeout(blurTimer);
+        blurTimer = undefined;
+      }
+      isReaderWindowFocused = !document.hidden;
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('blur', onBlur);
+    window.addEventListener('focus', onFocus);
+    return () => {
+      if (blurTimer !== undefined) {
+        window.clearTimeout(blurTimer);
+      }
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('blur', onBlur);
+      window.removeEventListener('focus', onFocus);
+    };
+  });
+
+  $effect(() => {
+    void currentBookId;
+    chapterSpeedTracker.resetBaseline();
+    lastRemainingChapterKey = '';
+    lastRemainingMinutes = null;
+  });
+
+  async function writeStudy<A>(write: () => Promise<A>): Promise<A | undefined> {
+    if (studyBusy) return;
+    studyBusy = true;
+    try {
+      const result = await write();
+      if (result == null) throw new Error('Study bridge unavailable');
+      return result;
+    } catch {
+      showReaderToast(t('Save failed'));
+    } finally {
+      studyBusy = false;
+    }
+  }
 
   let previousNoteModalOpen = false;
   $effect(() => {
     const isOpen = Boolean(noteEditorState);
+    if (!previousNoteModalOpen && isOpen) {
+      viewportGuard.hold({width: window.innerWidth, height: window.innerHeight});
+    }
     if (previousNoteModalOpen && !isOpen) {
       viewportSync$.next();
     }
@@ -723,6 +807,7 @@
       window.clearInterval(deviceStatusTimer);
       nextChapterSub.unsubscribe();
       stopExit();
+      viewportGuard.reset();
       applyImeBottomInset(0);
     };
   });
@@ -892,13 +977,14 @@
         const parts = sectionData.filter(
           (section) => section.reference === activeChapter.reference || section.parentChapter === activeChapter.reference
         );
-        text = parts.map((part) => document.getElementById(part.reference)?.textContent || '').join(' ');
+        text = parts.map((part) => extractReadableText(document.getElementById(part.reference))).join(' ');
       }
       const counted = text.trim() ? countReadableUnits(text).totalEffectiveUnits : 0;
       if (counted > 0) {
         totalUnits = counted;
         chapterReadableUnitsCache.set(chapterKey, counted);
       } else {
+        // Fallback before chapter DOM mounts; do not cache raw char count as exact readable units.
         totalUnits = chapterChars;
       }
     }
@@ -963,7 +1049,7 @@
     const target = getCurrentReaderBookmarkTarget($sectionData$, exploredCharCount, bookCharCount);
     if (!target.chapterHref) return;
     setStudyNavigationCooldown();
-    const res = await externalFunctions.toggleBookBookmark({
+    const res = await writeStudy(() => externalFunctions.toggleBookBookmark({
       chapterHref: target.chapterHref,
       chapterTitle: target.chapterTitle,
       label: target.chapterTitle,
@@ -971,7 +1057,7 @@
       progression: target.progression,
       characterOffset: target.characterOffset,
       engine: 'ttsu',
-    });
+    }));
     if (!res) return;
     bookBookmarks = res.bookmarks;
     showReaderToast(t(res.action === 'removed' ? 'Bookmark removed' : 'Bookmark added'));
@@ -979,7 +1065,9 @@
 
   async function deleteReaderBookmark(bm: NativeReaderBookmarkDto) {
     setStudyNavigationCooldown();
-    bookBookmarks = await externalFunctions.deleteBookBookmark(bm.id);
+    const updated = await writeStudy(() => externalFunctions.deleteBookBookmark(bm.id));
+    if (!updated) return;
+    bookBookmarks = updated;
     showReaderToast(t('Bookmark deleted'));
   }
 
@@ -996,8 +1084,9 @@
       showReaderToast(t('Unable to jump to bookmark'));
       return;
     }
-    jumpReturnTarget = jumpHistory.recordJump(exploredCharCount, targetChar, true);
+    const origin = exploredCharCount;
     bookmarkManager.scrollToBookmark(data, customReadingPointScrollOffset);
+    jumpReturnTarget = jumpHistory.recordJump(origin, targetChar, true);
   }
 
   function isPullGestureBlocked(target?: EventTarget | null): boolean {
@@ -1193,7 +1282,7 @@
     activeMarkPopover = undefined;
   }
 
-  function handleQuickUpdateAnnotation(patch: {color?: string; style?: ReaderAnnotationStyle}) {
+  async function handleQuickUpdateAnnotation(patch: {color?: string; style?: ReaderAnnotationStyle}) {
     if (!activeMarkPopover) return;
     setStudyNavigationCooldown();
     const nextColor = patch.color ?? activeMarkPopover.annotation.color ?? DEFAULT_READER_HIGHLIGHT_COLOR;
@@ -1206,8 +1295,9 @@
       style: nextStyle,
       updatedAt: Date.now(),
     };
-    activeMarkPopover = {...activeMarkPopover, annotation: updated};
-    void saveStudyAnnotation(updated);
+    if (await writeStudy(() => saveStudyAnnotation(updated)) && activeMarkPopover?.annotation.id === updated.id) {
+      activeMarkPopover = {...activeMarkPopover, annotation: updated};
+    }
   }
 
   function openNoteModalFromPopover(showCard: boolean) {
@@ -1267,7 +1357,7 @@
   function onKeydown(ev: KeyboardEvent) {
     externalFunctions.reportReaderActivity();
     if (noteEditorState) {
-      if (ev.key === 'Escape') {
+      if (ev.key === 'Escape' && !studyBusy) {
         ev.preventDefault();
         setStudyNavigationCooldown();
         noteEditorState = undefined;
@@ -1341,6 +1431,7 @@
   }
 
   async function bookmarkPage() {
+    if (!isLeaving && (noteEditorState || document.documentElement.dataset.komeliaImeOpen === 'true')) return;
     const bookId = getBookIdSync();
     if (!bookId || !bookmarkManager || !$sectionData$?.length) return;
 
@@ -1385,8 +1476,9 @@
     if (!data || !bookmarkManager) return;
 
     const targetChar = data.exploredCharCount ?? 0;
-    jumpReturnTarget = jumpHistory.recordJump(exploredCharCount, targetChar, true);
+    const origin = exploredCharCount;
     bookmarkManager.scrollToBookmark(data, customReadingPointScrollOffset);
+    jumpReturnTarget = jumpHistory.recordJump(origin, targetChar, true);
   }
 
   function returnToJumpOrigin() {
@@ -1404,7 +1496,7 @@
     jumpReturnTarget = null;
   }
 
-  function scrollToCharacter(startCharacter: number) {
+  function scrollToCharacter(startCharacter: number, recordJump = false) {
     const bookId = getBookIdSync();
     const data = bookId
       ? createBookmarkDataFromCharacter(bookId, $sectionData$, startCharacter)
@@ -1414,7 +1506,11 @@
       return;
     }
 
+    const origin = exploredCharCount;
     bookmarkManager.scrollToBookmark(data, customReadingPointScrollOffset);
+    if (recordJump) {
+      jumpReturnTarget = jumpHistory.recordJump(origin, startCharacter, true);
+    }
   }
 
   function handleSearchResultClick(result: ReaderSearchResult) {
@@ -1425,8 +1521,7 @@
     const chapter = readerSearchIndex.find(item => item.chapterReference === result.chapterReference);
     if (chapter) {
       const targetChar = chapter.startCharacter + readingOffset(chapter, result.startCharacter - chapter.startCharacter);
-      jumpReturnTarget = jumpHistory.recordJump(exploredCharCount, targetChar, true);
-      scrollToCharacter(targetChar);
+      scrollToCharacter(targetChar, true);
     }
   }
 
@@ -1448,13 +1543,20 @@
     setStudyNavigationCooldown();
     showHeader = false;
     tocIsOpen$.next(false);
-    jumpReturnTarget = jumpHistory.recordJump(exploredCharCount, annotation.startCharacter, true);
-    scrollToCharacter(annotation.startCharacter);
+    const section = $sectionData$?.find(item =>
+      normalizeChapterHref(item.reference) === normalizeChapterHref(annotation.chapterReference)
+    );
+    if (!section) {
+      showReaderToast(t('Unable to jump to bookmark'));
+      return;
+    }
+    const start = section.startCharacter || 0;
+    scrollToCharacter(start + chapterTextOffset(annotation, start), true);
   }
 
-  function handleAnnotationDelete(annotation: ReaderAnnotation) {
+  async function handleAnnotationDelete(annotation: ReaderAnnotation) {
     setStudyNavigationCooldown();
-    void deleteStudyAnnotation(annotation.bookId || currentBookId, annotation.id);
+    if (!await writeStudy(() => deleteStudyAnnotation(annotation.bookId || currentBookId, annotation.id))) return;
     if (activeMarkPopover?.annotation.id === annotation.id) {
       activeMarkPopover = undefined;
     }
@@ -1464,7 +1566,7 @@
     showReaderToast(t('Highlight deleted'));
   }
 
-  function highlightSelection() {
+  async function highlightSelection() {
     setStudyNavigationCooldown();
     const annotation = createAnnotationFromRange(
       window,
@@ -1483,7 +1585,7 @@
       return;
     }
 
-    void saveStudyAnnotation(annotation);
+    if (!await writeStudy(() => saveStudyAnnotation(annotation))) return;
     closeSelectionToolbar();
     showReaderToast(t('Highlighted'));
   }
@@ -1509,7 +1611,7 @@
     noteEditorState = {annotation, isNew: true, showCard};
   }
 
-  function handleSaveNoteModal(patch: {noteText: string; color: string; style: ReaderAnnotationStyle}) {
+  async function handleSaveNoteModal(patch: {noteText: string; color: string; style: ReaderAnnotationStyle}) {
     if (!noteEditorState) return;
     setStudyNavigationCooldown();
     const updated: ReaderAnnotation = {
@@ -1521,8 +1623,9 @@
     };
     activeHighlightColor = patch.color;
     activeHighlightStyle = patch.style;
+    const editor = noteEditorState;
+    if (!await writeStudy(() => saveStudyAnnotation(updated)) || noteEditorState !== editor) return;
     noteEditorState = undefined;
-    void saveStudyAnnotation(updated);
     showReaderToast(t('Note saved'));
   }
 
@@ -1683,6 +1786,7 @@
   }
 
   async function leaveReader() {
+    if (studyBusy) return;
     if (noteEditorState) {
       setStudyNavigationCooldown();
       noteEditorState = undefined;
@@ -2041,9 +2145,9 @@
     <ReaderAnnotationLayer
         annotations={currentBookAnnotations}
         activeSearchResult={activeSearchResult}
-        sectionData={$sectionData$}
+        sectionData={$rawBookData$.sections}
         htmlContent={$bookData$.htmlContent}
-        {exploredCharCount}
+        {isPaginated}
         chineseConversion={$typographyState$.chineseConversion}
         focusAnnotationId={pendingInitialAnnotationId}
         onFocusAnnotationHandled={() => {
@@ -2179,12 +2283,14 @@
         bookTitle={$rawBookData$?.title ?? ''}
         {cardTheme}
         initialShowCard={noteEditorState.showCard}
+        busy={studyBusy}
         onSave={handleSaveNoteModal}
         onDelete={noteEditorState.isNew ? undefined : () => noteEditorState && handleAnnotationDelete(noteEditorState.annotation)}
         onCopyQuote={(text) => void copyTextFeedback(text)}
         onShareImage={(dataUrl, fileName) => void handleShareQuoteCard(dataUrl, fileName)}
         onSaveImage={(dataUrl, fileName) => void handleSaveQuoteCard(dataUrl, fileName)}
         onClose={() => {
+          if (studyBusy) return;
           setStudyNavigationCooldown();
           noteEditorState = undefined;
         }}

@@ -16,7 +16,7 @@ import {
   type ReaderAnnotationStyle,
   type ReaderAnnotationsByBook
 } from '$lib/data/reader-annotation';
-import {normalizeChapterHref, wrapRangeTextNodes} from '../../../../shared/annotation-utils.mjs';
+import {chapterTextOffset, nearestQuoteIndex, normalizeChapterHref, wrapRangeTextNodes} from '../../../../shared/annotation-utils.mjs';
 import {convertChineseText} from '../../../../shared/chinese-convert.mjs';
 
 const SEARCH_SNIPPET_RADIUS = 36;
@@ -213,6 +213,7 @@ export function createAnnotationFromRange(
     type: READER_ANNOTATION_TYPE_HIGHLIGHT,
     bookId,
     chapterReference: normalizedHref,
+    locatorJson: JSON.stringify({href: normalizedHref, komeliaChapterOffset: startOffset}),
     chapterTitle: chapterTitle || startSection.section.label || '',
     chapterIndex: startSection.index,
     startCharacter: (startSection.section.startCharacter || 0) + startOffset,
@@ -252,14 +253,13 @@ export function renderReaderMarks(
   container: Element | null,
   annotations: ReaderAnnotation[],
   activeSearchResult: ReaderSearchResult | undefined,
-  sections: SectionWithProgress[] | undefined
+  sections: Section[] | undefined
 ) {
   if (!container || !sections?.length) {
     return;
   }
 
   clearReaderMarks(container);
-
   const marks = [...annotations].sort((a, b) => b.startCharacter - a.startCharacter);
 
   for (const annotation of marks) {
@@ -304,7 +304,7 @@ export function clearReaderMarks(container: Element) {
 function renderSingleMark(
   container: Element,
   annotation: ReaderAnnotation,
-  sections: SectionWithProgress[]
+  sections: Section[]
 ) {
   const normalizedTarget = normalizeChapterHref(annotation.chapterReference);
   const section = sections.find(
@@ -320,12 +320,12 @@ function renderSingleMark(
   }
 
   let range: Range | undefined;
-  const startOffset = annotation.startCharacter - (section.startCharacter || 0);
-  const endOffset = annotation.endCharacter - (section.startCharacter || 0);
+  const startOffset = chapterTextOffset(annotation, section.startCharacter);
+  const endOffset = startOffset + (annotation.endCharacter - annotation.startCharacter);
 
   if (startOffset >= 0 && endOffset > startOffset) {
-    const start = findTextPosition(sectionRoot, startOffset);
-    const end = findTextPosition(sectionRoot, endOffset);
+    const start = findTextPosition(sectionRoot, startOffset, 'start');
+    const end = findTextPosition(sectionRoot, endOffset, 'end');
     if (start && end && !doesRangeCrossBlockElements(start.node, end.node)) {
       const candidate = document.createRange();
       candidate.setStart(start.node, start.offset);
@@ -337,7 +337,7 @@ function renderSingleMark(
   }
 
   if (!range) {
-    range = findQuoteFallbackRange(sectionRoot, annotation.text);
+    range = findQuoteFallbackRange(sectionRoot, annotation.text, startOffset);
   }
 
   if (!range) {
@@ -368,7 +368,7 @@ function doesRangeCrossBlockElements(startNode: Node, endNode: Node): boolean {
   return blockTag(startNode) !== blockTag(endNode);
 }
 
-function findQuoteFallbackRange(sectionRoot: Element, quoteText: string): Range | undefined {
+function findQuoteFallbackRange(sectionRoot: Element, quoteText: string, expected: number): Range | undefined {
   const target = convertChineseText(normalizeReaderText(quoteText), 'to_simplified');
   if (!target) return undefined;
   const walker = document.createTreeWalker(sectionRoot, NodeFilter.SHOW_TEXT);
@@ -383,14 +383,14 @@ function findQuoteFallbackRange(sectionRoot: Element, quoteText: string): Range 
     }
     node = walker.nextNode();
   }
-  const idx = combined.indexOf(target);
+  const idx = nearestQuoteIndex(combined, target, expected);
   if (idx < 0) return undefined;
   const endIdx = idx + target.length;
   let startEntry: {node: Text; offset: number} | undefined;
   let endEntry: {node: Text; offset: number} | undefined;
   for (const entry of entries) {
     const entryEnd = entry.rawStart + entry.simplified.length;
-    if (!startEntry && idx >= entry.rawStart && idx <= entryEnd) {
+    if (!startEntry && idx >= entry.rawStart && idx < entryEnd) {
       startEntry = {node: entry.node, offset: idx - entry.rawStart};
     }
     if (!endEntry && endIdx >= entry.rawStart && endIdx <= entryEnd) {
@@ -465,7 +465,7 @@ function findSectionRoot(node: Node, reference: string) {
     current = current.parentElement;
   }
 
-  return document.getElementById(reference);
+  return null;
 }
 
 function getTextOffset(root: Element, targetNode: Node, targetOffset: number) {
@@ -485,7 +485,7 @@ function getTextOffset(root: Element, targetNode: Node, targetOffset: number) {
   return undefined;
 }
 
-function findTextPosition(root: Element, characterOffset: number) {
+function findTextPosition(root: Element, characterOffset: number, edge: 'start' | 'end') {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   let remaining = characterOffset;
   let currentNode = walker.nextNode();
@@ -493,7 +493,8 @@ function findTextPosition(root: Element, characterOffset: number) {
   while (currentNode) {
     const length = currentNode.textContent?.length || 0;
 
-    if (remaining <= length) {
+    // A paragraph boundary belongs to the next node for starts and the previous node for ends.
+    if (remaining < length || (remaining === length && edge === 'end')) {
       return {node: currentNode, offset: Math.max(0, remaining)};
     }
 

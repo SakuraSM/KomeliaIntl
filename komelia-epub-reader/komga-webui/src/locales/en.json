@@ -742,6 +742,9 @@
     "previous_chapter": "Previous chapter",
     "next_chapter": "Next chapter",
     "open_toc": "Open table of contents",
+    "progress_save_failed": "Could not save reading progress.",
+    "exit_without_saving": "Exit without saving",
+    "retry_save": "Retry",
     "loading_book": "Preparing your book…",
     "page_of": "Page {page} of {count}",
     "settings": {

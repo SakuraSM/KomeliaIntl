@@ -12,7 +12,7 @@ export async function startReaderToolbarServer(createServer, entry = 'tests/read
       configureServer(vite) {
         vite.middlewares.use((request, response, next) => {
           if (!request.url?.startsWith('/__reader-toolbar.html')) return next();
-          response.setHeader('Content-Type', 'text/html');
+          response.setHeader('Content-Type', 'text/html; charset=utf-8');
           response.end(`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
             <title>Reader toolbar fixture</title></head><body style="margin:0"><div id="app"></div><output id="result"></output>
             <script type="module" src="/${entry}"></script></body></html>`);
@@ -36,7 +36,7 @@ export async function startBuiltReaderToolbarServer(build, createServer) {
       name: 'built-reader-toolbar-page', configureServer(vite) {
         vite.middlewares.use((request, response, next) => {
           if (!request.url?.startsWith('/__reader-toolbar.html')) return next();
-          response.setHeader('Content-Type', 'text/html'); response.end(html);
+          response.setHeader('Content-Type', 'text/html; charset=utf-8'); response.end(html);
         });
       },
     }]});

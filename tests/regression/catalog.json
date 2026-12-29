@@ -424,6 +424,18 @@
       ]
     },
     {
+      "id": "EPUB-IME-01",
+      "title": "双引擎笔记编辑与阅读位置",
+      "area": "epub",
+      "issues": [],
+      "mode": "manual",
+      "preconditions": ["Android 测试包，TTU、Komga 各自的分页和滚动模式，带书签的合成 EPUB"],
+      "steps": ["非首页连续开关笔记 20 次，切换输入法、预览书摘图、保存、取消、返回。调整字号和方向后重进，再重启进程并切换引擎"],
+      "expected": ["键盘切换不改变页码和正文锚点，输入与保存按钮可达。真实排版变化后保留阅读内容。重进显示书签及已保存笔记，失败保留输入"],
+      "profiles": ["reader", "premerge", "release"],
+      "evidence": ["设备、输入法、APK 哈希和四种组合的操作前后位置记录"]
+    },
+    {
       "id": "EPUB-01",
       "title": "目录和旧数据迁移",
       "area": "epub",

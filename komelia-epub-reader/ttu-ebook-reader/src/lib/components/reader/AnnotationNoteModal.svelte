@@ -34,6 +34,7 @@
 
   interface Props {
     annotation: ReaderAnnotation;
+    busy?: boolean;
     isNew: boolean;
     bookTitle: string;
     cardTheme?: QuoteCardTheme;
@@ -51,6 +52,7 @@
     isNew,
     bookTitle,
     cardTheme = 'light',
+    busy = false,
     initialShowCard = false,
     onSave,
     onDelete,
@@ -193,6 +195,8 @@
     }}
 >
   <section
+      inert={busy}
+      aria-busy={busy}
       bind:this={dialogRef}
       class="komelia-note-card"
       class:is-dark={cardTheme === 'dark'}

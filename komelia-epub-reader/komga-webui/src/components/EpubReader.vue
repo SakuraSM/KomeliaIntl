@@ -270,6 +270,17 @@
       </v-tabs-window>
     </v-navigation-drawer>
 
+    <v-dialog :model-value="!!failedExit" persistent max-width="420">
+      <v-card>
+        <v-card-text role="alert">{{ t('epubreader.progress_save_failed') }}</v-card-text>
+        <v-card-actions class="flex-wrap">
+          <v-btn @click="failedExit = null">{{ t('common.close') }}</v-btn>
+          <v-btn @click="resumeExit(true)">{{ t('epubreader.exit_without_saving') }}</v-btn>
+          <v-btn @click="resumeExit(false)">{{ t('epubreader.retry_save') }}</v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
+
     <v-dialog :model-value="!!footnoteTrigger" max-width="480" aria-labelledby="reader-footnote-title"
               @update:model-value="open => { if (!open) closeFootnote() }">
       <v-card :class="appearanceClass('reader-paper')" class="footnote-card">
@@ -301,6 +312,7 @@
         :class="appearanceClass('bg')"
         :style="{
           '--komelia-micro-header-gap': immersionState.statusBarEnabled ? '24px' : '0px',
+          '--komelia-micro-footer-gap': immersionState.statusBarEnabled ? '26px' : '0px',
           height: lockedD2ContainerHeight ?? undefined,
         }"
     >
@@ -573,6 +585,7 @@
 
     <annotation-note-dialog
         v-model="noteDialogOpen"
+        :busy="studyBusy"
         :annotation="editingAnnotation"
         :is-new="noteIsNew"
         :book-title="book?.metadata?.title || ''"
@@ -632,6 +645,7 @@ import {useI18n} from 'vue-i18n'
 import {computed, ComputedRef, nextTick, onBeforeUnmount, onMounted, reactive, Ref, ref, watch} from 'vue'
 import {
   applyImeBottomInset,
+  createViewportGuard,
   parseImeBottomCommand,
   refreshChromeAppearance,
   shouldSuppressImeViewportResize,
@@ -651,6 +665,7 @@ import AnnotationNoteDialog from '@/components/AnnotationNoteDialog.vue'
 import '../../../shared/note-modal.css'
 import {navigateChapterAtScrollBoundary, setupChapterScrollNavigation} from '@/functions/chapterScrollNavigation'
 import {BookSiblingState, BookSiblings, SiblingStatus} from '@/functions/bookSiblingState'
+import {ReadingProgressWriter} from '@/functions/readingProgress'
 import {createR2Progression, r2ProgressionToReadingPosition} from '@/functions/readium'
 import {useDisplay, useRtl} from "vuetify";
 import {EpubReaderSettings} from "@/types/epub-reader-settings";
@@ -694,6 +709,7 @@ import {
   ANNOTATION_COLORS,
   ANNOTATION_STYLES,
   computeFloatingPopoverPosition,
+  selectionToolbarGap,
   getStudyNavigationSuppressUntil,
   normalizeChapterHref,
   setStudyInteractionActive,
@@ -709,8 +725,10 @@ import {
 } from '../../../shared/typography.mjs'
 import {
   AdaptiveSpeedTracker,
+  DEFAULT_SPEED_STORAGE_KEY,
   countReadableUnits,
   estimateChapterRemainingMinutes,
+  extractReadableText,
   formatChapterRemainingLabel,
 } from '../../../shared/reading-estimate.mjs'
 import {
@@ -765,10 +783,54 @@ const deviceStatus = reactive<EpubDeviceStatus>({
 
 const jumpHistory = new KomgaJumpHistory()
 const jumpReturnTarget = ref<Locator | null>(null)
-const chapterSpeedTracker = new AdaptiveSpeedTracker()
+const chapterSpeedTracker = new AdaptiveSpeedTracker({storageKey: DEFAULT_SPEED_STORAGE_KEY})
 const chapterUnitsCache = new Map<string, number>()
 const chapterUnitsVersion = ref(0)
 const trackedUnitsPerMin = ref(chapterSpeedTracker.getUnitsPerMinute())
+let lastRemainingChapterKey = ''
+let lastRemainingMinutes: number | null = null
+let isReaderWindowFocused = typeof document === 'undefined' ? true : !document.hidden
+let blurCheckTimer: number | undefined
+
+function syncSpeedTrackerPauseState(): void {
+  const hidden = typeof document !== 'undefined' && document.hidden
+  if (hidden || !isReaderWindowFocused || hasAnyOverlayOrStudyUi.value || readerLoading.value) {
+    chapterSpeedTracker.pause()
+  } else {
+    chapterSpeedTracker.resume()
+  }
+}
+
+function handleVisibilityChange(): void {
+  if (typeof document !== 'undefined' && !document.hidden && document.hasFocus()) {
+    isReaderWindowFocused = true
+  }
+  syncSpeedTrackerPauseState()
+}
+
+function handleWindowBlur(): void {
+  // Focusing the Readium iframe fires blur on the parent window while document.hasFocus() stays true.
+  if (blurCheckTimer !== undefined) {
+    window.clearTimeout(blurCheckTimer)
+  }
+  blurCheckTimer = window.setTimeout(() => {
+    blurCheckTimer = undefined
+    if (typeof document !== 'undefined' && document.hasFocus()) {
+      return
+    }
+    isReaderWindowFocused = false
+    syncSpeedTrackerPauseState()
+  }, 0)
+}
+
+function handleWindowFocus(): void {
+  if (blurCheckTimer !== undefined) {
+    window.clearTimeout(blurCheckTimer)
+    blurCheckTimer = undefined
+  }
+  isReaderWindowFocused = true
+  syncSpeedTrackerPauseState()
+}
 const typographyState = reactive<EpubTypographyState>({...DEFAULT_TYPOGRAPHY_STATE})
 const bookAnnotations = ref<KomgaReaderAnnotationDto[]>([])
 const bookBookmarks = ref<KomgaReaderBookmarkDto[]>([])
@@ -842,6 +904,7 @@ function resolveKomgaChapterProgress(location: Locator | undefined): {
   chapterKey: string
   totalUnits: number
   readUnits: number
+  displayReadUnits: number
   reliable: boolean
 } {
   const doc = getReaderContentDocument()
@@ -850,7 +913,7 @@ function resolveKomgaChapterProgress(location: Locator | undefined): {
   const chapterKey = normalizedHref ? `${bookId.value}:${normalizedHref}` : ''
   let totalUnits = chapterKey ? (chapterUnitsCache.get(chapterKey) ?? 0) : 0
   if (chapterKey && totalUnits <= 0 && doc?.body) {
-    const text = doc.body.innerText || doc.body.textContent || ''
+    const text = extractReadableText(doc.body)
     const counted = countReadableUnits(text).totalEffectiveUnits
     if (counted > 0) {
       totalUnits = counted
@@ -858,39 +921,70 @@ function resolveKomgaChapterProgress(location: Locator | undefined): {
     }
   }
   const locProg = location?.locations?.progression
-  let fraction: number | null = null
+  let rawFraction: number | null = null
   if (typeof locProg === 'number' && Number.isFinite(locProg)) {
-    fraction = Math.min(1, Math.max(0, locProg))
+    rawFraction = Math.min(1, Math.max(0, locProg))
   } else if (
     !verticalScroll.value &&
     typeof progressionPage.value === 'number' &&
     typeof progressionPageCount.value === 'number' &&
     progressionPageCount.value > 0
   ) {
-    fraction = Math.min(1, Math.max(0, (progressionPage.value - 1) / progressionPageCount.value))
+    rawFraction = Math.min(1, Math.max(0, (progressionPage.value - 1) / progressionPageCount.value))
   }
-  if (!chapterKey || totalUnits <= 0 || fraction === null) {
-    return {chapterKey, totalUnits: 0, readUnits: 0, reliable: false}
+  if (!chapterKey || totalUnits <= 0 || rawFraction === null) {
+    return {chapterKey, totalUnits: 0, readUnits: 0, displayReadUnits: 0, reliable: false}
+  }
+  let displayFraction = rawFraction
+  if (
+    !verticalScroll.value &&
+    typeof progressionPage.value === 'number' &&
+    typeof progressionPageCount.value === 'number' &&
+    progressionPageCount.value > 1 &&
+    progressionPage.value >= progressionPageCount.value
+  ) {
+    // D2Reader reports the start offset of the final screen; adjust display only without skewing speed sampling.
+    displayFraction = Math.max(rawFraction, (progressionPageCount.value - 0.5) / progressionPageCount.value)
   }
   return {
     chapterKey,
     totalUnits,
-    readUnits: totalUnits * fraction,
+    readUnits: totalUnits * rawFraction,
+    displayReadUnits: totalUnits * displayFraction,
     reliable: true,
   }
 }
 
-const chapterRemainingLabel = computed(() => {
+const chapterRemainingEstimate = computed(() => {
   void chapterUnitsVersion.value
   const metrics = resolveKomgaChapterProgress(currentLocation.value)
+  const previousMinutes = metrics.chapterKey && metrics.chapterKey === lastRemainingChapterKey
+    ? lastRemainingMinutes
+    : null
   const minutes = estimateChapterRemainingMinutes({
     totalUnits: metrics.totalUnits,
-    readUnits: metrics.readUnits,
+    readUnits: metrics.displayReadUnits,
     unitsPerMin: trackedUnitsPerMin.value,
     reliable: metrics.reliable,
+    previousMinutes,
   })
-  return formatChapterRemainingLabel(minutes, locale.value)
+  return {
+    chapterKey: metrics.chapterKey,
+    reliable: metrics.reliable,
+    minutes,
+  }
 })
+
+watch(chapterRemainingEstimate, (estimate) => {
+  if (estimate.reliable && estimate.chapterKey) {
+    lastRemainingChapterKey = estimate.chapterKey
+    lastRemainingMinutes = estimate.minutes
+  }
+}, {immediate: true})
+
+const chapterRemainingLabel = computed(() =>
+  formatChapterRemainingLabel(chapterRemainingEstimate.value.minutes, locale.value)
+)
 
 const searchResults = computed<KomgaBookSearchResult[]>(() =>
   searchChapterSources(indexedChapterSources.value, searchQuery.value)
@@ -926,7 +1020,7 @@ const selectionToolbarStyle = computed(() => {
     safeTop,
     safeBottom,
     margin: 12,
-    gap: 14,
+    gap: selectionToolbarGap(),
   })
   return {left: `${pos.left}px`, top: `${pos.top}px`}
 })
@@ -1146,6 +1240,23 @@ function closeMarkPopover(): void {
   activeMarkPopover.value = null
 }
 
+const studyBusy = ref(false)
+
+async function writeStudy<A>(write: () => Promise<A>): Promise<A | undefined> {
+  if (studyBusy.value) return
+  const generation = readerLoadGeneration
+  studyBusy.value = true
+  try {
+    const result = await write()
+    if (result == null) throw new Error('Study bridge unavailable')
+    if (generation === readerLoadGeneration) return result
+  } catch {
+    if (generation === readerLoadGeneration) sendNotification(t('epubreader.study.save_failed'), 2200)
+  } finally {
+    studyBusy.value = false
+  }
+}
+
 async function updateMarkPopoverStyle(patch: {color?: string; style?: AnnotationStyle}): Promise<void> {
   const current = activeMarkPopover.value
   if (!current) return
@@ -1161,8 +1272,8 @@ async function updateMarkPopoverStyle(patch: {color?: string; style?: Annotation
     style: nextStyle,
     updatedAt: Date.now(),
   }
-  activeMarkPopover.value = {...current, annotation: nextAnnotation}
-  const updated = await externalFunctions.upsertBookAnnotation(nextAnnotation)
+  const updated = await writeStudy(() => externalFunctions.upsertBookAnnotation(nextAnnotation))
+  if (!updated) return
   bookAnnotations.value = updated
   const refreshed = updated.find(item => item.id === nextAnnotation.id) ?? nextAnnotation
   if (activeMarkPopover.value?.annotation.id === refreshed.id) {
@@ -1220,7 +1331,8 @@ async function highlightCurrentSelection(): Promise<void> {
   setStudyNavigationCooldown()
   const draft = buildAnnotationFromSelection(sel)
   clearIframeSelection()
-  const updated = await externalFunctions.upsertBookAnnotation(draft)
+  const updated = await writeStudy(() => externalFunctions.upsertBookAnnotation(draft))
+  if (!updated) return
   bookAnnotations.value = updated
   applyIframeStudyState()
   sendNotification(t('epubreader.study.highlighted'), 1800)
@@ -1257,13 +1369,15 @@ async function saveNoteDialog(payload: {noteText: string, color: string, style: 
   setStudyNavigationCooldown()
   activeHighlightColor.value = payload.color
   activeHighlightStyle.value = payload.style
-  const updated = await externalFunctions.upsertBookAnnotation({
-    ...editingAnnotation.value,
+  const editor = editingAnnotation.value
+  const updated = await writeStudy(() => externalFunctions.upsertBookAnnotation({
+    ...editor,
     noteText: payload.noteText,
     color: payload.color,
     style: payload.style,
     updatedAt: Date.now(),
-  })
+  }))
+  if (!updated || editingAnnotation.value !== editor) return
   bookAnnotations.value = updated
   noteDialogOpen.value = false
   editingAnnotation.value = null
@@ -1274,7 +1388,8 @@ async function saveNoteDialog(payload: {noteText: string, color: string, style: 
 async function deleteAnnotation(annotation: KomgaReaderAnnotationDto): Promise<void> {
   cancelPendingClick()
   setStudyNavigationCooldown()
-  const updated = await externalFunctions.deleteBookAnnotation(bookId.value, annotation.id)
+  const updated = await writeStudy(() => externalFunctions.deleteBookAnnotation(bookId.value, annotation.id))
+  if (!updated) return
   bookAnnotations.value = updated
   if (activeMarkPopover.value?.annotation.id === annotation.id) {
     activeMarkPopover.value = null
@@ -1359,7 +1474,7 @@ async function toggleCurrentBookmark(): Promise<void> {
   const prog = typeof loc.locations?.progression === 'number' && Number.isFinite(loc.locations.progression)
     ? loc.locations.progression
     : null
-  const res = await externalFunctions.toggleBookBookmark({
+  const res = await writeStudy(() => externalFunctions.toggleBookBookmark({
     chapterHref: loc.href,
     chapterTitle: progressionTitle.value || loc.title || '',
     label: progressionTitle.value || loc.title || '',
@@ -1367,7 +1482,7 @@ async function toggleCurrentBookmark(): Promise<void> {
     progression: prog,
     locatorJson: JSON.stringify(loc),
     engine: 'komga',
-  })
+  }))
   if (!res) return
   bookBookmarks.value = res.bookmarks
   sendNotification(
@@ -1379,7 +1494,9 @@ async function toggleCurrentBookmark(): Promise<void> {
 async function deleteBookmark(bm: KomgaReaderBookmarkDto): Promise<void> {
   cancelPendingClick()
   setStudyNavigationCooldown()
-  bookBookmarks.value = await externalFunctions.deleteBookBookmark(bm.id)
+  const updated = await writeStudy(() => externalFunctions.deleteBookBookmark(bm.id))
+  if (!updated) return
+  bookBookmarks.value = updated
   sendNotification(t('epubreader.bookmarks.deleted'), 1600)
 }
 
@@ -1393,7 +1510,6 @@ async function goToBookmark(bm: KomgaReaderBookmarkDto): Promise<void> {
     sendNotification(t('epubreader.bookmarks.jump_failed'), 2000)
     return
   }
-  const originLocation = currentLocation.value
   let targetLocator: Locator | undefined
   if (bm.engine === 'komga' && bm.locatorJson) {
     try {
@@ -1417,11 +1533,23 @@ async function goToBookmark(bm: KomgaReaderBookmarkDto): Promise<void> {
       locations: {progression: prog} as Locations,
     } as Locator
   }
+  await jumpTo(targetLocator, targetHref)
+}
+
+async function jumpTo(locator: Locator, targetHref: string): Promise<void> {
+  const origin = currentLocation.value
+  const generation = readerLoadGeneration
   requestedChapterHref = targetHref
   try {
-    await Promise.resolve(d2Reader.value.goTo(targetLocator))
-    jumpReturnTarget.value = jumpHistory.recordJump(originLocation, targetHref)
+    await d2Reader.value.goTo(locator)
+    if (generation === readerLoadGeneration && failedLoadGeneration !== generation && requestedChapterHref === targetHref) {
+      jumpReturnTarget.value = jumpHistory.recordJump(origin, targetHref)
+    }
   } catch {
+    if (generation !== readerLoadGeneration || requestedChapterHref !== targetHref) return
+    requestedChapterHref = undefined
+    pendingFocusAnnotationId = undefined
+    activeSearchHighlight.value = undefined
     sendNotification(t('epubreader.bookmarks.jump_failed'), 2000)
   }
 }
@@ -1530,17 +1658,15 @@ function goToAnnotation(annotation: KomgaReaderAnnotationDto): void {
   pendingFocusAnnotationId = annotation.id
   const targetHref = resolveReaderResourceHref(annotation.chapterHref)
   if (!targetHref) return
-  jumpReturnTarget.value = jumpHistory.recordJump(currentLocation.value, targetHref)
-  requestedChapterHref = targetHref
   if (normalizeChapterHref(currentLocation.value?.href || '') === normalizeChapterHref(targetHref)) {
     applyIframeStudyState()
     return
   }
   const progression = resolveAnnotationProgression(annotation.locatorJson)
-  void Promise.resolve(d2Reader.value.goTo({
+  void jumpTo({
     href: targetHref,
     locations: {progression} as Locations,
-  } as Locator)).catch(error => reportContentFailure(error, readerLoadGeneration))
+  } as Locator, targetHref)
 }
 
 async function ensureSearchIndex(): Promise<void> {
@@ -1585,12 +1711,10 @@ function goToSearchResult(result: KomgaBookSearchResult): void {
   showToolbars.value = false
   activeSearchHighlight.value = result.matchText
   const targetHref = resolveReaderResourceHref(result.chapterHref)
-  jumpReturnTarget.value = jumpHistory.recordJump(currentLocation.value, targetHref)
-  requestedChapterHref = targetHref
-  void Promise.resolve(d2Reader.value.goTo({
+  void jumpTo({
     href: targetHref,
     locations: {progression: 0} as Locations,
-  } as Locator)).catch(error => reportContentFailure(error, readerLoadGeneration))
+  } as Locator, targetHref)
 }
 
 async function applyImmersionPatch(patch: EpubImmersionPatch): Promise<void> {
@@ -1649,11 +1773,11 @@ const siblingState = new BookSiblingState<BookDto>({
     ? externalFunctions.bookGetBookSiblingNext(id)
     : externalFunctions.bookGetBookSiblingPrevious(id),
   changed: state => { siblings.value = state },
-  open: sibling => {
+  open: sibling => void finishReading(() => {
     cleanupReaderContentSwipeNavigation()
     d2Reader.value.stop()
-    void setupState(sibling.id)
-  },
+    return setupState(sibling.id)
+  }),
   close: closeBook,
   failed: direction => sendNotification(t(`epubreader.sibling_error_${direction}`)),
 })
@@ -1720,7 +1844,7 @@ const hasAnyOverlayOrStudyUi = computed(() =>
 )
 
 function isReaderNavigationBlocked(isBlockedTarget = false, hadSelectionAtGestureStart = false): boolean {
-  if (readerLoading.value) return true
+  if (readerLoading.value || studyBusy.value || leaving || failedExit.value) return true
   return shouldBlockReaderNavigation({
     studyUiOpen: hasAnyOverlayOrStudyUi.value,
     hasSelection: hasActiveIframeSelection(),
@@ -1732,12 +1856,17 @@ function isReaderNavigationBlocked(isBlockedTarget = false, hadSelectionAtGestur
 
 watch(hasAnyOverlayOrStudyUi, (active, prevActive) => {
   setStudyInteractionActive(active)
+  syncSpeedTrackerPauseState()
   if (active) {
     cancelPendingClick()
   } else if (prevActive) {
     cancelPendingClick()
     setStudyNavigationCooldown()
   }
+}, {immediate: true})
+
+watch(readerLoading, () => {
+  syncSpeedTrackerPauseState()
 }, {immediate: true})
 let readerLoadGeneration = 0
 let failedLoadGeneration: number | null | undefined
@@ -2177,9 +2306,11 @@ const lockedD2ContainerHeight = ref<string | null>(null)
 let lastStableViewportWidth = window.innerWidth
 let lastStableViewportHeight = window.innerHeight
 let deferredResizeAfterIme = false
+const viewportGuard = createViewportGuard(syncAfterImeOrModalSettled)
 
 function syncAfterImeOrModalSettled(): void {
-  if (!noteDialogOpen.value && document.documentElement.dataset.komeliaImeOpen !== 'true') {
+  const active = noteDialogOpen.value || document.documentElement.dataset.komeliaImeOpen === 'true'
+  if (!active && !viewportGuard.blocked(false, window.innerWidth, window.innerHeight)) {
     lockedD2ContainerHeight.value = null
     if (deferredResizeAfterIme) {
       deferredResizeAfterIme = false
@@ -2199,6 +2330,7 @@ watch(noteDialogOpen, open => {
   if (open) {
     lastStableViewportWidth = window.innerWidth
     lastStableViewportHeight = window.innerHeight
+    viewportGuard.hold({width: lastStableViewportWidth, height: lastStableViewportHeight})
     lockedD2ContainerHeight.value =
       d2ContainerRef.value && d2ContainerRef.value.clientHeight > 0
         ? `${d2ContainerRef.value.clientHeight}px`
@@ -2211,6 +2343,7 @@ watch(noteDialogOpen, open => {
 function guardImeViewportResize(event: Event): void {
   const imeActive = document.documentElement.dataset.komeliaImeOpen === 'true'
   if (
+    viewportGuard.blocked(imeActive || noteDialogOpen.value, window.innerWidth, window.innerHeight) ||
     shouldSuppressImeViewportResize({
       imeActive,
       modalOpen: noteDialogOpen.value,
@@ -2236,6 +2369,13 @@ onBeforeUnmount(() => {
   window.removeEventListener('pagehide', disposeReaderNavigation)
   window.removeEventListener('resize', guardImeViewportResize, true)
   window.removeEventListener('resize', handleViewportResize)
+  document.removeEventListener('visibilitychange', handleVisibilityChange)
+  window.removeEventListener('blur', handleWindowBlur)
+  window.removeEventListener('focus', handleWindowFocus)
+  if (blurCheckTimer !== undefined) {
+    window.clearTimeout(blurCheckTimer)
+    blurCheckTimer = undefined
+  }
   setStudyInteractionActive(false)
   cancelPendingClick()
   cancelPendingFocusResnap()
@@ -2243,6 +2383,7 @@ onBeforeUnmount(() => {
     window.clearTimeout(notificationTimer)
     notificationTimer = undefined
   }
+  viewportGuard.reset()
   applyImeBottomInset(0)
   disposeReaderNavigation()
   d2Reader.value.stop?.()
@@ -2277,6 +2418,10 @@ onMounted(async () => {
   window.addEventListener('pagehide', disposeReaderNavigation)
   window.addEventListener('resize', guardImeViewportResize, true)
   window.addEventListener('resize', handleViewportResize)
+  document.addEventListener('visibilitychange', handleVisibilityChange)
+  window.addEventListener('blur', handleWindowBlur)
+  window.addEventListener('focus', handleWindowFocus)
+  syncSpeedTrackerPauseState()
   stopNativeExit = watchNativeExit({
     waitForRequest: async () => (await window.waitForReaderExit()).result,
     leave: async () => {
@@ -2320,9 +2465,12 @@ onMounted(async () => {
     }
   })()
   try {
-    const initialBookId = await externalFunctions.getInitialBookId()
-    const externalSettings = await externalFunctions.getReaderSettings()
-    fullscreenIsAvailable.value = await externalFunctions.isFullscreenAvailable()
+    const [initialBookId, externalSettings, fullscreen] = await Promise.all([
+      externalFunctions.getInitialBookId(),
+      externalFunctions.getReaderSettings(),
+      externalFunctions.isFullscreenAvailable(),
+    ])
+    fullscreenIsAvailable.value = fullscreen
     Object.assign(settings, externalSettings)
     if (readerLoadGeneration === 0) await setupState(initialBookId)
   } catch (error) {
@@ -2331,11 +2479,11 @@ onMounted(async () => {
 })
 
 function previousBook(): void {
-  if (!readerLoading.value) void siblingState.navigate('previous')
+  if (!readerLoading.value && !leaving && !failedExit.value && !studyBusy.value) void siblingState.navigate('previous')
 }
 
 function nextBook(): void {
-  if (!readerLoading.value) void siblingState.navigate('next')
+  if (!readerLoading.value && !leaving && !failedExit.value && !studyBusy.value) void siblingState.navigate('next')
 }
 
 async function switchFullscreen() {
@@ -2662,6 +2810,12 @@ async function reportContentFailure(
 
 async function setupState(currentBookId: string): Promise<void> {
   jumpHistory.reset()
+  chapterUnitsCache.clear()
+  chapterSpeedTracker.resetBaseline()
+  lastRemainingChapterKey = ''
+  lastRemainingMinutes = null
+  currentLocation.value = undefined
+  progressWriter = new ReadingProgressWriter(progress => externalFunctions.bookUpdateProgression(currentBookId, progress))
   jumpReturnTarget.value = null
   activeSearchHighlight.value = undefined
   pendingFocusAnnotationId = undefined
@@ -2688,24 +2842,30 @@ async function setupState(currentBookId: string): Promise<void> {
 async function loadPublication(currentBookId: string, loadGeneration: number) {
   siblingState.reset(currentBookId)
   bookId.value = currentBookId
-  const [loadedAnnotations, initialFocusId, loadedBookmarks] = await Promise.all([
+  const metadata = externalFunctions.bookGet(currentBookId)
+  const [loadedAnnotations, initialFocusId, loadedBookmarks, loadedBook, loadedSeries, serverUrl, privateReading] = await Promise.all([
     externalFunctions.getBookAnnotations().catch(() => []),
     externalFunctions.consumeInitialAnnotationId().catch(() => null),
     externalFunctions.getBookBookmarks().catch(() => []),
+    metadata,
+    metadata.then(item => externalFunctions.getOneSeries(item.seriesId)),
+    externalFunctions.getServerUrl(),
+    externalFunctions.isIncognito(),
   ])
+  if (loadGeneration !== readerLoadGeneration) return
   bookAnnotations.value = loadedAnnotations
   bookBookmarks.value = loadedBookmarks
   pendingFocusAnnotationId = initialFocusId || undefined
-  book.value = await externalFunctions.bookGet(currentBookId)
-  series.value = await externalFunctions.getOneSeries(book.value.seriesId)
-
-  const progression = await externalFunctions.bookGetProgression(currentBookId)
-  const serverUrl = await externalFunctions.getServerUrl()
+  book.value = loadedBook
+  series.value = loadedSeries
+  incognito.value = privateReading
   cachedServerUrl = serverUrl
   const positionsUrl = new URL(`${serverUrl}/api/v1/books/${currentBookId}/positions`)
-  const canUsePositions = await hasUsablePositionsService({
-    isLocal: book.value.libraryId.startsWith('local-library-'), url: positionsUrl,
-  })
+  const [progression, canUsePositions] = await Promise.all([
+    externalFunctions.bookGetProgression(currentBookId),
+    hasUsablePositionsService({isLocal: loadedBook.libraryId.startsWith('local-library-'), url: positionsUrl}),
+  ])
+  if (loadGeneration !== readerLoadGeneration) return
   let initialLocation: ReadingPosition | undefined = undefined
   if (progression != undefined) {
     initialLocation = r2ProgressionToReadingPosition(currentBookId, progression)
@@ -2728,8 +2888,8 @@ async function loadPublication(currentBookId: string, loadGeneration: number) {
   document.title = `Komga - ${getBookTitleCompact(book.value.metadata.title, series.value.metadata.title)}`
 // }
 
-  incognito.value = await externalFunctions.isIncognito()
-  d2Reader.value = await D2Reader.load({
+  const pendingChapters = new Map<string, Promise<string>>()
+  const reader = await D2Reader.load({
     url: new URL(`${serverUrl}/api/v1/books/${currentBookId}/manifest`),
 
     userSettings: settings,
@@ -2787,7 +2947,15 @@ async function loadPublication(currentBookId: string, loadGeneration: number) {
       getContent: (href: string) => loadPublicationContent({
         href,
         bookId: currentBookId,
-        load: externalFunctions.d2ReaderGetContent,
+        load: url => {
+          const key = url.split('#', 1)[0]
+          let pending = pendingChapters.get(key)
+          if (!pending) {
+            pending = externalFunctions.d2ReaderGetContent(url).finally(() => pendingChapters.delete(key))
+            pendingChapters.set(key, pending)
+          }
+          return pending
+        },
         onFailure: error => {
           const requested = requestedChapterHref
           const chapterHref = requested && requested.split('#', 1)[0] === href.split('#', 1)[0] ? requested : href
@@ -2795,20 +2963,28 @@ async function loadPublication(currentBookId: string, loadGeneration: number) {
         },
       }),
       getContentBytesLength: externalFunctions.d2ReaderGetContentBytesLength,
-      updateCurrentLocation: updateCurrentLocation,
+      updateCurrentLocation: (location: Locator) => loadGeneration === readerLoadGeneration
+        ? updateCurrentLocation(location)
+        : Promise.resolve(location),
       keydownFallthrough: keyPressed,
       clickThrough: clickThrough,
       resourceReady: () => handleResourceReady(loadGeneration),
       onError: error => { void reportContentFailure(error, loadGeneration) },
-      positionInfo: updatePositionInfo,
+      positionInfo: (location: Locator) => {
+        if (loadGeneration === readerLoadGeneration) updatePositionInfo(location)
+      },
       chapterInfo: updateChapterInfo,
       direction: updateDirection,
     },
   })
 
-  fixedLayout.value = d2Reader.value.publicationLayout === 'fixed'
+  if (loadGeneration !== readerLoadGeneration) {
+    reader.stop()
+    return
+  }
+  d2Reader.value = reader
+  fixedLayout.value = reader.publicationLayout === 'fixed'
 
-  if (loadGeneration !== readerLoadGeneration) return
 
   tocs.toc = d2Reader.value.tableOfContents
   tocs.landmarks = d2Reader.value.landmarks
@@ -2909,7 +3085,15 @@ function nextAnimationFrame(frameWindow: Window = window): Promise<void> {
 function updateCurrentLocation(location: Locator): Promise<Locator> {
   syncResourceNavigationState()
 
-  markProgress(location)
+  if (noteDialogOpen.value || lockedD2ContainerHeight.value || deferredResizeAfterIme ||
+      document.documentElement.dataset.komeliaImeOpen === 'true' || leaving || failedExit.value) {
+    return Promise.resolve(location)
+  }
+  const progression = location.locations?.progression
+  if (!incognito.value && !readerLoading.value && location.href && typeof progression === 'number' &&
+      progression >= 0 && progression <= 1) {
+    progressWriter?.offer(createR2Progression(location))
+  }
   currentLocation.value = location
   jumpReturnTarget.value = jumpHistory.onLocationObserved(location)
   const doc = getReaderContentDocument()
@@ -2922,7 +3106,7 @@ function updateCurrentLocation(location: Locator): Promise<Locator> {
   if (chapterKey && doc?.body) {
     const existing = chapterUnitsCache.get(chapterKey) ?? 0
     if (existing <= 0) {
-      const counted = countReadableUnits(doc.body.innerText || doc.body.textContent || '').totalEffectiveUnits
+      const counted = countReadableUnits(extractReadableText(doc.body)).totalEffectiveUnits
       if (counted > 0) {
         chapterUnitsCache.set(chapterKey, counted)
         chapterUnitsVersion.value += 1
@@ -2931,6 +3115,10 @@ function updateCurrentLocation(location: Locator): Promise<Locator> {
   }
   const metrics = resolveKomgaChapterProgress(location)
   if (metrics.reliable) {
+    if (typeof document === 'undefined' || (!document.hidden && document.hasFocus())) {
+      isReaderWindowFocused = true
+      syncSpeedTrackerPauseState()
+    }
     trackedUnitsPerMin.value = chapterSpeedTracker.observeProgress({
       chapterKey: metrics.chapterKey,
       readUnits: metrics.readUnits,
@@ -2943,6 +3131,7 @@ function updateCurrentLocation(location: Locator): Promise<Locator> {
 }
 
 function updatePositionInfo(location: Locator) {
+  if (noteDialogOpen.value || lockedD2ContainerHeight.value || deferredResizeAfterIme) return
   progressionPage.value = location.displayInfo?.resourceScreenIndex
   progressionPageCount.value = location.displayInfo?.resourceScreenCount
 }
@@ -2963,14 +3152,11 @@ function appearanceClass(suffix?: string): string {
 
 function goToEntry(tocEntry: TocEntry) {
   const locator = tocEntryToLocator(tocEntry)
-  if (locator === undefined) return
+  if (locator === undefined || !tocEntry.href) return
 
   cancelPendingClick()
   setStudyNavigationCooldown()
-  jumpReturnTarget.value = jumpHistory.recordJump(currentLocation.value, tocEntry.href)
-  requestedChapterHref = tocEntry.href
-  const generation = readerLoadGeneration
-  void Promise.resolve(d2Reader.value.goTo(locator)).catch(error => reportContentFailure(error, generation))
+  void jumpTo(locator, tocEntry.href)
   showToc.value = false
   showToolbars.value = false
 }
@@ -3016,6 +3202,7 @@ function tocEntryToLocator(tocEntry: TocEntry): Locator | undefined {
 }
 
 function dismissTopOverlay(): boolean {
+  if (studyBusy.value || leaving || failedExit.value) return true
   if (noteDialogOpen.value) {
     cancelPendingClick()
     setStudyNavigationCooldown()
@@ -3066,9 +3253,40 @@ function closeDialog() {
   void closeBook()
 }
 
-async function closeBook() {
-  disposeReaderNavigation()
+type ExitAction = () => Promise<void>
+let progressWriter: ReadingProgressWriter | undefined
+let leaving = false
+const failedExit = ref<ExitAction | null>(null)
+
+async function finishReading(action: ExitAction, discard = false) {
+  if (leaving || studyBusy.value || failedExit.value) return
+  leaving = true
+  try {
+    if (!discard) {
+      try {
+        await progressWriter?.flush()
+      } catch {
+        failedExit.value = action
+        return
+      }
+    }
+    if (!commandLoopStopped) await action()
+  } finally {
+    leaving = false
+  }
+}
+
+function resumeExit(discard: boolean) {
+  const action = failedExit.value
+  failedExit.value = null
+  if (action) void finishReading(action, discard)
+}
+
+function closeBook() {
+  return finishReading(async () => {
+    disposeReaderNavigation()
     await externalFunctions.closeBook()
+  })
 }
 
 function cycleViewingTheme() {
@@ -3114,22 +3332,6 @@ function sendNotification(message: string, timeout: number = DEFAULT_NOTIFICATIO
     notification.enabled = false
     notificationTimer = undefined
   }, timeout)
-}
-
-async function markProgress(location: Locator) {
-  if (incognito.value) return
-  try {
-    await externalFunctions.bookUpdateProgression(bookId.value, createR2Progression(location))
-  } catch (error) {
-    // A provisional first locator can be emitted before the reader has stable location data.
-    // The next location update will retry without breaking the reader's Promise chain.
-    console.warn('Unable to persist the current EPUB location', error)
-  }
-  // debounce(() => {
-  //   if (!incognito.value) {
-  //     externalFunctions.bookUpdateProgression(bookId.value, createR2Progression(location))
-  //   }
-  // }, 500)
 }
 
 </script>
@@ -3205,7 +3407,7 @@ async function markProgress(location: Locator) {
   height: 100dvh;
   box-sizing: border-box;
   padding-top: calc(var(--komelia-safe-top, env(safe-area-inset-top, 0px)) + var(--komelia-micro-header-gap, 0px));
-  padding-bottom: var(--komelia-safe-bottom, env(safe-area-inset-bottom, 0px));
+  padding-bottom: calc(var(--komelia-safe-bottom, env(safe-area-inset-bottom, 0px)) + var(--komelia-micro-footer-gap, 0px));
 }
 
 .komelia-iframe-wrapper {

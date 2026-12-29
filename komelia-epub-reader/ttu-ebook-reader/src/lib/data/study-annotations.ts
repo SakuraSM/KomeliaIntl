@@ -73,11 +73,12 @@ export async function loadStudyAnnotations(bookId: string): Promise<ReaderAnnota
 export async function saveStudyAnnotation(annotation: ReaderAnnotation): Promise<ReaderAnnotation[]> {
   if (externalFunctions.hasStudyBridge()) {
     const updated = await externalFunctions.upsertBookAnnotation(toNativeDto(annotation));
-    if (updated !== null) {
-      const mapped = updated.map((dto) => fromNativeDto(dto, annotation.bookId));
-      studyAnnotations$.next(mapped);
-      return mapped;
+    if (updated === null) {
+      throw new Error('Annotation bridge unavailable');
     }
+    const mapped = updated.map((dto) => fromNativeDto(dto, annotation.bookId));
+    studyAnnotations$.next(mapped);
+    return mapped;
   }
   const nextMap = upsertBookAnnotation(annotationsByBook$.getValue(), annotation);
   annotationsByBook$.next(nextMap);
@@ -89,11 +90,12 @@ export async function saveStudyAnnotation(annotation: ReaderAnnotation): Promise
 export async function deleteStudyAnnotation(bookId: string, annotationId: string): Promise<ReaderAnnotation[]> {
   if (externalFunctions.hasStudyBridge()) {
     const updated = await externalFunctions.deleteBookAnnotation(bookId, annotationId);
-    if (updated !== null) {
-      const mapped = updated.map((dto) => fromNativeDto(dto, bookId));
-      studyAnnotations$.next(mapped);
-      return mapped;
+    if (updated === null) {
+      throw new Error('Annotation bridge unavailable');
     }
+    const mapped = updated.map((dto) => fromNativeDto(dto, bookId));
+    studyAnnotations$.next(mapped);
+    return mapped;
   }
   const nextMap = removeBookAnnotation(annotationsByBook$.getValue(), bookId, annotationId);
   annotationsByBook$.next(nextMap);

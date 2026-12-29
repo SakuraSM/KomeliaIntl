@@ -37,4 +37,5 @@ data class AppRepositories(
     val readerAnnotationRepository: ReaderAnnotationRepository,
     val readerBookmarkRepository: ReaderBookmarkRepository = InMemoryReaderBookmarkRepository(),
     val readingStatsRepository: ReadingStatsRepository = InMemoryReadingStatsRepository(),
+    val readerImportTransaction: snd.komelia.db.TransactionTemplate? = null,
 )

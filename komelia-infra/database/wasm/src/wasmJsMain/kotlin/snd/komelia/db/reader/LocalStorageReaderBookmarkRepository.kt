@@ -11,7 +11,7 @@ import snd.komelia.reader.ReaderBookmarkRepository
 import snd.komelia.reader.normalizeAnnotationChapterHref
 import kotlin.time.Clock
 
-private const val readerBookmarksKey = "readerBookmarks"
+internal const val readerBookmarksKey = "readerBookmarks"
 
 class LocalStorageReaderBookmarkRepository : ReaderBookmarkRepository {
     private val changes = MutableStateFlow(0L)

@@ -16,6 +16,44 @@ const QUOTE_CARD_PALETTES = {
   dark: { bg: '#151921', card: '#1d2430', ink: '#edf2f7', muted: '#94a3b8', accent: '#60a5fa', border: '#2e384a' },
 };
 
+// TTU stores book-wide offsets, whereas Readium uses chapter-local offsets.
+export function chapterTextOffset(annotation, sectionStart = 0) {
+  if (annotation.locatorJson) {
+    try {
+      const locator = JSON.parse(annotation.locatorJson);
+      if (Number.isSafeInteger(locator?.komeliaChapterOffset) && locator.komeliaChapterOffset >= 0) {
+        return locator.komeliaChapterOffset;
+      }
+      if (locator?.locations) return annotation.startCharacter;
+    } catch {
+      // Older imports can lack a usable locator.
+    }
+  }
+
+  // Beta.1 TTU IDs included the original local range. Only accept a fully
+  // matching generated ID and range length, never arbitrary numeric suffixes.
+  const href = normalizeChapterHref(annotation.chapterHref || annotation.chapterReference);
+  const prefix = `${annotation.bookId}:${href}:`;
+  if (href && annotation.id?.startsWith(prefix)) {
+    const [start, end] = annotation.id.slice(prefix.length).split(':').map(Number);
+    if (Number.isSafeInteger(start) && start >= 0 && end > start &&
+        end - start === annotation.endCharacter - annotation.startCharacter &&
+        annotation.id === `${prefix}${start}:${end}:${annotation.createdAt}`) {
+      return start;
+    }
+  }
+  return annotation.startCharacter - sectionStart;
+}
+
+export function nearestQuoteIndex(text, quote, expected = 0) {
+  if (!quote) return -1;
+  const left = text.lastIndexOf(quote, expected);
+  const right = text.indexOf(quote, expected);
+  if (left < 0) return right;
+  if (right < 0) return left;
+  return right - expected < expected - left ? right : left;
+}
+
 export function normalizeChapterHref(href) {
   if (!href) return '';
   const withoutFragment = String(href).split('#', 1)[0].trim();
@@ -64,14 +102,18 @@ export const ANNOTATION_MARK_CSS = `
 [data-reader-mark-id][data-reader-mark-end="true"][data-has-note="true"]::after {
   content: '';
   display: inline-block;
-  width: 0.38em;
-  height: 0.38em;
-  margin-inline-start: 0.18em;
+  width: 0.42em;
+  height: 0.42em;
+  margin-inline-start: 0.2em;
   border-radius: 999px;
   background-color: var(--reader-mark-color, #00638d);
-  vertical-align: 0.35em;
+  box-shadow: 0 0 0 1px color-mix(in srgb, currentColor 32%, transparent);
+  vertical-align: 0.34em;
   text-decoration: none;
-  opacity: 0.92;
+  opacity: 0.96;
+}
+[data-reader-mark-id][data-has-note="true"] [data-reader-mark-id][data-reader-mark-end="true"][data-has-note="true"]::after {
+  display: none;
 }
 mark[data-komelia-search-mark] {
   background-color: rgba(112, 217, 255, 0.36);
@@ -337,6 +379,11 @@ export function getStudyNavigationSuppressUntil(
 ) {
   const raw = Number(root?.dataset?.komeliaStudySuppressUntil || '0');
   return Number.isFinite(raw) ? raw : 0;
+}
+
+// Leave space for the system Copy/Share toolbar and selection handles.
+export function selectionToolbarGap() {
+  return document.documentElement.dataset.komeliaPlatform === 'android' ? 84 : 12;
 }
 
 export function computeFloatingPopoverPosition({

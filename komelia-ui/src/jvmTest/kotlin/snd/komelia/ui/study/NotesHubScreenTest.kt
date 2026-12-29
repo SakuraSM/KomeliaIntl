@@ -7,6 +7,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -91,6 +92,18 @@ class NotesHubScreenTest {
 
         compose.onNodeWithText("给岁月以文明").assertIsDisplayed()
         compose.onNodeWithText("纯划线没有笔记").assertIsDisplayed()
+
+        // Expand secondary filters (color/style) and filter by blue color -> hides n1
+        compose.onNodeWithTag("notes-hub-more-filters").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("notes-hub-extra-filters").assertIsDisplayed()
+        compose.onNodeWithContentDescription("#60a5fa").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("notes-hub-card-n1").assertDoesNotExist()
+        compose.onNodeWithTag("notes-hub-card-n2").assertIsDisplayed()
+        compose.onNodeWithContentDescription("#60a5fa").performClick()
+        compose.onNodeWithTag("notes-hub-more-filters").performClick()
+        compose.waitForIdle()
 
         // Toggle "With notes" filter -> hides n2
         compose.onNodeWithTag("notes-hub-notes-only").performClick()

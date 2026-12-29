@@ -8,8 +8,15 @@ export function normalizeChromeAppearance(value) {
   };
 }
 
+// A command from the host supersedes all outstanding appearance snapshots.
+const imeRevisions = new WeakMap();
+const appearanceRequests = new WeakMap();
+
 /** Refresh on control entry; there is no timer or sampling work while controls are hidden. */
 export async function refreshChromeAppearance(host = window, root = document.documentElement) {
+  const request = {};
+  appearanceRequests.set(root, request);
+  const revision = imeRevisions.get(root);
   let appearance;
   let timeout;
   try {
@@ -26,6 +33,9 @@ export async function refreshChromeAppearance(host = window, root = document.doc
     clearTimeout(timeout);
   }
   const settings = normalizeChromeAppearance(appearance);
+  if (appearanceRequests.get(root) !== request) {
+    return settings;
+  }
   root.dataset.komeliaSurface = settings.surface;
   root.dataset.komeliaTheme = settings.theme;
   root.dataset.komeliaReducedMotion = String(settings.reducedMotion);
@@ -40,7 +50,9 @@ export async function refreshChromeAppearance(host = window, root = document.doc
     if (safeBottomDp > 0) root.style.setProperty('--komelia-safe-bottom', `${safeBottomDp}px`);
     else root.style.removeProperty?.('--komelia-safe-bottom');
   }
-  applyImeBottomInset(appearance?.imeBottomDp, root);
+  if (revision === imeRevisions.get(root) && (!revision || !host.getChromeAppearance || appearance?.imeBottomDp != null)) {
+    setImeInset(appearance?.imeBottomDp, root);
+  }
   return settings;
 }
 
@@ -51,6 +63,11 @@ export function parseImeBottomCommand(command) {
 }
 
 export function applyImeBottomInset(imeBottomDp, root = document.documentElement) {
+  imeRevisions.set(root, {});
+  return setImeInset(imeBottomDp, root);
+}
+
+function setImeInset(imeBottomDp, root) {
   const px = Number.isFinite(imeBottomDp) && imeBottomDp > 0 ? Math.round(imeBottomDp) : 0;
   if (root?.style) {
     if (px > 0 && typeof root.style.setProperty === 'function') {
@@ -100,4 +117,37 @@ export function resolveReaderViewportDimensions(input, previous) {
 
 export function prefersReducedChromeMotion() {
   return document.documentElement.dataset.komeliaReducedMotion === 'true' || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+// Android can report zero IME inset before the final layout resize. Release
+// immediately on restoration or rotation. Bound the wait for split-screen changes.
+export function createViewportGuard(onSettled) {
+  let timer;
+  let frozen;
+  function reset() {
+    clearTimeout(timer);
+    timer = undefined;
+    frozen = undefined;
+  }
+  function hold(size) {
+    reset();
+    frozen = size;
+  }
+  function blocked(active, width, height) {
+    if (!frozen) {
+      return false;
+    }
+    if (Math.abs(width - frozen.width) > 1 || (!active && height >= frozen.height - 1)) {
+      reset();
+      return false;
+    }
+    if (!active && timer === undefined) {
+      timer = setTimeout(() => {
+        reset();
+        onSettled();
+      }, 350);
+    }
+    return true;
+  }
+  return {hold, blocked, reset};
 }

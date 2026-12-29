@@ -151,6 +151,7 @@ test('settings sheet matches the normalized phone design without overlapping tou
     await page.goto(`${server.url}?settings&theme=DARK&locale=zh-CN`);
     const panel = page.locator('[data-komelia-reader-settings]');
     await panel.waitFor();
+    assert.equal(await panel.getByText('阅读模式', {exact: true}).count(), 1);
     const bounds = await panel.boundingBox();
     const expected = {x: 0, y: 274, width: 390, height: 570};
     console.log('VISUAL_MEASUREMENT ' + JSON.stringify({screen: '11-text-reader-settings', expected, measured: bounds}));

@@ -72,6 +72,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.Res
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.password_hide
 import io.github.snd_r.komelia.ui.komelia_ui.generated.resources.password_show
@@ -90,6 +91,7 @@ fun PasswordTextField(
     supportingText: @Composable (() -> Unit)? = null,
     enabled: Boolean = true,
     isError: Boolean = false,
+    onEnterPress: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     var passwordVisible by remember { mutableStateOf(false) }
@@ -119,7 +121,7 @@ fun PasswordTextField(
                 Icon(imageVector = image, description)
             }
         },
-        modifier = modifier.withTextFieldNavigation()
+        modifier = modifier.withTextFieldNavigation(onEnterPress = onEnterPress)
     )
 }
 
@@ -309,20 +311,28 @@ private fun HttpPrefixButton(
 ) {
     Row(
         modifier = Modifier
+            .padding(end = 8.dp)
+            .clip(MaterialTheme.shapes.small)
+            .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.16f))
             .clickable(
                 interactionSource = interactionSource,
                 indication = LocalIndication.current
             ) { onHttpsChange(!https) }
-            .clip(MaterialTheme.shapes.small)
-            .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .2f))
             .pointerHoverIcon(PointerIcon.Hand)
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Icon(
             if (https) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
             contentDescription = null,
-            tint = if (https) MaterialTheme.colorScheme.tertiaryContainer else LocalContentColor.current
+            modifier = Modifier.size(16.dp),
+            tint = if (https) MaterialTheme.colorScheme.primary else LocalContentColor.current
         )
-        Text(httpText)
+        Text(
+            text = httpText,
+            style = MaterialTheme.typography.labelLarge,
+        )
     }
 }
 

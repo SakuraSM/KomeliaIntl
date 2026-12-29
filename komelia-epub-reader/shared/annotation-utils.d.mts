@@ -77,6 +77,13 @@ export function setStudyNavigationCooldown(
 export function getStudyNavigationSuppressUntil(
   root?: { dataset?: Record<string, string | undefined> },
 ): number;
+export function selectionToolbarGap(): number;
 export function computeFloatingPopoverPosition(
   options: FloatingPopoverPositionOptions,
 ): { left: number; top: number };
+
+export function chapterTextOffset(annotation: {
+  id: string; bookId: string; chapterHref?: string; chapterReference?: string;
+  startCharacter: number; endCharacter: number; createdAt: number; locatorJson?: string | null;
+}, sectionStart?: number): number;
+export function nearestQuoteIndex(text: string, quote: string, expected?: number): number;

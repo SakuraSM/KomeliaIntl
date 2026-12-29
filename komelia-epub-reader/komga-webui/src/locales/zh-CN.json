@@ -742,6 +742,9 @@
     "previous_chapter": "上一章",
     "next_chapter": "下一章",
     "open_toc": "打开目录",
+    "progress_save_failed": "阅读进度保存失败。",
+    "exit_without_saving": "不保存退出",
+    "retry_save": "重试",
     "loading_book": "正在准备书籍…",
     "page_of": "第 {page} 页，共 {count} 页",
     "settings": {

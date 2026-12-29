@@ -35,6 +35,7 @@ const CARD_THEME_KEYS: Record<QuoteCardTheme, string> = {
 }
 
 interface AnnotationNoteDialogProps {
+  busy?: boolean
   modelValue: boolean
   annotation: KomgaReaderAnnotationDto | null
   isNew: boolean
@@ -90,6 +91,7 @@ const safeFileName = computed(() => {
 })
 
 function closeDialog(): void {
+  if (props.busy) return
   emit('update:modelValue', false)
 }
 
@@ -260,6 +262,8 @@ function handleDialogKeydown(event: KeyboardEvent): void {
     >
       <section
         ref="dialogRef"
+          :inert="busy"
+          :aria-busy="busy"
         class="komelia-note-card"
         :class="[`is-${props.cardTheme}`]"
         role="dialog"

@@ -817,7 +817,7 @@ private fun NotesHubItemCard(
                 ) {
                     IconButton(
                         onClick = onEdit,
-                        modifier = Modifier.size(36.dp),
+                        modifier = Modifier.size(44.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Edit,
@@ -828,7 +828,7 @@ private fun NotesHubItemCard(
                     }
                     IconButton(
                         onClick = onDelete,
-                        modifier = Modifier.size(36.dp),
+                        modifier = Modifier.size(44.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Delete,

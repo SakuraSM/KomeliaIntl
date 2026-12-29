@@ -790,6 +790,7 @@ const trackedUnitsPerMin = ref(chapterSpeedTracker.getUnitsPerMinute())
 let lastRemainingChapterKey = ''
 let lastRemainingMinutes: number | null = null
 let isReaderWindowFocused = typeof document === 'undefined' ? true : !document.hidden
+let blurCheckTimer: number | undefined
 
 function syncSpeedTrackerPauseState(): void {
   const hidden = typeof document !== 'undefined' && document.hidden
@@ -801,15 +802,32 @@ function syncSpeedTrackerPauseState(): void {
 }
 
 function handleVisibilityChange(): void {
+  if (typeof document !== 'undefined' && !document.hidden && document.hasFocus()) {
+    isReaderWindowFocused = true
+  }
   syncSpeedTrackerPauseState()
 }
 
 function handleWindowBlur(): void {
-  isReaderWindowFocused = false
-  syncSpeedTrackerPauseState()
+  // Focusing the Readium iframe fires blur on the parent window while document.hasFocus() stays true.
+  if (blurCheckTimer !== undefined) {
+    window.clearTimeout(blurCheckTimer)
+  }
+  blurCheckTimer = window.setTimeout(() => {
+    blurCheckTimer = undefined
+    if (typeof document !== 'undefined' && document.hasFocus()) {
+      return
+    }
+    isReaderWindowFocused = false
+    syncSpeedTrackerPauseState()
+  }, 0)
 }
 
 function handleWindowFocus(): void {
+  if (blurCheckTimer !== undefined) {
+    window.clearTimeout(blurCheckTimer)
+    blurCheckTimer = undefined
+  }
   isReaderWindowFocused = true
   syncSpeedTrackerPauseState()
 }
@@ -886,6 +904,7 @@ function resolveKomgaChapterProgress(location: Locator | undefined): {
   chapterKey: string
   totalUnits: number
   readUnits: number
+  displayReadUnits: number
   reliable: boolean
 } {
   const doc = getReaderContentDocument()
@@ -902,40 +921,41 @@ function resolveKomgaChapterProgress(location: Locator | undefined): {
     }
   }
   const locProg = location?.locations?.progression
-  let fraction: number | null = null
+  let rawFraction: number | null = null
   if (typeof locProg === 'number' && Number.isFinite(locProg)) {
-    fraction = Math.min(1, Math.max(0, locProg))
+    rawFraction = Math.min(1, Math.max(0, locProg))
   } else if (
     !verticalScroll.value &&
     typeof progressionPage.value === 'number' &&
     typeof progressionPageCount.value === 'number' &&
     progressionPageCount.value > 0
   ) {
-    fraction = Math.min(1, Math.max(0, (progressionPage.value - 1) / progressionPageCount.value))
+    rawFraction = Math.min(1, Math.max(0, (progressionPage.value - 1) / progressionPageCount.value))
   }
+  if (!chapterKey || totalUnits <= 0 || rawFraction === null) {
+    return {chapterKey, totalUnits: 0, readUnits: 0, displayReadUnits: 0, reliable: false}
+  }
+  let displayFraction = rawFraction
   if (
-    fraction !== null &&
     !verticalScroll.value &&
     typeof progressionPage.value === 'number' &&
     typeof progressionPageCount.value === 'number' &&
     progressionPageCount.value > 1 &&
     progressionPage.value >= progressionPageCount.value
   ) {
-    // D2Reader reports the start offset of the final screen; treat the last page as halfway through.
-    fraction = Math.max(fraction, (progressionPageCount.value - 0.5) / progressionPageCount.value)
-  }
-  if (!chapterKey || totalUnits <= 0 || fraction === null) {
-    return {chapterKey, totalUnits: 0, readUnits: 0, reliable: false}
+    // D2Reader reports the start offset of the final screen; adjust display only without skewing speed sampling.
+    displayFraction = Math.max(rawFraction, (progressionPageCount.value - 0.5) / progressionPageCount.value)
   }
   return {
     chapterKey,
     totalUnits,
-    readUnits: totalUnits * fraction,
+    readUnits: totalUnits * rawFraction,
+    displayReadUnits: totalUnits * displayFraction,
     reliable: true,
   }
 }
 
-const chapterRemainingLabel = computed(() => {
+const chapterRemainingEstimate = computed(() => {
   void chapterUnitsVersion.value
   const metrics = resolveKomgaChapterProgress(currentLocation.value)
   const previousMinutes = metrics.chapterKey && metrics.chapterKey === lastRemainingChapterKey
@@ -943,17 +963,28 @@ const chapterRemainingLabel = computed(() => {
     : null
   const minutes = estimateChapterRemainingMinutes({
     totalUnits: metrics.totalUnits,
-    readUnits: metrics.readUnits,
+    readUnits: metrics.displayReadUnits,
     unitsPerMin: trackedUnitsPerMin.value,
     reliable: metrics.reliable,
     previousMinutes,
   })
-  if (metrics.reliable && metrics.chapterKey) {
-    lastRemainingChapterKey = metrics.chapterKey
-    lastRemainingMinutes = minutes
+  return {
+    chapterKey: metrics.chapterKey,
+    reliable: metrics.reliable,
+    minutes,
   }
-  return formatChapterRemainingLabel(minutes, locale.value)
 })
+
+watch(chapterRemainingEstimate, (estimate) => {
+  if (estimate.reliable && estimate.chapterKey) {
+    lastRemainingChapterKey = estimate.chapterKey
+    lastRemainingMinutes = estimate.minutes
+  }
+}, {immediate: true})
+
+const chapterRemainingLabel = computed(() =>
+  formatChapterRemainingLabel(chapterRemainingEstimate.value.minutes, locale.value)
+)
 
 const searchResults = computed<KomgaBookSearchResult[]>(() =>
   searchChapterSources(indexedChapterSources.value, searchQuery.value)
@@ -2341,6 +2372,10 @@ onBeforeUnmount(() => {
   document.removeEventListener('visibilitychange', handleVisibilityChange)
   window.removeEventListener('blur', handleWindowBlur)
   window.removeEventListener('focus', handleWindowFocus)
+  if (blurCheckTimer !== undefined) {
+    window.clearTimeout(blurCheckTimer)
+    blurCheckTimer = undefined
+  }
   setStudyInteractionActive(false)
   cancelPendingClick()
   cancelPendingFocusResnap()
@@ -3080,6 +3115,10 @@ function updateCurrentLocation(location: Locator): Promise<Locator> {
   }
   const metrics = resolveKomgaChapterProgress(location)
   if (metrics.reliable) {
+    if (typeof document === 'undefined' || (!document.hidden && document.hasFocus())) {
+      isReaderWindowFocused = true
+      syncSpeedTrackerPauseState()
+    }
     trackedUnitsPerMin.value = chapterSpeedTracker.observeProgress({
       chapterKey: metrics.chapterKey,
       readUnits: metrics.readUnits,

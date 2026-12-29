@@ -428,7 +428,11 @@ private fun StatsHeroCard(
         if (summary.dailyGoalMinutes > 0) {
             val goalMs = summary.dailyGoalMinutes * 60_000f
             val progress = (summary.todayElapsedMs.toFloat() / goalMs).coerceIn(0f, 1f)
-            val percent = (progress * 100f).roundToInt()
+            val percent = if (summary.todayGoalMet) {
+                100
+            } else {
+                (progress * 100f).roundToInt().coerceAtMost(99)
+            }
             val barColor = if (summary.todayGoalMet) STATS_EMERALD_SUCCESS else MaterialTheme.colorScheme.primary
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(
@@ -740,7 +744,7 @@ private fun StatsTrendCard(
                     val ratio = (entry.elapsedMs.toFloat() / chartMaxMs.toFloat()).coerceIn(0f, 1f)
                     val barHeight = when {
                         entry.elapsedMs <= 0L -> 3.dp
-                        else -> (110f * ratio).dp.coerceAtLeast(8.dp)
+                        else -> (TREND_CHART_BAR_AREA_HEIGHT.value * ratio).dp.coerceAtLeast(8.dp)
                     }
                     val barColor = when {
                         entry.elapsedMs <= 0L -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)

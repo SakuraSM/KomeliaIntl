@@ -166,6 +166,18 @@ test('AdaptiveSpeedTracker converges quickly, resists outliers/micro-scrolls, ex
   assert.equal(expired.getUnitsPerMinute(), DEFAULT_CJK_CHARS_PER_MIN);
 });
 
+test('AdaptiveSpeedTracker re-anchors pausedAtMs when progress moves while paused', () => {
+  const tracker = new AdaptiveSpeedTracker();
+  tracker.observeProgress({ chapterKey: 'ch1', readUnits: 0, nowMs: 0 });
+  tracker.pause(10_000);
+  // Navigation while paused (e.g., jumping via TOC) re-anchors both baseline and pause start.
+  tracker.observeProgress({ chapterKey: 'ch2', readUnits: 0, nowMs: 30_000 });
+  tracker.resume(35_000);
+  // Read 200 units in 20s active time (35_000 -> 55_000) => 600 units/min, not inflated by pre-jump pause.
+  const rate = tracker.observeProgress({ chapterKey: 'ch2', readUnits: 200, nowMs: 55_000 });
+  assert.equal(Math.round(rate), Math.round(DEFAULT_CJK_CHARS_PER_MIN * 0.55 + 600 * 0.45));
+});
+
 test('formatChapterRemainingLabel localizes en and zh-CN and returns -- for unavailable', () => {
   assert.equal(formatChapterRemainingLabel(null, 'zh-CN'), '--');
   assert.equal(formatChapterRemainingLabel(undefined, 'en'), '--');

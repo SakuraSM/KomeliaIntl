@@ -162,4 +162,56 @@ class ReadingStatsScreenTest {
         compose.waitForIdle()
         compose.onAllNodesWithText("三体").onFirst().assertIsDisplayed()
     }
+
+    @Test
+    fun capsGoalPercentAt99UntilDailyGoalIsActuallyMet() {
+        val today = LocalDate(2026, 6, 15)
+        val almostDoneSession = ReadingSessionRecord(
+            id = "s-almost",
+            bookId = "book-1",
+            bookTitle = "三体",
+            readerKind = READER_KIND_EPUB,
+            startUtcMs = 1_781_500_000_000L,
+            endUtcMs = 1_781_503_590_000L,
+            elapsedMs = 59 * 60_000L + 50_000L, // 59m 50s of 60m goal -> 99.72%
+            localDate = "2026-06-15",
+            timezoneId = "UTC",
+            offsetMinutes = 0,
+            createdAt = 1_781_500_000_000L,
+            updatedAt = 1_781_503_590_000L,
+        )
+        val summary = aggregateReadingStats(
+            sessions = listOf(almostDoneSession),
+            completions = emptyList(),
+            goal = ReadingGoalSettings(minutesPerDay = 60),
+            today = today,
+            heatmapYear = today.year,
+        )
+
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalPlatform provides PlatformType.MOBILE,
+                LocalWindowWidth provides WindowSizeClass.COMPACT,
+                LocalKomeliaLayout provides komeliaLayoutSpec(PlatformType.MOBILE, WindowSizeClass.COMPACT),
+                LocalSurfaceAppearance provides SurfaceAppearance(AppSurfaceStyle.CLASSIC, AppTheme.DARK),
+            ) {
+                KomeliaTheme(AppTheme.DARK) {
+                    ReadingStatsContent(
+                        modifier = Modifier.width(360.dp),
+                        summary = summary,
+                        period = StatsPeriod.DAY,
+                        today = today,
+                        onPeriodChange = {},
+                        onHeatmapYearChange = {},
+                        onSaveGoal = {},
+                        onOpenBook = {},
+                        onBack = {},
+                    )
+                }
+            }
+        }
+
+        compose.onNodeWithTag("stats-goal-percent").assertTextContains("99%")
+        compose.onNodeWithTag("stats-goal-met-badge").assertDoesNotExist()
+    }
 }

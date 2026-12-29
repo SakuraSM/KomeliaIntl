@@ -529,18 +529,19 @@
     const previousMinutes = activeChapterUnits.chapterKey && activeChapterUnits.chapterKey === lastRemainingChapterKey
       ? lastRemainingMinutes
       : null;
-    const nextMinutes = estimateChapterRemainingMinutes({
+    return estimateChapterRemainingMinutes({
       totalUnits: activeChapterUnits.totalUnits,
       readUnits: activeChapterUnits.readUnits,
       unitsPerMin: chapterUnitsPerMin,
       reliable: activeChapterUnits.reliable,
       previousMinutes,
     });
+  });
+  $effect(() => {
     if (activeChapterUnits.reliable && activeChapterUnits.chapterKey) {
       lastRemainingChapterKey = activeChapterUnits.chapterKey;
-      lastRemainingMinutes = nextMinutes;
+      lastRemainingMinutes = chapterRemainingMinutes;
     }
-    return nextMinutes;
   });
   let chapterRemainingLabel = $derived(
     formatChapterRemainingLabel(chapterRemainingMinutes, getLocale())
@@ -589,19 +590,36 @@
   });
 
   $effect(() => {
+    let blurTimer: number | undefined;
     const onVisibility = () => {
       isReaderWindowFocused = !document.hidden;
     };
     const onBlur = () => {
-      isReaderWindowFocused = false;
+      if (blurTimer !== undefined) {
+        window.clearTimeout(blurTimer);
+      }
+      blurTimer = window.setTimeout(() => {
+        blurTimer = undefined;
+        if (document.hasFocus()) {
+          return;
+        }
+        isReaderWindowFocused = false;
+      }, 0);
     };
     const onFocus = () => {
+      if (blurTimer !== undefined) {
+        window.clearTimeout(blurTimer);
+        blurTimer = undefined;
+      }
       isReaderWindowFocused = !document.hidden;
     };
     document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('blur', onBlur);
     window.addEventListener('focus', onFocus);
     return () => {
+      if (blurTimer !== undefined) {
+        window.clearTimeout(blurTimer);
+      }
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('blur', onBlur);
       window.removeEventListener('focus', onFocus);

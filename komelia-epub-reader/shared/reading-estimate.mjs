@@ -151,10 +151,12 @@ export class AdaptiveSpeedTracker {
     }
 
     if (this.pausedAtMs !== null) {
-      // Do not sample while hidden or interacting with overlays; re-anchor once resumed.
+      // Do not sample while hidden or interacting with overlays; re-anchor pause start too
+      // so resume() does not subtract time from before this re-anchored baseline.
       this.lastChapterKey = chapterKey;
       this.lastReadUnits = readUnits;
       this.lastTimestampMs = nowMs;
+      this.pausedAtMs = nowMs;
       this.accumulatedPausedMs = 0;
       return this.unitsPerMin;
     }

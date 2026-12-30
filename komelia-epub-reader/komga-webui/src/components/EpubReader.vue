@@ -975,13 +975,6 @@ const chapterRemainingEstimate = computed(() => {
   }
 })
 
-watch(chapterRemainingEstimate, (estimate) => {
-  if (estimate.reliable && estimate.chapterKey) {
-    lastRemainingChapterKey = estimate.chapterKey
-    lastRemainingMinutes = estimate.minutes
-  }
-}, {immediate: true})
-
 const chapterRemainingLabel = computed(() =>
   formatChapterRemainingLabel(chapterRemainingEstimate.value.minutes, locale.value)
 )
@@ -2413,6 +2406,14 @@ function disposeReaderNavigation(): void {
   readerLoadGeneration++
   cleanupReaderContentSwipeNavigation()
 }
+
+// The watcher reads currentLocation, verticalScroll and page counters during registration.
+watch(chapterRemainingEstimate, (estimate) => {
+  if (estimate.reliable && estimate.chapterKey) {
+    lastRemainingChapterKey = estimate.chapterKey
+    lastRemainingMinutes = estimate.minutes
+  }
+}, {immediate: true})
 
 onMounted(async () => {
   window.addEventListener('pagehide', disposeReaderNavigation)
